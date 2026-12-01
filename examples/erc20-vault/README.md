@@ -65,6 +65,8 @@ principal alone, so a request guaranteed to revert costs its sender the fee:
 [design proposal 001](docs/design-proposals/001-take-fees-on-vault-operations/README.md)
 holds the reasoning and the residual risk.
 
+Start circuits take inIndex as a caller chosen request number. The contract refuses a value held by any open request. Clients must pass a fresh random value per request using the `newInputIndex` helper. Reuse of one value with one secret repeats ownershipCommitment, so watchers link the two requests.
+
 ## The actors
 
 ![ERC20 vault actor map](docs/actor-map.drawio.png)

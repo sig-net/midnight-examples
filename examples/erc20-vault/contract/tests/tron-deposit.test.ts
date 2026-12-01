@@ -630,6 +630,27 @@ describe("Tron deposit validation", () => {
       }),
     ).rejects.toThrow(/Index already in use/);
   });
+
+  it("rejects a Tron start at a flushed ETH index", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const { inIndex, evmNonce, gas, deposit } = VALID_EVM_DEPOSIT;
+    const queued = (await contract.circuits.startDeposit(ctx, inIndex, evmNonce, gas, deposit))
+      .context;
+    const flushed = await flush(contract, queued, [inIndex], []);
+    await expect(
+      queueTronDeposit(contract, flushed, { ...VALID_TRON_DEPOSIT, inIndex }),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an ETH start at a flushed Tron index", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const queued = (await queueTronDeposit(contract, ctx, VALID_TRON_DEPOSIT)).context;
+    const flushed = await flush(contract, queued, [VALID_TRON_DEPOSIT.inIndex], []);
+    const { evmNonce, gas, deposit } = VALID_EVM_DEPOSIT;
+    await expect(
+      contract.circuits.startDeposit(flushed, VALID_TRON_DEPOSIT.inIndex, evmNonce, gas, deposit),
+    ).rejects.toThrow(/Index already in use/);
+  });
 });
 
 describe("completeTronDeposit settle", () => {

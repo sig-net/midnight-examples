@@ -67,8 +67,10 @@ As illustrated, the flow comprises 10 steps:
     the amount). The ERC20 must be one the deployer allowed
     ([`allowedTokens`](../../contract/src/erc20-vault.compact)), the amount is
     bounded to `Uint<64>` here, as the mint in step 10 takes that width, and
-    an index already held by `inputRequestBuffer` or `depositArgsMap` is
-    refused.
+    an index already held by any open request is refused. Pass a fresh random
+    value per request using the `newInputIndex` helper. Reuse of one value
+    with one secret repeats ownershipCommitment, so watchers link the two
+    requests.
   - The circuit writes the deposit's arguments into
     [`depositArgsMap`](../../contract/src/erc20-vault.compact) under the input
     index: the request, the gas, and the **derivation path**. The path is not
