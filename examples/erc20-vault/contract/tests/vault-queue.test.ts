@@ -269,7 +269,7 @@ const arrangeVault = async (arrangement: VaultArrangement) => {
       new Uint8Array(20).fill(0xcc),
       11155111n,
       secp256k1PublicKeyOf(MPC_RESPONSE_SECRET),
-      1n,
+      2n,
       100n,
       NO_FEES,
       NO_FEES,
