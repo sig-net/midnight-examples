@@ -180,9 +180,8 @@ requirements: any 32 bytes are a valid path. The contract address is always
 part of the derivation, so no contract can ever reach another contract's
 derived keys, and the two purposes give disjoint keys from the same MPC root
 key. Within one contract, distinct paths yield disjoint accounts. The vault
-works at MPC key version 2 only, the first whose derivation names the purpose
-(see [DECISIONS.md](../../DECISIONS.md#the-vault-is-key-version-2-only)). It
-uses exactly three derivations:
+works at MPC key version 2 only, the first whose derivation names the purpose.
+It uses exactly three derivations:
 
 | Account / key | Path | What it does |
 |---|---|---|
