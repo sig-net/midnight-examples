@@ -247,11 +247,14 @@ its first label, keeping one verb one meaning.
   names, and the value's name in Menlo bold.
 - **Key derivation renders as a keyDerivation note plus broad-dashed edges.**
   The note is a broad-dashed box carrying the abstract call
-  `keyDerivation(<version>, <inputs...>, <path>)`, one argument per line.
+  `keyDerivation(<key version>:<purpose>, <inputs...>, <path>)`, one argument
+  per line. Its first argument is one token naming the MPC key version and the
+  derivation's purpose (`2:bidirectional`, `2:attestation`), and the path line
+  is absent for a purpose that takes no path (`attestation`).
   `keyDerivation` greps nowhere by design (it stands in for the SDK's
   derivation functions, which the docs name). Every argument token that greps
   in source (env-var names, circuit names, path literals) is bold, the rest
-  is not. A root key or contract address that participates in derivation
+  is not, so the first argument is plain. A root key or contract address that participates in derivation
   renders as a broad-dashed identity node carrying its name in bold.
   Derivation edges are broad-dashed and every arrow points at the thing
   generated or used: input nodes point INTO the note, and the note points at

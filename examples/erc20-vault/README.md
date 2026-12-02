@@ -165,23 +165,29 @@ the same steps and are described in
 
 ## Derived keys and accounts
 
-Every key the MPC signs with is scoped by the requesting contract:
+Every key the MPC signs with is derived for the requesting contract under a
+purpose, which the derivation names: `bidirectional` for the accounts it signs
+requested transactions from, each with a path, and `attestation` for the
+response key, which takes no path:
 
-`derivedSigningKey = f(mpcRootKey, keyVersion, caip2ChainId, vaultContractAddress, path)`
+`requestSigningKey = f(mpcRootKey, keyVersion, "bidirectional", caip2ChainId, vaultContractAddress, path)`
+
+`responseKey = f(mpcRootKey, keyVersion, "attestation", caip2ChainId, vaultContractAddress)`
 
 `caip2ChainId` is the fixed `midnight:mainnet` for every Midnight network. The
-path is 32 opaque bytes of the client contract's choosing. There are no
-format requirements, except that the reserved value
-`pad(32, "midnight response key")` is refused, and the contract address is
-always part of the derivation, so no contract can ever reach another
-contract's derived keys. Within one contract, distinct paths yield disjoint
-accounts. The vault uses exactly three derivations:
+path is 32 opaque bytes of the client contract's choosing, with no format
+requirements: any 32 bytes are a valid path. The contract address is always
+part of the derivation, so no contract can ever reach another contract's
+derived keys, and the two purposes give disjoint keys from the same MPC root
+key. Within one contract, distinct paths yield disjoint accounts. The vault
+works at MPC key version 2 only, the first whose derivation names the purpose.
+It uses exactly three derivations:
 
 | Account / key | Path | What it does |
 |---|---|---|
 | The user's deposit account (EVM) | `userCommitment(callerSecretKey)`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
 | The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. |
-| The MPC RESPONSE key (secp256k1, not an account) | The fixed literal `"midnight response key"` | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
+| The MPC RESPONSE key (secp256k1, not an account) | None: the response key is the contract's key of the `attestation` purpose, which takes no path | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
 
 The identity secret behind the first row is the user's OWN random value, held
 by the application itself and never by a wallet: a Lace wallet cannot expose
@@ -199,10 +205,11 @@ Derivation happens off-chain with the `@sig-net/midnight` helpers:
 accounts and `deriveMidnightResponseKey(mpcSecp256k1PublicKey, vaultContractAddress)`
 for the response key (the setup pipeline derives all three and prints them).
 The actor map renders both helpers as one abstract `keyDerivation(...)` note per
-derived value: a note reading `keyDerivation(v2.0.0, MPC_ROOT_PUBLIC_KEY,
+derived value: a note reading `keyDerivation(2:<purpose>, MPC_ROOT_PUBLIC_KEY,
 MIDNIGHT_VAULT_CONTRACT_ADDRESS, <path>)` is `deriveEvmAddress` for the two EVM
-accounts and `deriveMidnightResponseKey` for the response key, with `v2.0.0`
-the SDK's epsilon derivation version. `MPC_ROOT_PUBLIC_KEY` is the MPC root
+accounts, with the purpose `bidirectional`, and `deriveMidnightResponseKey`
+for the response key, with the purpose `attestation` and no path line, `2`
+being the MPC key version. `MPC_ROOT_PUBLIC_KEY` is the MPC root
 public key (`mpcRootKey` above, the helpers' `mpcSecp256k1PublicKey`), and
 `MIDNIGHT_VAULT_CONTRACT_ADDRESS` is the vault's contract address. The flow
 diagrams name the same two inputs in their footnote.
@@ -249,8 +256,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnight-ntwrk/compact-runtime": "0.21.0",
   "@midnight-ntwrk/midnight-js": "5.0.0",
   "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.26.0-rc.15",
-  "@sig-net/midnight-signer": "0.26.0-rc.15"
+  "@sig-net/midnight": "0.26.0-rc.16",
+  "@sig-net/midnight-signer": "0.26.0-rc.16"
 }
 ```
 
@@ -364,7 +371,7 @@ nonce replacement: its settle verifies at width 0 and closes the request on
 every verdict.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.26.0-rc.15/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.26.0-rc.16/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -408,7 +415,7 @@ import { deriveVaultEvmAddress } from "@sig-net/midnight-examples-erc20-vault-co
 // The vault's own EVM account: the path pad(32, "vault"), rendered as VAULT_PATH_HEX.
 const vaultEvmAddress = deriveVaultEvmAddress(mpcSecp256k1PublicKey, vaultContractAddress);
 
-// The vault's response key: path fixed to "midnight response key" by the protocol.
+// The vault's response key: derived from the contract address alone, with no path.
 const mpcResponseKey = deriveMidnightResponseKey(mpcSecp256k1PublicKey, vaultContractAddress);
 ```
 
@@ -434,7 +441,7 @@ export circuit initialise(
   feeRecipientEncryptionKey: Bytes<32>
 ): [] {
   assert(!initialised, "Already initialised");
-  assert(responseKeyVersion == 1, "keyVersion must be 1");
+  assert(responseKeyVersion == 2, "keyVersion must be 2");
   requireDeployer();
   // ... the chain id and the pinned addresses must be nonzero ...
   initialised = true;
