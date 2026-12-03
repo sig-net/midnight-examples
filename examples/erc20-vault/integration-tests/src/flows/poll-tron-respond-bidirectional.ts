@@ -48,7 +48,7 @@ export async function pollTronRespondBidirectional(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const request = await reader.getTronSignatureRequest(options.requestId);
+  const request = await reader.getTronTriggerSmartContractSignatureRequest(options.requestId);
   const txid = tronTransactionId(
     buildTronRawTransaction(request.txParams, tron.tronUserAddress.bytes),
   );

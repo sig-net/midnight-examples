@@ -36,7 +36,7 @@ export async function pollTronSignedTransaction(
 ): Promise<SignedTronTransaction> {
   console.log(`request id:         ${options.requestId}`);
   const reader = createResponseReader(context, VAULT_TRON_DEPOSIT_REQUESTS_PATH);
-  const request = await reader.getTronSignatureRequest(options.requestId);
+  const request = await reader.getTronTriggerSmartContractSignatureRequest(options.requestId);
   const owner = deriveSignBidirectionalEventSignerTronAddress(options.mpcRootPublicKey, request);
   console.log(`expected owner:     ${owner.base58}`);
   const txid = tronTransactionId(buildTronRawTransaction(request.txParams, owner.bytes));
