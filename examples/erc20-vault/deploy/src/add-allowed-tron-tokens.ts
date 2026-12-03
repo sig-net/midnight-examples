@@ -1,4 +1,5 @@
 import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import { bytesToHex } from "@sig-net/midnight";
 import type { WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {
   type DeployedVaultContract,
@@ -13,7 +14,7 @@ import {
   resolveTokenFeesFor,
   type TokenFeesByToken,
 } from "./fee-config.ts";
-import { resolveAllowedTronTokens } from "./tron-targets.ts";
+import { assertTronUsdtSealedIfAllowed, resolveAllowedTronTokens } from "./tron-targets.ts";
 
 /**
  * @param vault - The joined vault contract handle
@@ -21,7 +22,8 @@ import { resolveAllowedTronTokens } from "./tron-targets.ts";
  * @param vaultContractAddress - The vault contract's address
  * @param tokens - The TRC-20s to allow
  * @returns The TRC-20s this call added
- * @throws {Error} If the vault is not initialised
+ * @throws {Error} If the vault is not initialised, or a listed Tron USDT is allowed while
+ *   the ledger seals the zero USDT address
  */
 export async function addAllowedTronTokensToVaultContract(
   vault: DeployedVaultContract,
@@ -33,6 +35,10 @@ export async function addAllowedTronTokensToVaultContract(
   if (!state.initialised) {
     throw new Error("the vault is not initialised: run `yarn initialise:erc20-vault` first");
   }
+  assertTronUsdtSealedIfAllowed(
+    Array.from(tokens.keys()),
+    `0x${bytesToHex(state.tronUsdtAddress)}`,
+  );
   const added: string[] = [];
   for (const [token, fees] of tokens) {
     const tokenBytes = evmAddressBytes(token);

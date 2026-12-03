@@ -13,13 +13,23 @@ interface TronNowBlock {
   readonly block_header?: { readonly raw_data?: { readonly number?: number } };
 }
 
+// Strip trailing slashes without a regex, so a base URL and a path join with
+// exactly one slash.
+function stripTrailingSlashes(url: string): string {
+  let stripped = url;
+  while (stripped.endsWith("/")) {
+    stripped = stripped.slice(0, -1);
+  }
+  return stripped;
+}
+
 /**
  * @param rpcUrl - The node's HTTP API base URL
  * @returns The latest block number
  * @throws {Error} If the node does not answer with a block number
  */
 export async function getTronBlockNumber(rpcUrl: string): Promise<bigint> {
-  const response = await fetch(`${rpcUrl.replace(/\/+$/, "")}/wallet/getnowblock`, {
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/wallet/getnowblock`, {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
   });

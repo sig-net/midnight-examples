@@ -2,7 +2,7 @@ import { type TronAddress, tronAddressFromBase58 } from "@sig-net/midnight";
 import { evmAddressBytes } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { requireEnv } from "@sig-net/midnight-examples-test-harness";
 
-import { type TronFunder, tronFunder } from "./tron-http.ts";
+import { stripTrailingSlashes, type TronFunder, tronFunder } from "./tron-http.ts";
 
 /** */
 export interface TronContext {
@@ -27,7 +27,7 @@ export async function resolveTronFunder(env: NodeJS.ProcessEnv): Promise<TronFun
   const preset = env.TRON_FUNDER_PRIVATE_KEY;
   if (preset) return tronFunder(preset.startsWith("0x") ? preset : `0x${preset}`);
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
-  const response = await fetch(`${rpcUrl.replace(/\/+$/, "")}/admin/accounts-json`, {
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/admin/accounts-json`, {
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) {
