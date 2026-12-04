@@ -24,11 +24,17 @@ export const createVaultPrivateState = (secretKey: Uint8Array): VaultPrivateStat
 /**
  * Witness implementations, typed against the generated `Witnesses` shape.
  * `callerSecretKey` feeds the contract's identity commitment (and thereby the
- * MPC derivation path) from private state.
+ * MPC derivation path) from private state. `unitsOfBase` divides a Tron
+ * base-unit amount by its token's factor, which Compact cannot; the circuit
+ * checks the quotient.
  */
 export const witnesses: Witnesses<VaultPrivateState> = {
   callerSecretKey: ({ privateState }): [VaultPrivateState, Uint8Array] => [
     privateState,
     privateState.secretKey,
+  ],
+  unitsOfBase: ({ privateState }, base, factor): [VaultPrivateState, bigint] => [
+    privateState,
+    base / factor,
   ],
 };

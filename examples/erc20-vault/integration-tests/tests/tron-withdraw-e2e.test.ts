@@ -2,7 +2,7 @@ import { OutputKind, requestIdBytes, tronAddressFromEvm } from "@sig-net/midnigh
 import {
   readVaultLedger,
   VAULT_TRON_WITHDRAW_REQUESTS_PATH,
-  vaultTronTokenFees,
+  vaultTronTokenConfig,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
@@ -10,7 +10,10 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { broadcastTron } from "../src/flows/broadcast-tron.ts";
 import { settleTronWithdraw } from "../src/flows/complete-tron-withdraw.ts";
-import { pollTronRespondBidirectional } from "../src/flows/poll-tron-respond-bidirectional.ts";
+import {
+  pollTronRespondBidirectional,
+  TronExpectedOutput,
+} from "../src/flows/poll-tron-respond-bidirectional.ts";
 import { pollTronSignedTransaction } from "../src/flows/poll-tron-signature-response.ts";
 import { startTronWithdraw } from "../src/flows/start-tron-withdraw.ts";
 import { runTronDepositRoundTrip } from "../src/flows/tron-deposit-round-trip.ts";
@@ -57,7 +60,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         );
         const trx = await getTrxBalance(t.tronRpcUrl, t.tronVaultAddress.bytes);
         expect(trx, `fund ${t.tronVaultAddress.base58} with TRX`).toBeGreaterThanOrEqual(
-          state.vaultTronFeeLimit,
+          state.vaultTronFeeLimits.withdraw,
         );
       },
       MINUTE,
@@ -72,9 +75,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
-        const needed = 2n * (WITHDRAW_AMOUNT + vaultTronTokenFees(state, t.trc20Address).withdraw);
+        const config = vaultTronTokenConfig(state, t.trc20Address);
+        const needed = 2n * (WITHDRAW_AMOUNT + config.fees.withdraw);
         const wallet = await session.wallet();
-        const color = vaultTronTokenType(t.trc20Address, context.vaultContractAddress);
+        const color = vaultTronTokenType(config, context.vaultContractAddress);
         const held = (await wallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
         if (held < needed) {
           await runTronDepositRoundTrip(session, t, { amount: needed - held });
@@ -96,7 +100,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         const token = tronAddressFromEvm(t.trc20Address);
         const recipient = tronAddressFromEvm(crypto.getRandomValues(new Uint8Array(20)));
         const wallet = await session.wallet();
-        const color = vaultTronTokenType(t.trc20Address, context.vaultContractAddress);
+        const before = await readVaultLedger(
+          context.providers.publicDataProvider,
+          context.vaultContractAddress,
+        );
+        const color = vaultTronTokenType(
+          vaultTronTokenConfig(before, t.trc20Address),
+          context.vaultContractAddress,
+        );
         const coinsBefore =
           (await wallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
         const vaultBefore = await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes);
@@ -124,7 +135,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         );
         expect(after.bidirectionalTronWithdrawMap.member(requestIdBytes(requestId))).toBe(false);
         expect(after.tronLastSeen).toBeGreaterThanOrEqual(outcome.event.blockHeight);
-        const fee = vaultTronTokenFees(after, t.trc20Address).withdraw;
+        const fee = vaultTronTokenConfig(after, t.trc20Address).fees.withdraw;
         await waitForFacadeState(
           wallet.facade,
           (synced) =>
@@ -140,7 +151,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         const context = await session.vaultContext();
         const t = await tron();
         const wallet = await session.wallet();
-        const color = vaultTronTokenType(t.trc20Address, context.vaultContractAddress);
+        const before = await readVaultLedger(
+          context.providers.publicDataProvider,
+          context.vaultContractAddress,
+        );
+        const color = vaultTronTokenType(
+          vaultTronTokenConfig(before, t.trc20Address),
+          context.vaultContractAddress,
+        );
         const coinsBefore =
           (await wallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
 
@@ -161,6 +179,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           const attested = await pollTronRespondBidirectional(context, t, {
             requestId,
             requestsPath: VAULT_TRON_WITHDRAW_REQUESTS_PATH,
+            expectedOutput: TronExpectedOutput.TransferResult,
             intervalMs: 1000,
             timeoutMs: POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS),
           });
@@ -178,7 +197,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           context.vaultContractAddress,
         );
         expect(after.bidirectionalTronWithdrawMap.member(requestIdBytes(requestId))).toBe(false);
-        const fee = vaultTronTokenFees(after, t.trc20Address).withdraw;
+        const fee = vaultTronTokenConfig(after, t.trc20Address).fees.withdraw;
         await waitForFacadeState(
           wallet.facade,
           (synced) => (synced.shielded.balances[color] ?? 0n) === coinsBefore - fee,
