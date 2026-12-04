@@ -524,6 +524,36 @@ describe("startTronWithdraw", () => {
     );
   });
 
+  it("refuses an index another action's flushed request holds", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const deposit = (
+      await contract.circuits.startTronDeposit(
+        ctx,
+        VALID_TRON_WITHDRAW.inIndex,
+        { ...VALID_TRON_WITHDRAW.tronTx, feeLimit: DEFAULT_TRON_FEE_LIMIT },
+        { tokenAddress: TRC20, amount: AMOUNT },
+      )
+    ).context;
+    const flushed = await flush(contract, deposit, [VALID_TRON_WITHDRAW.inIndex], []);
+    expect(ledgerOf(flushed).inputRequestBuffer.member(VALID_TRON_WITHDRAW.inIndex)).toBe(false);
+    await expect(startTronWithdraw(contract, flushed, VALID_TRON_WITHDRAW)).rejects.toThrow(
+      /Index already in use/,
+    );
+  });
+
+  it("keeps its index from another action's start once flushed", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const { context: flushed } = await flushedTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW);
+    await expect(
+      contract.circuits.startTronDeposit(
+        flushed,
+        VALID_TRON_WITHDRAW.inIndex,
+        { ...VALID_TRON_WITHDRAW.tronTx, feeLimit: DEFAULT_TRON_FEE_LIMIT },
+        { tokenAddress: TRC20, amount: AMOUNT },
+      ),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
   it("refuses before initialise", async () => {
     const contract = new Contract<VaultPrivateState>(witnesses);
     const { currentContractState } = await contract.initialState(
