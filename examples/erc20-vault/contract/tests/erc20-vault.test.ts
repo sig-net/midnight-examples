@@ -6117,6 +6117,35 @@ const VAULT_NONCE_CASES: VaultNonceCase[] = [
   },
 ];
 
+// The Tron rows of the start matrices: a TRC-20 the arrange step lists, and one Tron
+// withdrawal's start arguments. A Tron request's id is fixed at start, so a second start
+// differs in a transaction field (here the timestamp) unless it is meant to collide.
+const MATRIX_TRC20 = bytes(20, 0x7a);
+const MATRIX_TRON_COLOR = hexToBytes(
+  rawTokenType(pureCircuits.vaultTronTokenDomainSeparator(MATRIX_TRC20), VAULT_ADDRESS),
+);
+const MATRIX_TRON_WITHDRAW = {
+  inIndex: 900n,
+  withdraw: { tokenAddress: MATRIX_TRC20, amount: AMOUNT, destTronAddress: DEST_EVM },
+  tronTx: {
+    refBlockBytes: Uint8Array.of(0x12, 0x34),
+    refBlockHash: bytes(8, 0x56),
+    timestamp: 1_800_000_000_000n,
+    expiration: 1_800_003_600_000n,
+  },
+  coin: vaultCoin(AMOUNT, MATRIX_TRON_COLOR),
+};
+const withMatrixTrc20 = async (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+): Promise<CircuitContext<VaultPrivateState>> =>
+  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES)).context;
+const startMatrixTronWithdraw = (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+  args: typeof MATRIX_TRON_WITHDRAW,
+) => contract.circuits.startTronWithdraw(ctx, args.inIndex, args.withdraw, args.tronTx, args.coin);
+
 /** Two starts of one action under different indexes, built on the same state. */
 interface ConcurrentStartsCase {
   /** The start circuit and who calls it twice. */
@@ -6217,6 +6246,52 @@ const CONCURRENT_STARTS_CASES: ConcurrentStartsCase[] = [
         inIndex: VALID_REDEEM.inIndex + 1n,
       }),
   },
+  {
+    name: "startTronWithdraw, two different Tron transfers by the withdrawer and a stranger",
+    arrange: withMatrixTrc20,
+    first: (contract, ctx) => startMatrixTronWithdraw(contract, ctx, MATRIX_TRON_WITHDRAW),
+    second: (contract, ctx) =>
+      startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
+        ...MATRIX_TRON_WITHDRAW,
+        inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
+        tronTx: { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n },
+      }),
+  },
+];
+
+/** Two starts naming the same Tron request, built on the same state. */
+interface IdenticalTronStartsCase {
+  /** The start circuit and who calls it twice. */
+  name: string;
+  /** What both starts need first. */
+  arrange: (
+    contract: Contract<VaultPrivateState>,
+    ctx: CircuitContext<VaultPrivateState>,
+  ) => Promise<CircuitContext<VaultPrivateState>>;
+  /** The first start. */
+  first: (
+    contract: Contract<VaultPrivateState>,
+    ctx: CircuitContext<VaultPrivateState>,
+  ) => Promise<CircuitResults<VaultPrivateState, []>>;
+  /** The second start: another key, index and coin, the same Tron request. */
+  second: (
+    contract: Contract<VaultPrivateState>,
+    ctx: CircuitContext<VaultPrivateState>,
+  ) => Promise<CircuitResults<VaultPrivateState, []>>;
+}
+
+const IDENTICAL_TRON_STARTS_CASES: IdenticalTronStartsCase[] = [
+  {
+    name: "startTronWithdraw, by the withdrawer and a stranger",
+    arrange: withMatrixTrc20,
+    first: (contract, ctx) => startMatrixTronWithdraw(contract, ctx, MATRIX_TRON_WITHDRAW),
+    second: (contract, ctx) =>
+      startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
+        ...MATRIX_TRON_WITHDRAW,
+        inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
+        coin: { ...MATRIX_TRON_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
+      }),
+  },
 ];
 
 describe("contention: user circuits never conflict, only flushes do", () => {
@@ -6255,6 +6330,19 @@ describe("contention: user circuits never conflict, only flushes do", () => {
       const secondRun = await secondStart(contract, ctx);
       expect(replay(stateOf(firstRun.context), secondRun, true)).toBe("applied");
       expect(replay(stateOf(secondRun.context), firstRun, true)).toBe("applied");
+    },
+  );
+
+  it.each(IDENTICAL_TRON_STARTS_CASES)(
+    "$name: two starts of one Tron request conflict, whichever lands first",
+    async ({ arrange, first: firstStart, second: secondStart }) => {
+      const { contract, ctx: fresh } = await deployInitialised();
+      const ctx = await arrange(contract, fresh);
+      const firstRun = await firstStart(contract, ctx);
+      const secondRun = await secondStart(contract, ctx);
+      expect(replay(stateOf(ctx), secondRun, true)).toBe("applied");
+      expect(replay(stateOf(firstRun.context), secondRun, true)).toMatch(READ_CONFLICT);
+      expect(replay(stateOf(secondRun.context), firstRun, true)).toMatch(READ_CONFLICT);
     },
   );
 

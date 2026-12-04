@@ -220,8 +220,9 @@ attestation that describes anything other than that request's own
 transaction. The `lastSeen` check is how the vault guarantees it for every
 request, whatever its action: an attestation settles an entry only if its
 block height is strictly greater than the entry's `lastSeen`. It is the
-pattern for consuming MPC attestations safely, and the vault applies it
-without exception.
+pattern for consuming MPC attestations safely. An Ethereum request refuses any
+other attestation; a Tron request settles one as unviable instead (see
+[Stale Tron attestations](#stale-tron-attestations)).
 
 The guarantee rests on three orderings the design enforces:
 
@@ -264,6 +265,27 @@ Signet protocol defines it. The MPC may publish the same attestation more than
 once: the `lastSeen` check and the removals at complete stop a repeat from
 settling a second time.
 
+### Stale Tron attestations
+
+A Tron request's attestation at or below its `lastSeen` (`tronLastSeen` when
+the flush moved it) is accepted, and `queueAttestation` records it as unviable
+whatever kind the MPC signed, so the complete circuit refunds what the request
+surrendered and mints nothing. The vault never compares a Tron window with the
+block time, so a request can be sent after its window closed, and the MPC's
+unviable answer for it can come from a block at or below `lastSeen`: refusing
+it would leave the request open for good.
+
+Treating it as unviable is safe because a second request for the same Tron
+transaction is never flushed before the first completes (`openTronRequestIds`
+refuses the start of a vault-signed one, and a deposit's twin waits at the
+flush on its request index), and the MPC signs a request's transaction only
+after its send. That transaction therefore lands above every height the flush
+had seen, and an executed answer is never stale. A stale answer is either an
+unviable boundary from a late send, or the transaction an earlier identical
+request already settled. Either way this request moved nothing of its own: a
+withdrawal is refunded, and a deposit, which mints only on an executed answer,
+closes with nothing minted.
+
 ## Why the queue needs no output
 
 The MPC signs one digest over the request id, block height, output kind,
@@ -301,7 +323,8 @@ output width.
   forever, so anything less would let one be queued and settled again.
 - **Only attestations for sent, open requests are queued.** `queueAttestation`
   finds the entry through `evictionMap` and checks its `lastSeen`, which keeps
-  junk and stale attestations out of the flush's slots.
+  junk and stale Ethereum attestations out of the flush's slots and records a
+  stale Tron one as unviable.
 - **Queued attestations never overwrite each other.** Both attestation buffers
   are keyed by request id, and queueing refuses a request id either already
   holds.
@@ -482,10 +505,11 @@ nowhere.
   start, and while its transaction waits, every later vault transaction waits
   behind its nonce, until the deployer replaces the nonce (see
   [Nonce replacement](#nonce-replacement)).
-- **No cancel.** No circuit closes an open request without an attestation that
-  passes the bound. A request that is sent but never mined stays in
-  `outputRequestBuffer`, and keeps its identical repeats in
+- **No cancel.** No circuit closes an open request without an attestation, and
+  an Ethereum one only with an attestation that passes the bound. A request
+  that is sent but never mined stays in `outputRequestBuffer`, and keeps its
+  identical repeats in
   `inputRequestBuffer`, until another request's transaction uses its nonce and
   the MPC attests it unviable: a nonce replacement for a vault-signed request,
-  or a new deposit at the same nonce for a deposit. A request whose only
-  attestation is stale stays open for good.
+  or a new deposit at the same nonce for a deposit. An Ethereum request whose
+  only attestation is stale stays open for good.
