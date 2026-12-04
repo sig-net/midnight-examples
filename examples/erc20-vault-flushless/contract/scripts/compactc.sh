@@ -1,13 +1,26 @@
 #!/bin/sh
-# Prints the path of a compactc built from the head of LFDT-Minokawa/compact pull request
-# 954, the unreleased compiler that knows NumberedSet. NUMBERED_SET_COMPACTC names an
-# existing build; otherwise Nix builds the pinned commit on first use and caches it.
+# Prints the path of a compactc that knows the NumberedSet ledger ADT: compactc 0.36.0 (the
+# release this repository pins, whose output runs on compact-runtime 0.21) with
+# numbered-set-on-compactc-0.36.0.patch applied, the compiler half of LFDT-Minokawa/compact
+# pull request 954. NUMBERED_SET_COMPACTC names an existing build; otherwise the first run
+# clones the tag, applies the patch and builds it with Nix, and later runs reuse the build.
 set -eu
 if [ -n "${NUMBERED_SET_COMPACTC:-}" ]; then
   echo "$NUMBERED_SET_COMPACTC"
   exit 0
 fi
-out=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
-  --accept-flake-config \
-  'github:LFDT-Minokawa/compact/fbe3399868f4010e8f40ef9fd01b1662fdbeb3a6#compactc')
-echo "$out/bin/compactc"
+here=$(cd "$(dirname "$0")" && pwd)
+patch="$here/numbered-set-on-compactc-0.36.0.patch"
+tag_commit=b5d9e4dfc532fe47011c4f6296e254f4853eb469
+key=$(cat "$patch" | sha256sum | cut -c1-16)
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/erc20-vault-flushless/compactc-$tag_commit-$key"
+if [ ! -x "$cache/result/bin/compactc" ]; then
+  rm -rf "$cache"
+  mkdir -p "$cache"
+  git clone --quiet --filter=blob:none https://github.com/LFDT-Minokawa/compact "$cache/src" >&2
+  git -C "$cache/src" -c advice.detachedHead=false checkout --quiet "$tag_commit"
+  git -C "$cache/src" apply "$patch"
+  nix --extra-experimental-features 'nix-command flakes' build --accept-flake-config \
+    -o "$cache/result" "path:$cache/src#compactc" >&2
+fi
+echo "$cache/result/bin/compactc"

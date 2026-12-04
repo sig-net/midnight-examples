@@ -10,9 +10,9 @@
 // against the same state never conflict over them.
 //
 // NumberedSet is the ledger ADT of LFDT-Minokawa/compact pull request 954, unreleased:
-// scripts/compactc.sh builds the compiler from that pull request's head.
+// scripts/compactc.sh builds compactc 0.36.0 with that pull request's compiler changes.
 
-pragma language_version >= 0.29.100;
+pragma language_version >= 0.25;
 
 import CompactStandardLibrary;
 
@@ -371,13 +371,17 @@ export circuit completeDeposit(
   depositArgsMap.remove(inIndex);
   bidirectionalDepositMap.remove(disclosedId);
 
-  if (record.outputKind == OutputKind.executed) {
-    const output = disclose(serializedOutput);
+  const executed = record.outputKind == OutputKind.executed;
+  const output = disclose(serializedOutput);
+  // compactc 0.36 fails with an internal error on a deserialize under a branch, so it runs
+  // unguarded, over a zero byte unless the request executed.
+  const transferred = deserialize<VaultResponse, 1>(executed ? output : default<Bytes<1>>).success;
+  if (executed) {
     assert(
       verifyAttestedOutputV1<1>(output, record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
-    if (deserialize<VaultResponse, 1>(output).success) {
+    if (transferred) {
       mintShieldedToken(
         vaultTokenDomainSeparator(args.request.erc20Address),
         args.request.amount as Uint<64>,
@@ -528,7 +532,9 @@ export circuit completeWithdraw(
       "Output does not match the attestation"
     );
   }
-  const transferred = executed && deserialize<VaultResponse, 1>(output).success;
+  // compactc 0.36 fails with an internal error on a deserialize under a branch, so it runs
+  // unguarded, over a zero byte unless the request executed.
+  const transferred = deserialize<VaultResponse, 1>(executed ? output : default<Bytes<1>>).success;
   if (outcomeRefunds(record.outputKind) || !transferred) {
     mintShieldedToken(
       vaultTokenDomainSeparator(args.request.erc20Address),
