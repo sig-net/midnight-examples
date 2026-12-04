@@ -31,6 +31,21 @@ export async function readVaultLedger(
 }
 
 /**
+ * The id of the request sent from `inIndex`, read from the vault's `sentRequests` map.
+ *
+ * @param state - The vault ledger state.
+ * @param inIndex - The request index the request was started under.
+ * @returns The 32-byte request id.
+ * @throws {Error} If no request was sent from `inIndex`.
+ */
+export function sentRequestId(state: VaultLedgerState, inIndex: bigint): Uint8Array {
+  for (const [requestId, sentFrom] of state.sentRequests) {
+    if (sentFrom === inIndex) return requestId;
+  }
+  throw new Error(`no request was sent from index ${String(inIndex)}`);
+}
+
+/**
  * Read and print the vault's public ledger state: initialisation status, the
  * configured vault EVM address, the pinned EVM chain, the two NumberedSet
  * counters (the vault EVM account's next nonce and the highest attested EVM
