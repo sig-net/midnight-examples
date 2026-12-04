@@ -2483,6 +2483,38 @@ describe("startReplaceNonce and the Tron lend actions", () => {
   );
 });
 
+describe("the Tron lend starts and an index an open request holds", () => {
+  const INDEX = 40n;
+  const starts = {
+    approve: (contract: Contract<VaultPrivateState>, ctx: VaultContext) =>
+      startTronApprove(contract, ctx, INDEX, TRON_WINDOW),
+    supply: (contract: Contract<VaultPrivateState>, ctx: VaultContext) =>
+      startTronSupply(contract, ctx, { ...VALID_TRON_SUPPLY, inIndex: INDEX }),
+    redeem: (contract: Contract<VaultPrivateState>, ctx: VaultContext) =>
+      startTronRedeem(contract, ctx, { ...VALID_TRON_REDEEM, inIndex: INDEX }),
+  };
+
+  // A flushed request has left inputRequestBuffer and holds its index only through its
+  // action's args map, which every start reads.
+  it.each([
+    ["approve", "supply"],
+    ["approve", "redeem"],
+    ["supply", "approve"],
+    ["supply", "redeem"],
+    ["redeem", "approve"],
+    ["redeem", "supply"],
+  ] as const)(
+    "refuses a Tron %s at the index a flushed Tron %s holds",
+    async (starting, holding) => {
+      const { contract, ctx } = await deployPaired();
+      const held = (await starts[holding](contract, ctx)).context;
+      const flushed = await flush(contract, held, [INDEX], []);
+      expect(ledgerOf(flushed).inputRequestBuffer.member(INDEX)).toBe(false);
+      await expect(starts[starting](contract, flushed)).rejects.toThrow(/Index already in use/);
+    },
+  );
+});
+
 describe("the compiled contract", () => {
   it("has no unsent-refund circuit for any Tron action", () => {
     const contract = new Contract<VaultPrivateState>(witnesses);
