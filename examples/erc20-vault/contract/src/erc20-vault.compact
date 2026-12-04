@@ -1959,7 +1959,8 @@ circuit indexIsFree(inIndex: Uint<64>): Boolean {
     && !withdrawArgsMap.member(inIndex)
     && !swapArgsMap.member(inIndex)
     && !supplyArgsMap.member(inIndex)
-    && !redeemArgsMap.member(inIndex);
+    && !redeemArgsMap.member(inIndex)
+    && !tronWithdrawArgsMap.member(inIndex);
 }
 
 circuit redeemArgsHash(args: RedeemArgs): Bytes<32> {
@@ -2247,7 +2248,7 @@ export circuit startTronWithdraw(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !tronWithdrawArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
