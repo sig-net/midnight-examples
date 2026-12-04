@@ -27,20 +27,16 @@ action.
 
 | Circuit(s) | What it does |
 |---|---|
-| [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM and Tron heights attestations must exceed. |
-| `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own EVM account signs, and the per-action fee limits (`withdraw`, `approve`, `supply`, `redeem`) of those its Tron account signs. A request keeps the values it was started with. |
+| [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM and Tron start heights: an Ethereum attestation must exceed its height, and a Tron one at or below its height settles as unviable. |
+| `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own EVM account signs, and the fee limit of those its Tron account signs. A request keeps the values it was started with. |
 | `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Check a token against [Whitelisting](#whitelisting) before you allow it. |
 | `addAllowedTronToken` / `setTronTokenFees` | The deployer lists one more TRC-20 for Tron deposits, withdrawals and lending, once, with the same per-action fees `addAllowedToken` takes (in the token's coin units) and a factor fixed for good (see [Supported tokens](#supported-tokens)), and reprices a listed TRC-20's fees later. `allowedTronTokens` is a separate map from `allowedTokens`, and each entry also holds the factor and the coin colour `tronCoinColour(token, factor)`. A Tron deposit takes no fee, as an Ethereum deposit takes none, a Tron withdrawal takes the token's `withdraw` fee, and no circuit removes a token. |
 | `setFeeRecipient` | The deployer moves the wallet every fee coin is minted to: its coin public key and the encryption public key clients encrypt the coin's ciphertext to. `initialise` names the first one. |
 | [`flushQueue`](docs/contention-handling.md#the-flush) | The only writer of `globalLastSeen` and `tronLastSeen` after `initialise` and of `vaultAccountNonce`: moves up to 10 queued requests and attestations into the output buffers, assigning each vault-signed request the vault account's next EVM nonce. Anyone may submit it. |
 | [`queueAttestation`](docs/contention-handling.md#why-the-queue-needs-no-output) | Verify an MPC attestation's signature over the output width and hash it carries, and queue it for the flush, whatever the output's width. Anyone may submit one. |
 | [`startDeposit`](docs/deposit/deposit.md) → [`sendDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** The depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
-| `startTronDeposit` → `sendTronDeposit` → `completeTronDeposit` | The deposit from Tron: the depositor's derived Tron account (the same key as their EVM account) transfers `amount·factor` base units of a TRC-20 to the vault's Tron account, `tronAddress(vaultEvmAddress)`, under the reference block, validity window and fee limit the depositor chose, and `completeTronDeposit` mints `amount` coin units of the shielded Tron vault token when the MPC attests the transfer executed. The MPC attests the transfer's bool return, and `completeTronDeposit` mints only when it matches the expected result. |
-| `startTronWithdraw` → `sendTronWithdraw` → `completeTronWithdraw` | The withdrawal to Tron, the ETH withdrawal's twin: `startTronWithdraw` burns the surrendered Tron vault coin, the vault's Tron account, `tronAddress(vaultEvmAddress)`, transfers `amount·factor` base units of the TRC-20 under the reference block and validity window the withdrawer chose and the vault's withdraw fee limit, and `completeTronWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it moved nothing (see [Tron withdrawals](#tron-withdrawals)). |
-| `setTronLendPair` | Deployer-gated and one-shot: pairs a listed Tron underlying with its listed ERC-4626 share token, and sets `tronLendMinSupply`, the smallest supply in underlying coin units (see [Tron lending](#tron-lending)). |
-| `startTronApprove` → `sendTronApprove` → `completeTronApprove` | Deployer-gated: the vault's Tron account grants the pinned share token an unlimited allowance on the pinned underlying, which Tron supplies draw on. |
-| `startTronSupply` → `sendTronSupply` → `completeTronSupply` | The Tron twin of supply: `startTronSupply` burns the surrendered underlying coin, the vault's Tron account calls the share token's `deposit(amount·factor, vault)`, and `completeTronSupply` mints the attested shares floored to share coin units, or re-mints the amount when the MPC attests the deposit failed or unviable (see [Tron lending](#tron-lending)). |
-| `startTronRedeem` → `sendTronRedeem` → `completeTronRedeem` | The return leg: `startTronRedeem` burns the surrendered share coin, the vault's Tron account calls `redeem(shares·factor, vault, vault)`, and `completeTronRedeem` mints the attested assets floored to underlying coin units, or re-mints the shares when the MPC attests the redeem failed or unviable. |
+| `startTronDeposit` → `sendTronDeposit` → `completeTronDeposit` | The deposit from Tron: the depositor's derived Tron account (a different key from their EVM account) transfers a TRC-20 to the vault's Tron account, `tronAddress(vaultEvmAddress)`, under the reference block, validity window and fee limit the depositor chose, and `completeTronDeposit` mints the shielded Tron vault token when the MPC attests the transfer executed. The MPC attests the transfer's bool return, and `completeTronDeposit` mints only when it matches the expected result. |
+| `startTronWithdraw` → `sendTronWithdraw` → `completeTronWithdraw` | The withdrawal to Tron, the ETH withdrawal's twin: `startTronWithdraw` burns the surrendered Tron vault coin, the vault's Tron account, `tronAddress(vaultEvmAddress)`, transfers the TRC-20 under the reference block and validity window the withdrawer chose and the vault's fee limit, and `completeTronWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it moved nothing (see [Tron withdrawals](#tron-withdrawals)). |
 | [`startWithdraw`](docs/withdraw/withdraw.md) → [`sendWithdraw`](docs/withdraw/withdraw.md) → [`completeWithdraw`](docs/withdraw/withdraw.md) | The other direction, plus the coin-spend-as-authorisation pattern: `startWithdraw` burns the surrendered vault coin, the vault's account transfers the ERC20, and `completeWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it returned false. |
 | `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on (see [Vault-signed requests](docs/contention-handling.md#vault-signed-requests)). |
 | [`startSwap`](docs/swap/swap.md) → [`sendSwap`](docs/swap/swap.md) → [`completeSwap`](docs/swap/swap.md) | `exactOutputSingle` on the pinned router: `startSwap` burns the surrendered `erc20AddressIn` coin, and `completeSwap` mints the exact `amountOut` of `erc20AddressOut` plus the unspent input as change, or re-mints the surrendered coin when the MPC attests the swap failed or unviable. |
@@ -88,6 +84,9 @@ withdrawal does. That answer can come from a block at or below the `lastSeen`
 the flush recorded, and the vault settles such a stale Tron attestation as
 unviable whatever kind the MPC signed (see
 [The last seen height](docs/contention-handling.md#the-last-seen-height)).
+A late send needs an MPC that admits a request whose window has closed: an MPC
+that rejects such a request at admission never answers it, and with no other
+way to end a withdrawal its coin stays burned.
 Tron has no nonce, so the same fields name the same Tron transaction, which
 Tron takes only once, and its request id is known at the start. The vault
 records the request id of every Tron request its account signs in
@@ -96,14 +95,11 @@ request id is already there, before any coin is touched: a copy of someone's
 public start can neither hold the original back nor share its request id.
 Two starts that differ in any transaction field (token, amount, destination,
 reference block, window or fee limit) never block each other. A refused
-client picks another timestamp, as the start flows in
-[`integration-tests/src/flows/`](integration-tests/src/flows/) do. Once a
-request has completed, an identical one is accepted, but Tron already took its
-transaction: its only answer is the earlier one, at or below its `lastSeen`,
-so it settles as unviable and is refunded, fee kept. Every other request the
-vault's Tron account signs (approve, supply, redeem) follows the same rules: a
-supply or redeem answered unviable is refunded the same way, and an approve,
-which surrendered nothing, only closes.
+client picks another timestamp, as the flow in
+[`start-tron-withdraw.ts`](integration-tests/src/flows/start-tron-withdraw.ts)
+does. Once a withdrawal has completed, an identical one is accepted, but its
+transaction already ran or expired: its only answer is the earlier one, at or
+below its `lastSeen`, so it settles as unviable and is refunded, fee kept.
 
 The vault's Tron account signs and pays every withdrawal, approve, supply and
 redeem: fund `tronAddress(vaultEvmAddress)` with TRX, which the network burns
@@ -178,6 +174,8 @@ recipient `initialise` names. A failed or unviable request re-mints the
 principal alone, so a request guaranteed to revert costs its sender the fee:
 [design proposal 001](docs/design-proposals/001-take-fees-on-vault-operations/README.md)
 holds the reasoning and the residual risk.
+
+Start circuits take inIndex as a caller chosen request number. The contract refuses a value held by any open request. Clients must pass a fresh random value per request using the `newInputIndex` helper. Reuse of one value with one secret repeats ownershipCommitment, so watchers link the two requests.
 
 ## The actors
 
@@ -326,12 +324,13 @@ format requirements, except that the reserved value
 `pad(32, "midnight response key")` is refused, and the contract address is
 always part of the derivation, so no contract can ever reach another
 contract's derived keys. Within one contract, distinct paths yield disjoint
-accounts. The vault uses exactly three derivations:
+accounts. The vault uses exactly four derivations:
 
 | Account / key | Path | What it does |
 |---|---|---|
 | The user's deposit account (EVM) | `userCommitment(callerSecretKey)`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
-| The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. The same key on Tron, `tronAddress(vaultEvmAddress)`, holds the vault's TRC-20 balances, the Tron lend share token included, and signs and pays every Tron withdrawal, approval, supply and redeem under the action's fee limit. |
+| The user's deposit account (Tron) | `tronUserCommitment(callerSecretKey)`, a 32-byte hash of the same secret under a Tron-only domain | Signs the Tron deposit's TRC-20 `transfer(vault, amount)`. The user funds this address with the TRC-20 being deposited plus TRX. A different path from the EVM row, so it is a different key from the user's EVM deposit account. |
+| The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. The same key on Tron, `tronAddress(vaultEvmAddress)`, holds the vault's TRC-20 balances and signs and pays every Tron withdrawal under the vault's fee limit. |
 | The MPC RESPONSE key (secp256k1, not an account) | The fixed literal `"midnight response key"` | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
 
 The identity secret behind the first row is the user's OWN random value, held
@@ -400,8 +399,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnight-ntwrk/compact-runtime": "0.21.0",
   "@midnight-ntwrk/midnight-js": "5.0.0",
   "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.27.0-rc.6",
-  "@sig-net/midnight-signer": "0.27.0-rc.6"
+  "@sig-net/midnight": "0.27.0-rc.8",
+  "@sig-net/midnight-signer": "0.27.0-rc.8"
 }
 ```
 
@@ -517,7 +516,7 @@ nonce replacement: its settle verifies at width 0 and closes the request on
 every verdict.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.8/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -1218,8 +1217,9 @@ proof server restarts and resume vars between failures for you.
 # Vault Operator Guidelines
 
 The operator is the vault's deployer. [The vault's circuits](#the-vaults-circuits)
-lists every deployer-only circuit. This section covers the two duties that need
-ongoing care: fee setting and token whitelisting. The operator's choices decide
+lists every deployer-only circuit. This section covers the Tron start height
+`initialise` seals and the two duties that need ongoing care: fee setting and
+token whitelisting. The operator's choices decide
 three things:
 
 - that an attacker cannot drain the vault's EVM account by making it pay more
@@ -1238,7 +1238,8 @@ that code.
 [setup step 4](#setup-step-4-pin-the-derived-addresses-and-the-response-key)).
 It must not be above the latest block of the Tron network the MPC watches. A
 Tron answer at or below the height a request recorded at its flush settles as
-unviable and refunds the requester, whatever the MPC signed. While the start
+unviable, whatever the MPC signed: a withdrawal is refunded and a deposit does
+not mint. While the start
 height is above the chain's height, every answer is at or below it, so a
 withdrawal that paid out on Tron is refunded as well, and a deposit does not
 mint.

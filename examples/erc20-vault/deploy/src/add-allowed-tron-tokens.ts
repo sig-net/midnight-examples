@@ -3,7 +3,8 @@
 // listed is skipped, and one listed with another factor fails the run before any call.
 
 import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
-import { envOrUndefined, type WalletRegistry } from "@sig-net/midnight-contract-deploy";
+import { bytesToHex } from "@sig-net/midnight";
+import type { WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {
   type DeployedVaultContract,
   evmAddressBytes,
@@ -11,8 +12,13 @@ import {
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
-import { feeRunSettings, formatTokenFees } from "./fee-config.ts";
-import { resolveTronTokenListings, type TronTokenListings } from "./tron-targets.ts";
+import {
+  feeRunSettings,
+  formatTokenFees,
+  resolveTokenFeesFor,
+  type TokenFeesByToken,
+} from "./fee-config.ts";
+import { assertTronUsdtSealedIfAllowed, resolveAllowedTronTokens } from "./tron-targets.ts";
 
 /**
  * Call the vault's `addAllowedTronToken` circuit for each of `tokens` the vault does not
@@ -23,7 +29,8 @@ import { resolveTronTokenListings, type TronTokenListings } from "./tron-targets
  * @param vaultContractAddress - The vault contract's address
  * @param tokens - The TRC-20s to list, from {@link resolveTronTokenListings}
  * @returns The TRC-20s this call added
- * @throws {Error} If the vault is not initialised, or lists one of `tokens` with another factor
+ * @throws {Error} If the vault is not initialised, or a listed Tron USDT is allowed while
+ *   the ledger seals the zero USDT address
  */
 export async function addAllowedTronTokensToVaultContract(
   vault: DeployedVaultContract,
@@ -35,17 +42,10 @@ export async function addAllowedTronTokensToVaultContract(
   if (!state.initialised) {
     throw new Error("the vault is not initialised: run `yarn initialise:erc20-vault` first");
   }
-  for (const [token, { factor }] of tokens) {
-    const tokenBytes = evmAddressBytes(token);
-    if (!state.allowedTronTokens.member(tokenBytes)) continue;
-    const listed = state.allowedTronTokens.lookup(tokenBytes).factor;
-    if (listed !== factor) {
-      throw new Error(
-        `TRC-20 ${token} is listed with factor ${String(listed)}, not ${String(factor)}: a ` +
-          "listing's factor is fixed, so set TRON_TOKEN_FACTORS to the listed one",
-      );
-    }
-  }
+  assertTronUsdtSealedIfAllowed(
+    Array.from(tokens.keys()),
+    `0x${bytesToHex(state.tronUsdtAddress)}`,
+  );
   const added: string[] = [];
   for (const [token, { fees, factor }] of tokens) {
     const tokenBytes = evmAddressBytes(token);

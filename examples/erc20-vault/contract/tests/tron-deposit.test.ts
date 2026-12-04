@@ -63,6 +63,7 @@ const first = <T>(items: Iterable<T>, what: string): T => {
 const SECRET_KEY = bytes(32, 7);
 const OTHER_SECRET_KEY = bytes(32, 8);
 const DEPLOYER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY);
+const TRON_PATH = pureCircuits.tronUserCommitment(SECRET_KEY);
 
 const MPC_RESPONSE_SECRET = bytes(32, 0x42);
 const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
@@ -496,129 +497,10 @@ describe("vaultTronTokenDomainSeparator", () => {
   });
 });
 
-/** `value` as `Bytes<32>`: little-endian, zero-padded, as Compact's `as Field as Bytes<32>`. */
-const fieldBytes = (value: Uint8Array | bigint): Uint8Array => {
-  const out = new Uint8Array(32);
-  if (typeof value === "bigint") {
-    for (let i = 0, rest = value; rest > 0n; i += 1, rest >>= 8n) out[i] = Number(rest & 0xffn);
-  } else {
-    out.set(value);
-  }
-  return out;
-};
-
-/** `pad(32, text)`: the ASCII bytes, zero-padded. */
-const padded = (text: string): Uint8Array => fieldBytes(new TextEncoder().encode(text));
-
-describe("tronCoinColour", () => {
-  // The colour definitions, recomputed with the runtime's own transientHash: a change to a
-  // tag, an input or their order renames coins already minted.
-  it.each([
-    {
-      name: "an unshifted token keeps hash(vault:token:tron:, token)",
-      factor: UNSHIFTED,
-      inputs: [padded("vault:token:tron:"), fieldBytes(SHIFTED_TRC20)],
-    },
-    {
-      name: "a shifted token is hash(vault:token:tron:shifted:, token, factor)",
-      factor: SHIFT_12,
-      inputs: [
-        padded("vault:token:tron:shifted:"),
-        fieldBytes(SHIFTED_TRC20),
-        fieldBytes(SHIFT_12),
-      ],
-    },
-  ])("$name", ({ factor, inputs }) => {
-    const hashType = new CompactTypeVector(inputs.length, new CompactTypeBytes(32));
-    expect(pureCircuits.tronCoinColour(SHIFTED_TRC20, factor)).toEqual(
-      upgradeFromTransient(transientHash(hashType, inputs)),
-    );
-  });
-
-  it("keeps an unshifted token's colour: vaultTronTokenDomainSeparator", () => {
-    expect(pureCircuits.tronCoinColour(SHIFTED_TRC20, UNSHIFTED)).toEqual(
-      pureCircuits.vaultTronTokenDomainSeparator(SHIFTED_TRC20),
-    );
-  });
-
-  it.each([
-    ["the same token unshifted", SHIFTED_TRC20, UNSHIFTED],
-    ["the same token at another factor", SHIFTED_TRC20, SHIFT_6],
-    ["another token at the same factor", MICRO_SHIFTED_TRC20, SHIFT_12],
-  ] as const)("gives a shifted token a colour apart from %s", (_name, token, factor) => {
-    expect(pureCircuits.tronCoinColour(SHIFTED_TRC20, SHIFT_12)).not.toEqual(
-      pureCircuits.tronCoinColour(token, factor),
-    );
-  });
-
-  it("gives a shifted token a colour apart from the ERC20 colour of its address", () => {
-    expect(pureCircuits.tronCoinColour(SHIFTED_TRC20, SHIFT_12)).not.toEqual(
-      pureCircuits.vaultTokenDomainSeparator(SHIFTED_TRC20),
-    );
-  });
-});
-
-describe("tronBaseOfUnits and tronUnitsOfBaseFloor", () => {
-  it.each([
-    { name: "an unshifted amount", units: AMOUNT, factor: UNSHIFTED, base: AMOUNT },
-    { name: "a 10^12 shift", units: AMOUNT, factor: SHIFT_12, base: AMOUNT * SHIFT_12 },
-    {
-      name: "the Uint<64> maximum at the Uint<64> maximum factor",
-      units: UINT64_MAX,
-      factor: UINT64_MAX,
-      base: UINT64_MAX * UINT64_MAX,
-    },
-  ])("scales $name to base units", ({ units, factor, base }) => {
-    expect(pureCircuits.tronBaseOfUnits(units, factor)).toBe(base);
-  });
-
-  it.each([
-    { name: "an exact multiple", base: 5n * SHIFT_12, q: 5n },
-    { name: "the largest remainder", base: 6n * SHIFT_12 - 1n, q: 5n },
-    { name: "a base below one unit", base: SHIFT_12 - 1n, q: 0n },
-    { name: "the Uint<64> maximum quotient", base: UINT64_MAX * SHIFT_12 + 1n, q: UINT64_MAX },
-  ])("accepts the floor quotient of $name", ({ base, q }) => {
-    expect(pureCircuits.tronUnitsOfBaseFloor(base, SHIFT_12, q)).toBe(q);
-  });
-
-  it.each([
-    {
-      name: "one too large",
-      base: 5n * SHIFT_12,
-      factor: SHIFT_12,
-      q: 6n,
-      error: /Quotient too large/,
-    },
-    {
-      name: "short by one whole factor",
-      base: 5n * SHIFT_12,
-      factor: SHIFT_12,
-      q: 4n,
-      error: /Quotient too small/,
-    },
-    {
-      name: "one too small",
-      base: 6n * SHIFT_12 - 1n,
-      factor: SHIFT_12,
-      q: 4n,
-      error: /Quotient too small/,
-    },
-    {
-      name: "unshifted one too large",
-      base: AMOUNT,
-      factor: UNSHIFTED,
-      q: AMOUNT + 1n,
-      error: /Quotient too large/,
-    },
-    {
-      name: "unshifted one too small",
-      base: AMOUNT,
-      factor: UNSHIFTED,
-      q: AMOUNT - 1n,
-      error: /Quotient too small/,
-    },
-  ])("refuses a quotient $name", ({ base, factor, q, error }) => {
-    expect(() => pureCircuits.tronUnitsOfBaseFloor(base, factor, q)).toThrow(error);
+describe("tronUserCommitment", () => {
+  it("differs from the Ethereum deposit path for the same secret key", () => {
+    expect(TRON_PATH).toHaveLength(32);
+    expect(TRON_PATH).not.toEqual(DEPLOYER_COMMITMENT);
   });
 });
 
@@ -654,7 +536,7 @@ describe("Tron deposit round-trip", () => {
     });
 
     expect(record.txParamType).toBe(TxParamType.tronTriggerSmartContract);
-    expect(record.path).toEqual(DEPLOYER_COMMITMENT);
+    expect(record.path).toEqual(TRON_PATH);
     expect(record.keyVersion).toBe(MPC_KEY_VERSION);
     expect(record.algo).toBe(MPCSignatureAlgorithm.ecdsa);
     expect(record.signatureDest).toBe(MPCDestination.unused);
@@ -688,7 +570,7 @@ describe("Tron deposit round-trip", () => {
     expect(lastSeen).toBe(TRON_START_HEIGHT);
     expect(ledgerOf(sent).tronDepositArgsMap.lookup(VALID_TRON_DEPOSIT.inIndex)).toEqual({
       request: VALID_TRON_DEPOSIT.deposit,
-      path: DEPLOYER_COMMITMENT,
+      path: TRON_PATH,
       tx: VALID_TRON_DEPOSIT.tronTx,
     });
     expect(ledgerOf(sent).evictionMap.lookup(requestId)).toEqual(outIndex);
@@ -846,6 +728,27 @@ describe("Tron deposit validation", () => {
         ...VALID_TRON_DEPOSIT,
         deposit: { tokenAddress: TRC20, amount: AMOUNT + 1n },
       }),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects a Tron start at a flushed ETH index", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const { inIndex, evmNonce, gas, deposit } = VALID_EVM_DEPOSIT;
+    const queued = (await contract.circuits.startDeposit(ctx, inIndex, evmNonce, gas, deposit))
+      .context;
+    const flushed = await flush(contract, queued, [inIndex], []);
+    await expect(
+      queueTronDeposit(contract, flushed, { ...VALID_TRON_DEPOSIT, inIndex }),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an ETH start at a flushed Tron index", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const queued = (await queueTronDeposit(contract, ctx, VALID_TRON_DEPOSIT)).context;
+    const flushed = await flush(contract, queued, [VALID_TRON_DEPOSIT.inIndex], []);
+    const { evmNonce, gas, deposit } = VALID_EVM_DEPOSIT;
+    await expect(
+      contract.circuits.startDeposit(flushed, VALID_TRON_DEPOSIT.inIndex, evmNonce, gas, deposit),
     ).rejects.toThrow(/Index already in use/);
   });
 });
@@ -1381,6 +1284,19 @@ describe("chain-aware queue: each chain's attestations raise only its own height
     expect(next.callContext.currentQueryContext.effects.shieldedMints.size).toBe(1);
     expect(ledgerOf(next).bidirectionalTronDepositMap.member(tron.requestId)).toBe(true);
     expect(ledgerOf(next).tronLastSeen).toBe(TRON_START_HEIGHT);
+  });
+
+  it("a Tron deposit records the Tron path, an Ethereum deposit the identity commitment", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const tron = await tronDeposit(contract, ctx, VALID_TRON_DEPOSIT);
+    const evm = await evmDeposit(contract, tron.context);
+    const state = ledgerOf(evm.context);
+    expect(state.bidirectionalTronDepositMap.lookup(tron.requestId).path).toEqual(TRON_PATH);
+    expect(state.tronDepositArgsMap.lookup(VALID_TRON_DEPOSIT.inIndex).path).toEqual(TRON_PATH);
+    expect(state.bidirectionalDepositMap.lookup(evm.requestId).path).toEqual(DEPLOYER_COMMITMENT);
+    expect(state.depositArgsMap.lookup(VALID_EVM_DEPOSIT.inIndex).path).toEqual(
+      DEPLOYER_COMMITMENT,
+    );
   });
 });
 

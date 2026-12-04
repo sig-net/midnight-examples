@@ -8,8 +8,23 @@ import {
 } from "@sig-net/midnight";
 import { computeAddress, SigningKey } from "ethers";
 
+/**
+ * Strip trailing slashes from a base URL, so a base URL and a path join with
+ * exactly one slash.
+ *
+ * @param url - The base URL
+ * @returns The URL without trailing slashes
+ */
+export function stripTrailingSlashes(url: string): string {
+  let stripped = url;
+  while (stripped.endsWith("/")) {
+    stripped = stripped.slice(0, -1);
+  }
+  return stripped;
+}
+
 async function tronPost(rpcUrl: string, path: string, body: object): Promise<JsonValue> {
-  const response = await fetch(`${rpcUrl.replace(/\/+$/, "")}${path}`, {
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
