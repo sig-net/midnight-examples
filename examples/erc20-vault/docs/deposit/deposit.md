@@ -1,5 +1,10 @@
 # Deposit
 
+This page walks the Ethereum (ERC20) deposit. The Tron (TRC-20) deposit runs
+the same ten steps through its own circuits (`startTronDeposit`,
+`sendTronDeposit`, `completeTronDeposit`), settling against `tronLastSeen`
+with no nonce; see the Tron circuits in the contract source.
+
 The deposit round trip moves ERC20 tokens from the user's derived EVM deposit
 address into the vault's own EVM account, and mints the user's balance on
 Midnight once the MPC has attested the transfer. It is one full pass through the

@@ -28,7 +28,7 @@ export struct TronTxFields {
 
 `startTronDeposit` stores them and `sendTronDeposit` builds the tx from them. The MPC signs exactly that tx and does not fill in or refresh any field.
 
-Because there is no nonce a request can't become unviable from another tx using the nonce like on Ethereum. On Tron unviable means the expiration passed and the tx never landed. This means every Tron request gets a response by its expiration at the latest. If the transfer failed or the request is unviable we don't mint, and there is nothing to refund because a deposit does not lock any tokens on Midnight.
+Because there is no nonce a request can't become unviable from another tx using the nonce like on Ethereum. On Tron unviable means the expiration passed and the tx never landed. This means every Tron request with a supported expiry gets a response by its expiration at the latest; a request whose reference the MPC cannot resolve, or whose span exceeds the walk cap, gets no expiry answer. If the transfer failed or the request is unviable we don't mint, and there is nothing to refund because a deposit does not lock any tokens on Midnight.
 
 The vault does not check the expiration against the Midnight block time. The MPC checks it when it picks up the request (it has to be after the source block time and at most 24h after it). We don't need the check in the vault for deposit because no funds are at risk. Withdraw needs it because it burns the user's coin first.
 
