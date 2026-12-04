@@ -19,8 +19,8 @@ import type { VaultContext } from "../vault-context.ts";
 
 /**
  * Call the vault's `initialise` circuit on the deployed contract, pinning the
- * vault's EVM address, the chain it lives on, the router/stata targets and the
- * MPC response key. After this, requests never take a chain argument and
+ * vault's EVM address, the chain it lives on, the EVM height it starts from and
+ * the MPC response key. After this, requests never take a chain argument and
  * responses verify against the stored key. A vault already initialised (a
  * rerun against a kept contract address) is left untouched.
  *

@@ -2,7 +2,7 @@
 # Prints the path of a compactc that knows the NumberedSet ledger ADT: compactc 0.36.0 (the
 # release this repository pins, whose output runs on compact-runtime 0.21) with
 # numbered-set-on-compactc-0.36.0.patch applied, the compiler half of LFDT-Minokawa/compact
-# pull request 954. NUMBERED_SET_COMPACTC names an existing build; otherwise the first run
+# pull request 954. NUMBERED_SET_COMPACTC names an existing build. Otherwise the first run
 # clones the tag, applies the patch and builds it and the tag's zkir-v3 (which compactc runs
 # from PATH to generate proving keys) with Nix, and later runs reuse the build.
 set -eu

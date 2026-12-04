@@ -54,7 +54,7 @@ export interface PollRespondBidirectionalOptions {
  * output are likewise resolved once for the whole poll
  * ({@link RespondPollMemo}). This flow owns the poll loop, the timeout, and
  * the reporting: it logs the outcome (the verified output kind and, for an
- * executed transfer, its success flag); acting on it (claiming, refunding)
+ * executed transfer, its success flag). Acting on it (claiming, refunding)
  * is the caller's job.
  *
  * @param context - The flow context.
@@ -81,7 +81,7 @@ export async function pollRespondBidirectional(
   const request = await memo.reader.getSignatureRequest(options.requestId);
   const outputSchema = schemaJson(request.outputDeserializationSchema);
 
-  // The reads are single-shot; this loop owns the cadence and the give-up
+  // The reads are single-shot, and this loop owns the cadence and the give-up
   // timeout.
   const progress = new PollProgress(`attestation ${options.requestId}`, options.timeoutMs);
   const giveUp = new AbortController();

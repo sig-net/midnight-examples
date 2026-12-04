@@ -194,8 +194,8 @@ function ensureDepositorEvmAddress(
 }
 
 /**
- * Default `EVM_RPC_URL` to the local docker compose `evm` service when unset
- * — the same local-stack defaulting lib gives the Midnight endpoints, so a
+ * Default `EVM_RPC_URL` to the local docker compose `evm` service when unset,
+ * the same local-stack defaulting lib gives the Midnight endpoints, so a
  * fresh clone runs green with an empty environment. Any real chain must be
  * set explicitly.
  *
@@ -283,7 +283,7 @@ async function verifyTraceRpc(env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 /**
- * Default `ERC20_ADDRESS` to real Sepolia USDC — the suite runs against a Sepolia fork, so the
+ * Default `ERC20_ADDRESS` to real Sepolia USDC: the suite runs against a Sepolia fork, so the
  * token is the real (unmintable) USDC rather than a locally deployed test token. Any other
  * ERC20 with a standard balance mapping (dealable by storage write) can be pinned explicitly.
  *

@@ -1,7 +1,7 @@
 // Per-flow-file session: the harness's generic wallet + reader lifecycle
 // wrapped with the vault's own context (providers + joined contract +
 // identity). Each flow test file creates ONE session at module scope, uses
-// it lazily from its tests, and stops it in afterAll — the lazy construction
+// it lazily from its tests, and stops it in afterAll. The lazy construction
 // keeps the offline path (RUN_INTEGRATION_TESTS unset) from ever touching
 // the network.
 
@@ -21,7 +21,7 @@ export interface VaultSession {
   vaultContext(): Promise<VaultContext>;
   /**
    * The shared started-and-synced session wallet (facade + keys) the context
-   * is built around — for flows that drive the WALLET itself (balance reads,
+   * is built around, for flows that drive the WALLET itself (balance reads,
    * wallet-to-wallet transfers) rather than the vault contract.
    */
   wallet(): Promise<SessionWallet>;
@@ -64,7 +64,7 @@ export function createVaultSession(
 
   return {
     async vaultContext(): Promise<VaultContext> {
-      // wallet() re-awaits synced state on every call; the context itself is
+      // wallet() re-awaits synced state on every call, while the context itself is
       // built once (findDeployedContract needs the setup-deployed vault).
       const wallet = await session.wallet();
       sharedContext ??= await createVaultContext(

@@ -1,6 +1,6 @@
 // The connected client context every flow takes: resolved configuration +
 // the vault providers + the JOINED vault contract handle. Built once per
-// flow file (inside a synced wallet session — see
+// flow file (inside a synced wallet session, see
 // {@link file://./vault-session.ts createVaultSession}) and handed to the
 // flow functions. The pieces come from where they belong: generic wallet
 // construction from the harness session, the contract's types and witnesses
@@ -41,7 +41,7 @@ import { resolveUserIdentity, type UserIdentity } from "./vault-identity.ts";
  * Everything a flow needs: the resolved configuration (every field REQUIRED
  * but {@link VaultContext.mpcOutputCache}: the setup pipeline populates the
  * rest before a flow runs), the vault's midnight-js providers, and the joined
- * vault contract. Flows receive this instead of raw env; they never construct
+ * vault contract. Flows receive this instead of raw env and never construct
  * providers, wallets, or contract handles themselves.
  */
 export interface VaultContext {
@@ -68,9 +68,9 @@ export interface VaultContext {
   readonly evmChainId: bigint;
   /** Address of the ERC20 token the vault holds (20-byte 0x hex). */
   readonly erc20Address: string;
-  /** The vault's derived EVM account (path "vault") — the withdraw tx sender. */
+  /** The vault's derived EVM account (path "vault"): the withdraw tx sender. */
   readonly evmVaultAddress: string;
-  /** The user's derived EVM account (path = identity commitment hex) — the sweep tx sender. */
+  /** The user's derived EVM account (path = identity commitment hex): the sweep tx sender. */
   readonly evmUserAddress: string;
   /** The caller identity every vault interaction is bound to. */
   readonly identity: UserIdentity;
@@ -157,7 +157,7 @@ export async function createVaultContext(
 /**
  * A request/response reader over the context's vault (requester) / signet
  * responder pair, reading through the context's indexer-backed public data
- * provider — the same read path the response server uses. Built fresh per
+ * provider, the same read path the response server uses. Built fresh per
  * flow invocation (the reader caches fetched request records internally).
  *
  * @param context - The flow's context.

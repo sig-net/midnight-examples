@@ -75,12 +75,9 @@ export interface RespondOutcome {
   /**
    * True only when the verified kind is executed AND the bytes are the ones a
    * succeeded call attests under the request's output schema (see
-   * {@link executedSuccessOutput}). The vault's ERC20 transfer and approve
-   * schema is a single bool, so `succeeded: false` beside an executed kind
-   * means the call executed and returned false. A nonce replacement's schema
-   * is empty, so its executed attestation always succeeded. A swap's, supply's
-   * or redeem's output is a value with no success flag, so `succeeded` is
-   * false for them and their flows read the attested value.
+   * {@link executedSuccessOutput}). The vault's ERC20 transfer schema is a
+   * single bool, so `succeeded: false` beside an executed kind means the call
+   * executed and returned false.
    */
   readonly succeeded: boolean;
 }
@@ -353,7 +350,7 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
  *
  * Under {@link OutputSource.EVMNode} the executed candidate is recomputed
  * from the mined transaction's trace with the request's own output schema
- * and the failure candidate is the empty output; under
+ * and the failure candidate is the empty output. Under
  * {@link OutputSource.MPCCache} every post is checked over the
  * object the MPC cached before it posted. The respond events are
  * unauthenticated (anyone may post), so that check is what selects a
@@ -375,7 +372,7 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
  *   request. Defaults to `VAULT_DEPOSIT_REQUESTS_PATH`.
  * @param progress - Optional diagnostics for the enclosing poll.
  * @param memo - The enclosing poll's {@link RespondPollMemo}, so later ticks
- *   skip the ledger read and the observation this one resolved; a single
+ *   skip the ledger read and the observation this one resolved. A single
  *   call resolves everything afresh when omitted.
  * @returns The verified outcome, or `undefined` when no attestation has been
  *   posted yet, none verifies over its candidate, or the source could not

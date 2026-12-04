@@ -18,7 +18,7 @@ export interface PollSignatureResponseOptions {
   /** Give-up timeout in milliseconds. */
   readonly timeoutMs: number;
   /**
-   * EVM address the MPC's signature must recover to — the request's derived
+   * EVM address the MPC's signature must recover to: the request's derived
    * sender. Deposit requests are signed by the user's derived account
    * (`context.evmUserAddress`), and every other request by the VAULT's
    * (`context.evmVaultAddress`). Always explicit: this flow is generic over
@@ -37,7 +37,7 @@ export interface PollSignatureResponseOptions {
  * `options.requestId` appears among its emitted response events, then
  * reconstruct and return the fully signed EVM transaction as a typed ethers
  * {@link Transaction}, ready to hand straight to `broadcastEvm`. Serialize
- * it (`.serialized`) only at the edge — for stdout or
+ * it (`.serialized`) only at the edge, for stdout or
  * `eth_sendRawTransaction`.
  *
  * Enumeration and verification are delegated to signet-midnight's
@@ -72,7 +72,7 @@ export async function pollSignatureResponse(
 
   const reader = createResponseReader(context, options.requestsPath);
 
-  // The reader is single-shot; this loop owns the cadence and the give-up
+  // The reader is single-shot, and this loop owns the cadence and the give-up
   // timeout. Rejected posts are immutable emitted events, so warn each post
   // index once across the loop's lifetime, not every tick.
   const progress = new PollProgress(`signature ${options.requestId}`, options.timeoutMs);

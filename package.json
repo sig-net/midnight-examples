@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Examples leveraging the Signature Network MPC technology to bring other chains to Midnight. Run `yarn compile` once before `build`/`test` — contract packages typecheck against their generated managed/ output.",
+  "description": "Examples leveraging the Signature Network MPC technology to bring other chains to Midnight. Run `yarn compile` once before `build`/`test` \u2014 contract packages typecheck against their generated managed/ output.",
   "workspaces": [
     "packages/*",
     "examples/*/*"
@@ -15,6 +15,8 @@
     "compile:erc20-vault:zk": "yarn workspace @sig-net/midnight-examples-erc20-vault-contract compile:zk",
     "compile:erc20-vault-flushless": "yarn workspace @sig-net/midnight-examples-erc20-vault-flushless-contract compile",
     "compile:erc20-vault-flushless:zk": "yarn workspace @sig-net/midnight-examples-erc20-vault-flushless-contract compile:zk",
+    "deploy-initialise:erc20-vault-flushless": "yarn workspace @sig-net/midnight-examples-erc20-vault-flushless-deploy deploy-initialise",
+    "initialise:erc20-vault-flushless": "yarn workspace @sig-net/midnight-examples-erc20-vault-flushless-deploy initialise",
     "deploy:erc20-vault": "yarn workspace @sig-net/midnight-examples-erc20-vault-deploy deploy",
     "deploy-initialise:erc20-vault": "yarn workspace @sig-net/midnight-examples-erc20-vault-deploy deploy-initialise",
     "initialise:erc20-vault": "yarn workspace @sig-net/midnight-examples-erc20-vault-deploy initialise",

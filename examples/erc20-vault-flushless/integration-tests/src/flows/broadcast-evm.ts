@@ -1,5 +1,5 @@
 // `broadcastEvm`: send an MPC-signed EVM transaction to the EVM chain. The
-// MPC only SIGNS; broadcasting is a thin client responsibility.
+// MPC only SIGNS, and broadcasting is a thin client responsibility.
 
 import {
   formatEther,
@@ -15,13 +15,6 @@ import type { VaultContext } from "../vault-context.ts";
 export interface BroadcastEvmOptions {
   /** The signed EVM transaction to broadcast (e.g. from `pollSignatureResponse`). */
   readonly transaction: Transaction;
-  /**
-   * When true, a mined-but-reverted tx (`status 0`) is RETURNED instead of throwing. Swaps
-   * set this: an on-chain revert (slippage / liquidity) is a valid outcome the MPC attests
-   * as a failure and the refund path settles: not an error. Defaults to false (deposit /
-   * withdraw treat a revert as fatal, letting the caller decide).
-   */
-  readonly tolerateRevert?: boolean;
 }
 
 // A thrown value's `code`, when it actually carries one as a string. Narrows
@@ -44,7 +37,7 @@ function errorCode(err: unknown): string | undefined {
  * @returns Whether the node is reporting this exact transaction as already seen.
  */
 function isAlreadySubmitted(err: unknown): boolean {
-  // ethers surfaces "nonce too low" as NONCE_EXPIRED; "already known" /
+  // ethers surfaces "nonce too low" as NONCE_EXPIRED, while "already known" /
   // "already imported" / "txpool is full"-style dupes come through as the raw
   // node message, so match on text too.
   if (errorCode(err) === "NONCE_EXPIRED") return true;
@@ -94,8 +87,6 @@ export async function broadcastEvm(
     options.transaction.gasLimit *
     (options.transaction.maxFeePerGas ?? options.transaction.gasPrice ?? 0n);
   try {
-    const tolerateRevert = options.tolerateRevert ?? false;
-
     // The hash and sender are already borne by the signed transaction: no
     // parsing or network needed. They are only null if the tx is unsigned.
     const { hash, from, nonce } = options.transaction;
@@ -106,15 +97,15 @@ export async function broadcastEvm(
     console.log(`evm rpc:   ${context.evmRpcUrl}`);
     console.log(`tx hash:   ${hash} (nonce ${String(nonce)})`);
 
-    // 1. Already mined? A receipt exists whether the tx succeeded OR reverted —
+    // 1. Already mined? A receipt exists whether the tx succeeded OR reverted:
     //    both consume the nonce, so there is nothing left to broadcast either way.
     const mined = await provider.getTransactionReceipt(hash);
     if (mined !== null) {
       console.log(`already mined at block ${String(mined.blockNumber)}`);
-      return assertMinedOk(mined, hash, tolerateRevert, maximumFee);
+      return assertMinedOk(mined, hash, maximumFee);
     }
 
-    // 2. Broadcast. If the node has already seen this exact tx, that's a no-op —
+    // 2. Broadcast. If the node has already seen this exact tx, that's a no-op:
     //    swallow it and fall through to waiting on the hash.
     try {
       await provider.broadcastTransaction(options.transaction.serialized);
@@ -141,7 +132,7 @@ export async function broadcastEvm(
       }
       if (receipt !== null) {
         console.log(`confirmed: ${hash}`);
-        return assertMinedOk(receipt, hash, tolerateRevert, maximumFee);
+        return assertMinedOk(receipt, hash, maximumFee);
       }
       const latestNonce = await provider.getTransactionCount(from, "latest");
       if (latestNonce > nonce) {
@@ -151,7 +142,7 @@ export async function broadcastEvm(
         const latestReceipt = await provider.getTransactionReceipt(hash);
         if (latestReceipt !== null) {
           console.log(`confirmed: ${hash}`);
-          return assertMinedOk(latestReceipt, hash, tolerateRevert, maximumFee);
+          return assertMinedOk(latestReceipt, hash, maximumFee);
         }
         throw new Error(
           `nonce ${String(nonce)} for ${from} was consumed by a different transaction . ` +
@@ -169,25 +160,22 @@ export async function broadcastEvm(
 
 /**
  * A mined receipt with `status: 0` means the tx was included but its execution
- * reverted (nonce consumed, gas burned, state rolled back). Treat that as a
- * failure rather than silently returning the receipt of a reverted tx: unless
- * `tolerateRevert` (a swap, whose revert the refund path settles).
+ * reverted (nonce consumed, gas burned, state rolled back), which this flow
+ * treats as a failure.
  *
  * @param receipt - The mined receipt to check.
  * @param hash - The transaction hash, for the error message.
- * @param tolerateRevert - When true, a reverted receipt is returned instead of throwing.
  * @param maximumFee - Maximum gas fee of the signed transaction in wei.
- * @returns The same receipt, when the transaction succeeded (or `tolerateRevert`).
- * @throws {Error} If the receipt reports `status: 0` and `tolerateRevert` is false.
+ * @returns The same receipt, when the transaction succeeded.
+ * @throws {Error} If the receipt reports `status: 0`.
  */
 function assertMinedOk(
   receipt: TransactionReceipt,
   hash: string,
-  tolerateRevert: boolean,
   maximumFee: bigint,
 ): TransactionReceipt {
   console.log(formatEvmReceipt(receipt, maximumFee));
-  if (receipt.status === 0 && !tolerateRevert) {
+  if (receipt.status === 0) {
     throw new Error(
       `transaction ${hash} reverted on-chain (mined in block ${String(receipt.blockNumber)}, status 0)`,
     );

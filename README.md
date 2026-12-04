@@ -42,6 +42,7 @@ The examples are what integrators read and copy. Shared repo-private plumbing li
 | Example | What it demonstrates | Flow walkthroughs |
 |---|---|---|
 | [ERC20 Vault](examples/erc20-vault/README.md) | A Midnight vault holding, swapping (Uniswap) and lending (Aave) ERC20 tokens on an EVM chain. | [deposit](examples/erc20-vault/docs/deposit/deposit.md), [withdraw](examples/erc20-vault/docs/withdraw/withdraw.md), [swap](examples/erc20-vault/docs/swap/swap.md), [supply](examples/erc20-vault/docs/supply/supply.md), [redeem](examples/erc20-vault/docs/redeem/redeem.md) |
+| [ERC20 Vault, flushless](examples/erc20-vault-flushless/README.md) | The ERC20 Vault's deposit and withdraw with no flush step, on the unreleased `NumberedSet` ledger ADT. | |
 
 # Sign Bidirectional Protocol Flow
 

@@ -25,7 +25,7 @@ export async function readVaultLedger(
 ): Promise<VaultLedgerState> {
   const read = await publicDataProvider.queryContractState(vaultContractAddress);
   if (!read) {
-    throw new Error(`no contract state found at ${vaultContractAddress} — is the address right?`);
+    throw new Error(`no contract state found at ${vaultContractAddress}: is the address right?`);
   }
   return ledger(read.contractState.deserialize({ v9: ContractState }).data);
 }

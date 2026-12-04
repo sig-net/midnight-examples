@@ -16,7 +16,7 @@ export interface UserIdentity {
    * `userCommitment(secretKey)`: the only identity form that reaches the
    * ledger. Doubles as the MPC derivation path of the user's deposit events
    * (the path field is 32 opaque bytes of the contract's choosing, and the
-   * vault chooses the caller's commitment; the contract recomputes it
+   * vault chooses the caller's commitment, which the contract recomputes
    * in-circuit, so it is never a circuit argument).
    */
   readonly commitment: Uint8Array;

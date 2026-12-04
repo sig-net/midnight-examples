@@ -1,6 +1,6 @@
 // Handwritten witnesses live beside the contract they serve. The vault's
 // identity model: callerSecretKey supplies the user's secret from private
-// state; only its commitment (userCommitment in the contract) ever reaches
+// state, and only its commitment (userCommitment in the contract) ever reaches
 // the ledger.
 
 import type { Witnesses } from "./managed/erc20-vault-flushless/contract/index.js";
