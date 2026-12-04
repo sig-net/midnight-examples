@@ -1,5 +1,12 @@
 # Contention handling
 
+This page covers the EVM request flows. Tron deposit requests run the same
+six steps through the same buffers, but settle against their own `tronLastSeen`
+cell and carry the Tron transaction fields (reference block, window, fee limit)
+instead of a nonce and gas envelope. The rest of this page describes the EVM
+side; each Tron request follows the same steps against its own Tron height
+cell.
+
 Many users drive the vault at once, and every Midnight transaction is proven
 against the ledger state its prover saw. When a transaction reaches the chain,
 each value it read must still hold. If another transaction changed one of those
@@ -25,14 +32,17 @@ The price of a lost race is the losing flush's fee.
 
 | Cell             | Read and written by              | Holds                                                            |
 | ---------------- | -------------------------------- | ---------------------------------------------------------------- |
-| `globalLastSeen` | `flushQueue` (written once by `initialise`) | the highest block height of any attestation the flush has folded |
+| `globalLastSeen` | `flushQueue` (written once by `initialise`) | the highest EVM block height of any attestation the flush has folded |
+| `tronLastSeen` | `flushQueue` (written once by `initialise`) | the highest Tron block height of any attestation the flush has folded |
 | `vaultAccountNonce` | `flushQueue`                     | the vault EVM account's next nonce                               |
 
-`globalLastSeen` is the safety bound every settlement checks: an attestation
+`globalLastSeen` is the safety bound every EVM settlement checks: an attestation
 settles a request only if it comes from a block strictly above every height the
 vault had seen when it accepted that request (see
 [The last seen height](#the-last-seen-height)). `initialise` sets it to the
-current EVM height.
+current EVM height. `tronLastSeen` is the same bound for Tron requests: each
+attestation folds into its own chain's cell, since block heights on the two
+chains are unrelated.
 
 `vaultAccountNonce` hands each request the vault's own account signs a nonce the
 flush assigns to no other request (see [Vault-signed requests](#vault-signed-requests)). It
@@ -58,9 +68,13 @@ A request entry (`RequestBufferEntry`) has one size for every action. It
 carries:
 
 - **The action.**
+- **The chain.** `Chain.ethereum` or `Chain.tron`: which last-seen cell the flush
+  reads when it moves the entry, and which cell it folds the entry's attestation
+  into.
 - **The nonce.** `useNextVaultAccountNonce` is `false` when the start sets the nonce,
-  which is taken verbatim: a deposit names the depositor's own account nonce,
-  and a nonce replacement carries the vault account nonce of the sent request
+  which is taken verbatim: an EVM deposit names the depositor's own account nonce
+  (a Tron deposit sets the unused EVM nonce to zero, as Tron transactions carry
+  no nonce), and a nonce replacement carries the vault account nonce of the sent request
   it replaces. It is
   `true` for a withdrawal, a swap, a supply, a redeem or an approval, which
   the vault's account signs at a nonce the caller does not choose: the start
@@ -83,7 +97,10 @@ nonce replacement's `ReplaceNonceArgs` (the vault's gas envelope at start),
 envelope at start), `supplyArgsMap` each supply's `SupplyArgs` (the
 `SupplyRequest`, naming the amount, and the vault's gas envelope at start),
 and `redeemArgsMap` each redeem's `RedeemArgs` (the `RedeemRequest`, naming
-the shares, and the vault's gas envelope at start).
+the shares, and the vault's gas envelope at start),
+and `tronDepositArgsMap` each Tron deposit's `TronDepositArgs` (the
+`TronDepositRequest`, the MPC derivation path of the depositor's Tron account,
+and the Tron transaction fields).
 The start circuit writes them, the send circuit reads them, and the
 complete circuit removes them (reading them first in the actions that can
 mint). The flush never touches them, so its cost does not grow with the
@@ -94,14 +111,14 @@ map already holds.
 The flush stores the entry in `outputRequestBuffer` together with the
 `lastSeen` height at that moment, under the entry's **request index**
 (`requestIndex`): a hash of the nonce and the args hash, which together
-determine the EVM transaction. Each action's args hash starts with a domain tag
+determine the request's transaction. Each action's args hash starts with a domain tag
 no other action uses, and each action fixes whether the nonce is the vault's,
 so the index needs neither the action nor the nonce flag. It deliberately leaves
 out the input index and the ownership commitment, so two identical requests
 share one request index.
 
-The entry and its arguments fix every byte of the EVM transaction, gas
-included, so sending is permissionless and chooses nothing. The send never
+The entry and its arguments fix every byte of the request's transaction, fee
+fields included, so sending is permissionless and chooses nothing. The send never
 writes to an output buffer. It records the request in the action's event map
 and the request id in `evictionMap` (request id to request index), which is how
 the queue and complete circuits find the entry from an attestation. A second
@@ -154,11 +171,13 @@ flushes touch shared state.
 `flushQueue` takes a vector of 10 slots. Each slot names a channel and an index:
 
 - **Request slot.** Moves one entry from `inputRequestBuffer` to
-  `outputRequestBuffer`, recording `globalLastSeen` as its `lastSeen`. A
+  `outputRequestBuffer`, recording the entry's chain cell (`globalLastSeen`
+  or `tronLastSeen`) as its `lastSeen`. A
   vault-signed entry also takes `vaultAccountNonce` as its nonce, which then
   advances by one.
 - **Attestation slot.** Moves one record from `inputAttestationBuffer` to
-  `outputAttestationBuffer` and folds its block height into `globalLastSeen`.
+  `outputAttestationBuffer` and folds its block height into its chain's cell
+  (`globalLastSeen` or `tronLastSeen`).
 - **Empty slot.** Does nothing, so a flush with fewer than 10 waiting items is
   still a valid call.
 
@@ -183,8 +202,8 @@ it to would make it read a count that every start writes, and every start would
 then conflict with every flush.
 
 Two flushes built against the same state conflict when they carry a common
-item, when one raises `globalLastSeen` and the other read it (every slot that
-moves an item reads it), or when both move a vault-signed request (each reads
+item, when one raises either last-seen cell and the other read it (every slot that
+moves an item reads its chain's cell), or when both move a vault-signed request (each reads
 and advances `vaultAccountNonce`). A slot that moves a caller-signed request never
 reads `vaultAccountNonce`. One of them lands, and the other is rebuilt and
 resubmitted. Only the flusher ever retries. Users' own transactions never fail
@@ -214,10 +233,10 @@ pays its fee.
 
 ## The last seen height
 
-An MPC attestation names a request id and the height of the finalised EVM
-block that settled it. The vault must never settle a request with an
-attestation that describes anything other than that request's own
-transaction. The `lastSeen` check is how the vault guarantees it for every
+An MPC attestation names a request id and the height of the finalised block
+that settled it, on the request's own chain. The vault must never settle a
+request with an attestation that describes anything other than that request's
+own transaction. The `lastSeen` check is how the vault guarantees it for every
 request, whatever its action: an attestation settles an entry only if its
 block height is strictly greater than the entry's `lastSeen`. It is the
 pattern for consuming MPC attestations safely, and the vault applies it
@@ -227,9 +246,9 @@ The guarantee rests on three orderings the design enforces:
 
 - **An attestation is consumed only after its height is folded.** The
   complete circuit reads from `outputAttestationBuffer`, which only the flush
-  fills, and the flush raises `globalLastSeen` as it does.
+  fills, and the flush raises the record's chain cell as it does.
 - **An entry's bound is taken when it is flushed.** Its `lastSeen` is
-  `globalLastSeen` at that moment, so it is at least the height of every
+  chain's cell at that moment, so it is at least the height of every
   attestation the vault had folded before accepting the request.
 - **An identical request waits for the first to close.** The request index
   keeps an identical second request in `inputRequestBuffer` until the first is
@@ -250,13 +269,19 @@ has already folded.
 
 A real attestation for a new request passes: its transaction is signed only
 after the entry was flushed, so it lands in a block strictly above every height
-the flush had seen. One case does not pass. A deposit names the depositor's own
-nonce. When another request's transaction consumed that nonce before the
-flush, the MPC attests this deposit unviable only if the deposit was already
-sent when that other request was answered, and then at that transaction's
-block, which can lie at or below the entry's `lastSeen`. Otherwise the MPC
-never attests it. Either way such a deposit stays open, with nothing lost, as
-a deposit surrenders nothing at start.
+the flush had seen. One case does not pass. An EVM deposit names the
+depositor's own nonce. When another request's transaction consumed that nonce
+before the flush, the MPC attests this deposit unviable only if the deposit
+was already sent when that other request was answered, and then at that
+transaction's block, which can lie at or below the entry's `lastSeen`.
+Otherwise the MPC never attests it. Either way such a deposit stays open,
+with nothing lost, as a deposit surrenders nothing at start.
+
+A Tron deposit names no nonce, so no other transaction can consume one. Its
+unviable case is expiry: the MPC attests a Tron deposit unviable when its
+transaction's expiration passed before it landed. A Tron deposit whose
+reference block the MPC cannot resolve gets no attestation at all and stays
+open, stranding no funds.
 
 The vault trusts the MPC to attest a request only at the height of the
 finalised block holding the transaction the attestation describes, as the
@@ -272,9 +297,9 @@ output length and a hash of the serialised output
 attestation carries every one of them. The queue recomputes the digest from
 those fields and verifies the signature over it
 (`verifyRespondBidirectionalAttestationV1`) before recording anything, so the
-block height the flush folds into `globalLastSeen` is one the MPC signed: a
-forged height, such as `2^64 - 1`, which would stop every later request from
-ever settling, fails the check.
+block height the flush folds into the record's chain cell is one the MPC
+signed: a forged height, such as `2^64 - 1`, which would stop every later
+request on that chain from ever settling, fails the check.
 
 The output itself is checked where it is consumed: the complete circuit takes
 it at its exact width and compares its width and hash with the record. The hash
@@ -285,15 +310,15 @@ output width.
 ## Invariants the circuits keep
 
 - **Only the flush writes shared state.** No circuit other than `flushQueue`
-  and `initialise` reads or writes `globalLastSeen`, and none other than
-  `flushQueue` reads or writes `vaultAccountNonce`.
+  and `initialise` reads or writes `globalLastSeen` or `tronLastSeen`, and none
+  other than `flushQueue` reads or writes `vaultAccountNonce`.
 - **Only the flush inserts into an output buffer.** Send writes the event map
   and `evictionMap`, and the complete circuit only removes.
 - **The flush never touches arguments.** An action's arguments go into its
   args map at start and leave it at complete, so the flush moves a small entry
   of one size whatever the action.
 - **A request is sent at most once.** The entry and its arguments fix the
-  whole EVM transaction, so a second send builds the same request id, and the
+  whole transaction, so a second send builds the same request id, and the
   send refuses an id the action's event map already holds.
 - **An attestation settles at most once.** The complete circuit removes the
   output entry, the `evictionMap` entry and the attestation, and fails when
@@ -306,7 +331,7 @@ output width.
   are keyed by request id, and queueing refuses a request id either already
   holds.
 - **Sending is permissionless.** The send chooses nothing: the requester fixed
-  the gas at start, so whoever sends only pays the Midnight fee.
+  every transaction field at start, so whoever sends only pays the Midnight fee.
 
 ## Vault-signed requests
 
@@ -437,9 +462,9 @@ section of the contract. It runs the same six steps with these differences:
 1. **Start.** `startReplaceNonce` is deployer-gated and takes the input index
    and the sent request to replace, as a request id and its action. It reads
    the nonce from that request's event in the action's map, so only a nonce
-   the flush assigned and a send handed to the MPC can be replaced: a deposit
-   is refused, as the caller's account signs it, and so is a request that is
-   not sent under the named action or has already settled. It copies the
+   the flush assigned and a send handed to the MPC can be replaced: an EVM or
+   Tron deposit is refused, as the caller's account signs it, and so is a
+   request that is not sent under the named action or has already settled. It copies the
    vault's fee settings at a 21000 gas limit into `replaceNonceArgsMap`, and
    queues the entry with `useNextVaultAccountNonce` unset, so the flush takes that nonce
    verbatim and leaves `vaultAccountNonce` alone.
@@ -474,11 +499,13 @@ nowhere.
   (see [The flush](#the-flush)), so under load flushes land one after another,
   and throughput is bounded by the flush width and the flush rate, not by the
   number of users.
-- **No gas bump.** A request's gas is fixed at start, so a deposit queued with
+- **No gas bump.** A request's gas is fixed at start, so an EVM deposit queued with
   too little gas to be mined stays pending until the network fee falls to meet
   it, or until the depositor starts a new deposit at the same nonce with more
   gas: when that one executes, the MPC attests the first one unviable and it
-  closes. A vault-signed request is fixed to the vault's gas settings at its
+  closes. A Tron deposit instead fixes its fee limit and expiration at start:
+  a transaction the fee limit cannot cover fails, and the MPC attests it failed.
+  A vault-signed request is fixed to the vault's gas settings at its
   start, and while its transaction waits, every later vault transaction waits
   behind its nonce, until the deployer replaces the nonce (see
   [Nonce replacement](#nonce-replacement)).
@@ -487,5 +514,6 @@ nowhere.
   `outputRequestBuffer`, and keeps its identical repeats in
   `inputRequestBuffer`, until another request's transaction uses its nonce and
   the MPC attests it unviable: a nonce replacement for a vault-signed request,
-  or a new deposit at the same nonce for a deposit. A request whose only
-  attestation is stale stays open for good.
+  or a new deposit at the same nonce for an EVM deposit. A Tron deposit waits
+  on expiry instead: the MPC attests it unviable once its window closes with
+  no inclusion. A request whose only attestation is stale stays open for good.
