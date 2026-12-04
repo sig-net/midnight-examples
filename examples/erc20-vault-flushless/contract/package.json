@@ -1,0 +1,32 @@
+{
+  "name": "@sig-net/midnight-examples-erc20-vault-flushless-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The flushless ERC20 vault Compact contract: deposit and withdraw with no flush step, on the NumberedSet ledger ADT. src/index.ts is the curated export surface.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./managed/*": "./src/managed/*"
+  },
+  "scripts": {
+    "compile": "COMPACT_PATH=../../../node_modules \"$(sh scripts/compactc.sh)\" --skip-zk src/erc20-vault-flushless.compact src/managed/erc20-vault-flushless && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
+    "compile:zk": "COMPACT_PATH=../../../node_modules \"$(sh scripts/compactc.sh)\" src/erc20-vault-flushless.compact src/managed/erc20-vault-flushless && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnight-ntwrk/midnight-js": "5.0.0",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
+    "@sig-net/midnight": "0.26.0-rc.16",
+    "@sig-net/midnight-signer": "0.26.0-rc.16"
+  },
+  "devDependencies": {
+    "@midnightntwrk/onchain-runtime-v4": "4.0.1",
+    "@types/node": "^26.1.1",
+    "tsx": "^4.23.1",
+    "typescript": "^7.0.2",
+    "vite": "8.1.4",
+    "vitest": "^5.0.0"
+  }
+}
