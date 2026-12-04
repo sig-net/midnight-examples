@@ -60,8 +60,8 @@ export interface StartTronSupplyOptions extends TronWindowOptions {
  * @param options - The supply amount and window options
  * @returns The request id the send records, the flushed entry's index and the window
  * @throws {Error} If the amount is below the vault's minimum supply, the vault is
- *   uninitialised or holds no Tron lend pair, or the caller's shielded balance cannot cover
- *   the amount plus the fee
+ *   uninitialised or holds no Tron lend pair, the caller's shielded balance cannot cover
+ *   the amount plus the fee, or the request stays in flight through every attempt
  */
 export async function queueTronSupply(
   context: VaultContext,

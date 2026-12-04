@@ -1,0 +1,125 @@
+// Offline unit test of the retry every vault-signed Tron start shares. No stack, no env
+// gate: it runs in every `yarn test`. The Tron node is a stubbed `fetch` answering the
+// solidified head.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  startInTronWindow,
+  TRON_REQUEST_WINDOW_MS,
+  TRON_START_ATTEMPTS,
+  type TronTxWindow,
+} from "../src/flows/tron-vault-request.ts";
+import type { TronContext } from "../src/tron-context.ts";
+
+const NOW_MS = 1_800_000_000_000;
+const TRON = { tronRpcUrl: "http://tron.invalid" } as TronContext;
+
+// Block 0x1234, whose id carries 0x11 in bytes 8..16: the TaPoS reference of FRESH_WINDOW.
+const SOLIDIFIED_HEAD = {
+  blockID: `${"00".repeat(8)}${"11".repeat(8)}${"22".repeat(16)}`,
+  block_header: { raw_data: { number: 0x1234, timestamp: NOW_MS } },
+};
+
+/** The window a start gets at NOW_MS on SOLIDIFIED_HEAD. NEVER mutate; spread with the delta. */
+const FRESH_WINDOW: TronTxWindow = {
+  refBlockBytes: Uint8Array.of(0x12, 0x34),
+  refBlockHash: new Uint8Array(8).fill(0x11),
+  timestamp: BigInt(NOW_MS),
+  expiration: BigInt(NOW_MS) + TRON_REQUEST_WINDOW_MS,
+};
+
+const NAMED_WINDOW: TronTxWindow = {
+  refBlockBytes: Uint8Array.of(0xab, 0xcd),
+  refBlockHash: new Uint8Array(8).fill(0xef),
+  timestamp: 1_700_000_000_000n,
+  expiration: 1_700_000_600_000n,
+};
+
+// What midnight-js throws when the circuit's assert fails as the start is built.
+const IN_FLIGHT = new Error("failed assert: Identical request in flight");
+
+const startMock = () => vi.fn<(window: TronTxWindow) => Promise<string>>();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW_MS);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(SOLIDIFIED_HEAD)))),
+  );
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("startInTronWindow", () => {
+  it("runs an accepted start once, in a fresh window on the solidified head", async () => {
+    const start = startMock().mockResolvedValue("tx");
+
+    await expect(startInTronWindow(TRON, {}, start)).resolves.toEqual({
+      started: "tx",
+      window: FRESH_WINDOW,
+    });
+    expect(start.mock.calls).toEqual([[FRESH_WINDOW]]);
+  });
+
+  it("counts the window from the timestamp when windowMs names one", async () => {
+    const start = startMock().mockResolvedValue("tx");
+
+    const { window } = await startInTronWindow(TRON, { windowMs: 30_000n }, start);
+
+    expect(window).toEqual({ ...FRESH_WINDOW, expiration: BigInt(NOW_MS) + 30_000n });
+  });
+
+  it.each([1, 2, TRON_START_ATTEMPTS - 1])(
+    "retries a start refused %i time(s) as in flight, one millisecond later each time",
+    async (refusals) => {
+      const start = startMock().mockResolvedValue("tx");
+      for (let refusal = 0; refusal < refusals; refusal++) start.mockRejectedValueOnce(IN_FLIGHT);
+
+      const { started, window } = await startInTronWindow(TRON, {}, start);
+
+      // Only the timestamp moves: the reference block and the expiration stay.
+      expect(started).toBe("tx");
+      expect(window).toEqual({
+        ...FRESH_WINDOW,
+        timestamp: FRESH_WINDOW.timestamp + BigInt(refusals),
+      });
+      expect(start.mock.calls.map(([tried]) => tried.timestamp)).toEqual(
+        Array.from(
+          { length: refusals + 1 },
+          (_, attempt) => FRESH_WINDOW.timestamp + BigInt(attempt),
+        ),
+      );
+      expect(start.mock.calls.at(-1)).toEqual([window]);
+    },
+  );
+
+  it("throws the refusal once every attempt was refused as in flight", async () => {
+    const start = startMock().mockRejectedValue(IN_FLIGHT);
+
+    await expect(startInTronWindow(TRON, {}, start)).rejects.toBe(IN_FLIGHT);
+    expect(start).toHaveBeenCalledTimes(TRON_START_ATTEMPTS);
+  });
+
+  it("runs a named window verbatim and once, throwing its in-flight refusal", async () => {
+    const start = startMock().mockRejectedValue(IN_FLIGHT);
+
+    await expect(startInTronWindow(TRON, { window: NAMED_WINDOW }, start)).rejects.toBe(IN_FLIGHT);
+    expect(start.mock.calls).toEqual([[NAMED_WINDOW]]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not retry a start that failed for another reason", async () => {
+    const indexInUse = new Error("failed assert: Index already in use");
+    const start = startMock().mockRejectedValue(indexInUse);
+
+    await expect(startInTronWindow(TRON, {}, start)).rejects.toBe(indexInUse);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+});

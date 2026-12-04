@@ -51,14 +51,16 @@ export interface StartTronRedeemOptions extends TronWindowOptions {
  * Queue a Tron redeem with `startTronRedeem` under a fresh input index and flush it. The
  * entry pins an ownership commitment of this wallet's identity secret, so only this caller
  * can complete the redeem and take its assets or its re-mint. The window is fresh unless
- * `options.window` names one.
+ * `options.window` names one, and a fresh window whose request is already in flight
+ * retries a millisecond later (see {@link startInTronWindow}).
  *
  * @param context - The flow context
  * @param tron - The Tron context
  * @param options - The shares and window options
  * @returns The request id the send records, the flushed entry's index and the window
  * @throws {Error} If the shares are not positive, the vault is uninitialised or holds no
- *   Tron lend pair, or the caller's shielded balance cannot cover the shares plus the fee
+ *   Tron lend pair, the caller's shielded balance cannot cover the shares plus the fee, or
+ *   the request stays in flight through every attempt
  */
 export async function queueTronRedeem(
   context: VaultContext,

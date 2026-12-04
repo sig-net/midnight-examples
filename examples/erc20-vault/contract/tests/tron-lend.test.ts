@@ -1733,6 +1733,30 @@ describe("Tron lend copies", () => {
     ).rejects.toThrow(/Identical request in flight/);
   });
 
+  it("refuses a supply copy before it checks the copy's coin", async () => {
+    const { contract, ctx } = await deployPaired();
+    const original = (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
+    await expect(
+      startTronSupply(contract, stranger(original), {
+        ...VALID_TRON_SUPPLY,
+        inIndex: COPY_INDEX,
+        coin: vaultCoin(1n, USDT_COLOR),
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it("refuses a redeem copy before it checks the copy's coin", async () => {
+    const { contract, ctx } = await deployPaired();
+    const original = (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
+    await expect(
+      startTronRedeem(contract, stranger(original), {
+        ...VALID_TRON_REDEEM,
+        inIndex: COPY_INDEX,
+        coin: vaultCoin(1n, SHARE_COLOR),
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
   it.each([
     [
       "supply amount",

@@ -151,13 +151,6 @@ nothing, so `startTronSupply` refuses an amount below `tronLendMinSupply`. A
 failed or unviable deposit or redeem re-mints what was burned, and the fee is
 kept, as on Ethereum.
 
-Each `deposit` and `redeem` carries the request's ownership commitment as one
-more calldata word, as a Tron withdrawal does, so every request names its own
-Tron transaction and request id and a copy of someone's public start can
-neither hold it back nor settle in its place. jUSDTv2's ABI decoder ignores the
-extra word; an upgrade of it that refused trailing calldata would make every
-supply and redeem fail on Tron and be refunded, fee kept.
-
 ```sh
 export TRON_LEND_UNDERLYING=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
 export TRON_LEND_SHARE_TOKEN=TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg
@@ -1245,8 +1238,8 @@ that code.
 [setup step 4](#setup-step-4-pin-the-derived-addresses-and-the-response-key)).
 It must not be above the latest block of the Tron network the MPC watches. A
 Tron answer at or below the height a request recorded at its flush settles as
-unviable, whatever the MPC signed: a withdrawal is refunded and a deposit does
-not mint. While the start
+unviable, whatever the MPC signed: a withdrawal, supply or redeem is refunded
+and a deposit does not mint. While the start
 height is above the chain's height, every answer is at or below it, so a
 withdrawal that paid out on Tron is refunded as well, and a deposit does not
 mint.
