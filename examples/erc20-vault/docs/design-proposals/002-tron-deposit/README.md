@@ -30,7 +30,7 @@ export struct TronTxFields {
 
 Because there is no nonce a request can't become unviable from another tx using the nonce like on Ethereum. On Tron unviable means the expiration passed and the tx never landed. This means every Tron request with a supported expiry gets a response by its expiration at the latest; a request whose reference the MPC cannot resolve, or whose span exceeds the walk cap, gets no expiry answer. If the transfer failed or the request is unviable we don't mint, and there is nothing to refund because a deposit does not lock any tokens on Midnight.
 
-The vault does not check the expiration against the Midnight block time. The MPC checks it when it picks up the request (it has to be after the source block time and at most 24h after it). We don't need the check in the vault for deposit because no funds are at risk. Withdraw needs it because it burns the user's coin first.
+The vault does not check the expiration against the Midnight block time. The MPC checks it when it picks up the request (it has to be after the source block time and at most 24h after it). We don't need the check in the vault for deposit because no funds are at risk. Withdraw burns the user's coin first but doesn't have the check either, for the reasons [proposal 003](../003-withdraw-to-tron/README.md) gives.
 
 ### Separate state for Tron
 
@@ -65,4 +65,4 @@ On Tron this happens if the reference block is older than 24h or does not exist,
 
 This is not new. An Ethereum deposit tx that can't be mined (e.g. a nonce ahead of the account's nonce, or no ETH for gas) also never gets a response, and on both chains a user can start a deposit and never send it.
 
-A deposit does not lock funds, the request just takes up space in the ledger. It will matter less once the MPC can query a request from contract storage instead of reading the full state. Tron requests have an expiration so we can add a circuit to remove them once it has passed. We need the block time check against the expiration (`secondsOfMillis` and `assertTronWithdrawSendClosed`) from the withdraw PR for that, so we can add it once the withdraw PR lands.
+A deposit does not lock funds, the request just takes up space in the ledger. It will matter less once the MPC can query a request from contract storage instead of reading the full state. Tron requests have an expiration so we can add a circuit to remove them once it has passed. We'd need at least a block time check against the expiration for that, and the vault doesn't have one.
