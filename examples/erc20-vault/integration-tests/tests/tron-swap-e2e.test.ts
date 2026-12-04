@@ -263,7 +263,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           }));
         const record = await session
           .responseReader(VAULT_TRON_SWAP_REQUESTS_PATH)
-          .getTronSignatureRequest(swapRequestId);
+          .getTronTriggerSmartContractSignatureRequest(swapRequestId);
         expect(record.txParams.contractAddress).toEqual(tronAddressFromEvm(router()));
         banner([
           `Tron swap ${swapRequestId} sent.`,
@@ -351,7 +351,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           context.vaultContractAddress,
         );
         expect(after.bidirectionalTronSwapMap.member(requestIndex)).toBe(false);
-        expect(after.vaultTronTimestamps.isEmpty()).toBe(true);
+        expect(after.openTronSwapRequestIds.isEmpty()).toBe(true);
         banner([
           `Tron swap ${swapRequestId} settled.`,
           `  bought: ${String(request.amountOut)}`,
@@ -452,7 +452,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         );
         expect(after.tronSwapArgsMap.member(inIndex)).toBe(false);
         expect(after.outputRequestBuffer.member(outIndex)).toBe(false);
-        expect(after.vaultTronTimestamps.isEmpty()).toBe(true);
+        expect(after.openTronSwapRequestIds.isEmpty()).toBe(true);
       },
       Number(REFUND_WINDOW_MS) + 15 * MINUTE,
     );

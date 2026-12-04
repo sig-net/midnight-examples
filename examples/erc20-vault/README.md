@@ -146,12 +146,12 @@ the request unsent, and the send needs the flushed entry the refund removes.
 Unlike a withdrawal, a swap does not name who receives its result: the coins
 go to the caller whose start was sent. The same fields name the same Tron
 transaction and the same request id, and the fields of an open swap are public.
-So `startTronApproveRouter` and `startTronSwap` refuse a timestamp an open
-approval or swap already uses (`vaultTronTimestamps`), before the coin is
+So `startTronApproveRouter` and `startTronSwap` refuse a request id an open
+approval or swap already uses (`openTronSwapRequestIds`), before the coin is
 taken: nobody can start a second request with the fields of an open one and
 hold its request id. `completeTronApprove`, `completeTronSwap` and
-`refundUnsentTronSwap` free the timestamp, so the set holds open requests
-only. A refused start costs only a retry with a new timestamp. As with a
+`refundUnsentTronSwap` free the id, so the set holds open requests
+only. A refused start costs only a retry with new fields. As with a
 withdrawal, do not reuse the fields of a swap that already landed.
 
 Each swap may burn at most `vaultTronFeeLimits.swap` (300 TRX from

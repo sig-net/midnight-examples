@@ -378,7 +378,7 @@ describe("initialise", () => {
     const { ctx } = await deployInitialised();
     expect(ledgerOf(ctx).sunswapRouter).toEqual(SUNSWAP_ROUTER);
     expect(ledgerOf(ctx).vaultTronFeeLimits).toEqual(DEFAULT_TRON_FEE_LIMITS);
-    expect(ledgerOf(ctx).vaultTronTimestamps.isEmpty()).toBe(true);
+    expect(ledgerOf(ctx).openTronSwapRequestIds.isEmpty()).toBe(true);
   });
 });
 
@@ -465,7 +465,7 @@ describe("Tron approve round-trip", () => {
       requestsPath: [...VAULT_TRON_APPROVE_REQUESTS_PATH],
     });
 
-    expect(record.txParamType).toBe(TxParamType.tron);
+    expect(record.txParamType).toBe(TxParamType.tronTriggerSmartContract);
     expect(record.path).toEqual(asciiPadded("vault", 32));
     expect(record.keyVersion).toBe(MPC_KEY_VERSION);
     expect(record.algo).toBe(MPCSignatureAlgorithm.ecdsa);
@@ -504,7 +504,7 @@ describe("Tron approve round-trip", () => {
       tx: { ...SIGNED_TRON_TX, feeLimit: DEFAULT_TRON_FEE_LIMITS.approve },
     });
     expect(ledgerOf(sent).evictionMap.lookup(requestId)).toEqual(outIndex);
-    expect(ledgerOf(sent).vaultTronTimestamps.member(VALID_TRON_TX.timestamp)).toBe(true);
+    expect(ledgerOf(sent).openTronSwapRequestIds.member(requestId)).toBe(true);
     expect(ledgerOf(sent).vaultAccountNonce).toBe(0n);
   });
 
@@ -642,8 +642,8 @@ describe("Tron approve validation", () => {
   });
 });
 
-describe("vault-signed Tron requests never share a timestamp", () => {
-  it("a copied timestamp is refused at start, before the coin is taken, and a new timestamp goes through", async () => {
+describe("open Tron swaps and approvals never share a request id", () => {
+  it("a copied request id is refused at start, before the coin is taken, and a new window goes through", async () => {
     const { contract, ctx } = await deployInitialised();
     const { context: afterFirst, requestId: firstId } = await tronSwap(
       contract,
@@ -652,7 +652,9 @@ describe("vault-signed Tron requests never share a timestamp", () => {
     );
     const copied = { ...VALID_TRON_SWAP, inIndex: 3n };
 
-    await expect(queueTronSwap(contract, afterFirst, copied)).rejects.toThrow(/Timestamp in use/);
+    await expect(queueTronSwap(contract, afterFirst, copied)).rejects.toThrow(
+      /Request id already open/,
+    );
     expect(ledgerOf(afterFirst).tronSwapArgsMap.member(copied.inIndex)).toBe(false);
     expect(ledgerOf(afterFirst).inputRequestBuffer.member(copied.inIndex)).toBe(false);
 
@@ -679,28 +681,29 @@ describe("vault-signed Tron requests never share a timestamp", () => {
       : (await queueTronSwap(contract, ctx, VALID_TRON_SWAP)).context;
     const twin = { ...VALID_TRON_SWAP, inIndex: 3n };
     await expect(queueTronSwap(contract, strangerOf(open), twin)).rejects.toThrow(
-      /Timestamp in use/,
+      /Request id already open/,
     );
     expect(ledgerOf(open).tronSwapArgsMap.member(twin.inIndex)).toBe(false);
   });
 
-  it("a queued request's timestamp is refused before any flush", async () => {
+  it("a queued request's id is refused before any flush", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueTronSwap(contract, ctx, VALID_TRON_SWAP)).context;
     await expect(
       queueTronSwap(contract, queued, { ...VALID_TRON_SWAP, inIndex: 3n }),
-    ).rejects.toThrow(/Timestamp in use/);
+    ).rejects.toThrow(/Request id already open/);
   });
 
-  it("an approval and a swap share the one set of timestamps", async () => {
+  it("an approval and a swap may share a timestamp", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueTronApprove(contract, ctx, VALID_TRON_APPROVE)).context;
-    await expect(
-      queueTronSwap(contract, queued, { ...VALID_TRON_SWAP, tronTx: VALID_TRON_TX }),
-    ).rejects.toThrow(/Timestamp in use/);
+    const both = (
+      await queueTronSwap(contract, queued, { ...VALID_TRON_SWAP, tronTx: VALID_TRON_TX })
+    ).context;
+    expect(ledgerOf(both).tronSwapArgsMap.member(VALID_TRON_SWAP.inIndex)).toBe(true);
   });
 
-  it("completeTronSwap frees the timestamp for a later request", async () => {
+  it("completeTronSwap frees the request id for a later request", async () => {
     const { contract, ctx } = await deployInitialised();
     const { context: sent, requestId } = await tronSwap(contract, ctx, VALID_TRON_SWAP);
     const attested = await attest(
@@ -723,10 +726,12 @@ describe("vault-signed Tron requests never share a timestamp", () => {
         CHANGE_NONCE,
       )
     ).context;
-    expect(ledgerOf(settled).vaultTronTimestamps.isEmpty()).toBe(true);
-    const again = (await queueTronSwap(contract, settled, { ...VALID_TRON_SWAP, inIndex: 3n }))
-      .context;
-    expect(ledgerOf(again).vaultTronTimestamps.member(VALID_TRON_SWAP.tronTx.timestamp)).toBe(true);
+    expect(ledgerOf(settled).openTronSwapRequestIds.isEmpty()).toBe(true);
+    const { context: again, requestId: retryId } = await tronSwap(contract, settled, {
+      ...VALID_TRON_SWAP,
+      inIndex: 3n,
+    });
+    expect(ledgerOf(again).openTronSwapRequestIds.member(retryId)).toBe(true);
   });
 });
 
@@ -755,7 +760,7 @@ describe("completeTronApprove settle", () => {
     const state = ledgerOf(next);
     expect(state.bidirectionalTronApproveMap.isEmpty()).toBe(true);
     expect(state.tronApproveArgsMap.isEmpty()).toBe(true);
-    expect(state.vaultTronTimestamps.isEmpty()).toBe(true);
+    expect(state.openTronSwapRequestIds.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
     expect(state.evictionMap.isEmpty()).toBe(true);
@@ -834,7 +839,7 @@ describe("Tron swap round-trip", () => {
       requestsPath: [...VAULT_TRON_SWAP_REQUESTS_PATH],
     });
 
-    expect(record.txParamType).toBe(TxParamType.tron);
+    expect(record.txParamType).toBe(TxParamType.tronTriggerSmartContract);
     expect(record.path).toEqual(asciiPadded("vault", 32));
     expect(record.keyVersion).toBe(MPC_KEY_VERSION);
     expect(record.algo).toBe(MPCSignatureAlgorithm.ecdsa);
@@ -1199,7 +1204,7 @@ describe("completeTronSwap settle", () => {
       const state = ledgerOf(next);
       expect(state.bidirectionalTronSwapMap.isEmpty()).toBe(true);
       expect(state.tronSwapArgsMap.isEmpty()).toBe(true);
-      expect(state.vaultTronTimestamps.isEmpty()).toBe(true);
+      expect(state.openTronSwapRequestIds.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -1461,7 +1466,7 @@ describe("refundUnsentTronSwap", () => {
     const state = ledgerOf(refunded);
     expect(state.inputRequestBuffer.isEmpty()).toBe(true);
     expect(state.tronSwapArgsMap.isEmpty()).toBe(true);
-    expect(state.vaultTronTimestamps.isEmpty()).toBe(true);
+    expect(state.openTronSwapRequestIds.isEmpty()).toBe(true);
     await expect(flush(contract, refunded, [VALID_TRON_SWAP.inIndex], [])).rejects.toThrow(
       /Request not queued/,
     );
@@ -1483,7 +1488,7 @@ describe("refundUnsentTronSwap", () => {
     const state = ledgerOf(refunded);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.tronSwapArgsMap.isEmpty()).toBe(true);
-    expect(state.vaultTronTimestamps.isEmpty()).toBe(true);
+    expect(state.openTronSwapRequestIds.isEmpty()).toBe(true);
     await expect(
       contract.circuits.sendTronSwap(atTime(refunded, NOW_SECONDS), outIndex),
     ).rejects.toThrow(/Request not flushed/);

@@ -11,7 +11,7 @@ import {
   stripHexPrefix,
   toSignBidirectionalEventIndex,
   tronAddressFromEvm,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
   TxParamType,
 } from "@sig-net/midnight";
 import {
@@ -85,13 +85,13 @@ export async function queueTronSwap(
   };
 
   const tronTx = await newVaultTronTx(tron, options.windowMs ?? VAULT_TRON_WINDOW_MS);
-  const expectedRecord: SignBidirectionalEvent<TronTxParams> = {
+  const expectedRecord: SignBidirectionalEvent<TronTriggerSmartContractTxParams> = {
     sender: { bytes: hexToBytes(stripHexPrefix(context.vaultContractAddress)) },
     keyVersion: SIGNET_DEFAULT_KEY_VERSION,
     path: VAULT_PATH_BYTES,
     ...SWAP_MPC_ROUTING,
     executionDest: TRON_TRANSFER_RESULT_MPC_ROUTING.executionDest,
-    txParamType: TxParamType.tron,
+    txParamType: TxParamType.tronTriggerSmartContract,
     txParams: {
       ...tronTx,
       feeLimit: before.vaultTronFeeLimits.swap,

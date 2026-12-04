@@ -12,7 +12,7 @@ import {
   stripHexPrefix,
   toSignBidirectionalEventIndex,
   tronAddressFromEvm,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
   TxParamType,
 } from "@sig-net/midnight";
 import {
@@ -79,12 +79,12 @@ export async function startTronApproveRouter(
   console.log(`spender:           0x${bytesToHex(before.sunswapRouter)} (SunSwap router)`);
 
   const tronTx = await newVaultTronTx(tron, VAULT_TRON_WINDOW_MS);
-  const expectedRecord: SignBidirectionalEvent<TronTxParams> = {
+  const expectedRecord: SignBidirectionalEvent<TronTriggerSmartContractTxParams> = {
     sender: { bytes: hexToBytes(stripHexPrefix(context.vaultContractAddress)) },
     keyVersion: SIGNET_DEFAULT_KEY_VERSION,
     path: VAULT_PATH_BYTES,
     ...TRON_TRANSFER_RESULT_MPC_ROUTING,
-    txParamType: TxParamType.tron,
+    txParamType: TxParamType.tronTriggerSmartContract,
     txParams: {
       ...tronTx,
       feeLimit: before.vaultTronFeeLimits.approve,

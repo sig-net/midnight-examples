@@ -133,7 +133,7 @@ export async function pollTronRespondBidirectional(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const request = await reader.getTronSignatureRequest(options.requestId);
+  const request = await reader.getTronTriggerSmartContractSignatureRequest(options.requestId);
   const token = request.txParams.contractAddress.subarray(1);
   const expectedResult =
     token.length !== tronUsdtAddress.length ||

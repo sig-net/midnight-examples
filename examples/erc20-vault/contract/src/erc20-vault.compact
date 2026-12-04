@@ -2348,7 +2348,7 @@ struct VaultTronFeeLimits {
 }
 export ledger vaultTronFeeLimits: VaultTronFeeLimits;
 
-export ledger vaultTronTimestamps: Set<Uint<64>>;
+export ledger openTronSwapRequestIds: Set<RequestId>;
 
 export pure circuit tronSwapStartMinRemainingSeconds(): Uint<64> {
   return 600;
@@ -2381,7 +2381,7 @@ export struct TronApproveArgs {
   tx: TronTxFields;
 }
 
-export ledger bidirectionalTronApproveMap: SignBidirectionalEventMapV1<TronTxParams<2>, 34>;
+export ledger bidirectionalTronApproveMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
 
 export ledger tronApproveArgsMap: Map<Uint<64>, TronApproveArgs>;
 
@@ -2392,7 +2392,7 @@ circuit tronApproveArgsHash(args: TronApproveArgs): Bytes<32> {
   ]));
 }
 
-circuit tronApproveEvent(args: TronApproveArgs): SignBidirectionalEventV1<TronTxParams<2>, 34, 0> {
+circuit tronApproveEvent(args: TronApproveArgs): SignBidirectionalEventV1<TronTriggerSmartContractTxParams<2>, 34, 0> {
   const calldata = EvmCalldata<2> {
     selector: Bytes [0x09, 0x5e, 0xa7, 0xb3],
     noWords: 2 as Uint<16>,
@@ -2401,7 +2401,7 @@ circuit tronApproveEvent(args: TronApproveArgs): SignBidirectionalEventV1<TronTx
       numericAbiWord(unlimitedAllowance()),
     ]
   };
-  const txParams = TronTxParams<2> {
+  const txParams = TronTriggerSmartContractTxParams<2> {
     refBlockBytes: args.tx.refBlockBytes,
     refBlockHash: args.tx.refBlockHash,
     timestamp: args.tx.timestamp,
@@ -2411,9 +2411,9 @@ circuit tronApproveEvent(args: TronApproveArgs): SignBidirectionalEventV1<TronTx
     callValue: 0 as Uint<64>,
     calldata: some<EvmCalldata<2>>(calldata)
   };
-  return constructSignBidirectionalEventV1<TronTxParams<2>, 34>(
+  return constructSignBidirectionalEventV1<TronTriggerSmartContractTxParams<2>, 34>(
     mpcKeyVersion, kernel.self(), pad(32, "vault"),
-    MPCSignatureAlgorithm.ecdsa, TxParamType.tron, txParams, tronCaip2Id(),
+    MPCSignatureAlgorithm.ecdsa, TxParamType.tronTriggerSmartContract, txParams, tronCaip2Id(),
     MPCDestination.unused, pad(64, ""), vaultOutputSchema()
   );
 }
@@ -2445,10 +2445,11 @@ export circuit startTronApproveRouter(
     },
   });
   const request = tronApproveEvent(args);
-  assertTronTxParamsV1<2>(request.txParams);
+  assertTronTriggerSmartContractTxParamsV1<2>(request.txParams);
   assertTronSwapWindow(args.tx.expiration, tronSwapStartMinRemainingSeconds());
-  assert(!vaultTronTimestamps.member(args.tx.timestamp), "Timestamp in use");
-  vaultTronTimestamps.insert(args.tx.timestamp);
+  const approveRequestId = disclose(calculateTronTriggerSmartContractRequestIdV1<2, 34>(request));
+  assert(!openTronSwapRequestIds.member(approveRequestId), "Request id already open");
+  openTronSwapRequestIds.insert(approveRequestId);
 
   tronApproveArgsMap.insert(disclosedIndex, args);
   inputRequestBuffer.insert(disclosedIndex, disclose(RequestBufferEntry {
@@ -2471,7 +2472,7 @@ export circuit sendTronApprove(outIndex: Bytes<32>): [] {
   const args = tronApproveArgsMap.lookup(entry.inIndex);
   assertTronSwapWindow(args.tx.expiration, tronSwapSendMinRemainingSeconds());
   const request = tronApproveEvent(args);
-  const requestId = calculateTronRequestIdV1<2, 34>(request);
+  const requestId = calculateTronTriggerSmartContractRequestIdV1<2, 34>(request);
   assert(!bidirectionalTronApproveMap.member(requestId), "Request already sent");
   bidirectionalTronApproveMap.insert(requestId, request);
   evictionMap.insert(requestId, disclosedIndex);
@@ -2492,7 +2493,7 @@ export circuit completeTronApprove(requestId: RequestId, serializedOutput: Bytes
   const record = settled[1];
   const args = tronApproveArgsMap.lookup(entry.inIndex);
   tronApproveArgsMap.remove(entry.inIndex);
-  vaultTronTimestamps.remove(args.tx.timestamp);
+  openTronSwapRequestIds.remove(disclosedId);
   assert(bidirectionalTronApproveMap.member(disclosedId), "Request event missing");
   bidirectionalTronApproveMap.remove(disclosedId);
 
@@ -2520,7 +2521,7 @@ export struct TronSwapArgs {
   fee: Uint<64>;
 }
 
-export ledger bidirectionalTronSwapMap: SignBidirectionalEventMapV1<TronTxParams<8>, 38>;
+export ledger bidirectionalTronSwapMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<8>, 38>;
 
 export ledger tronSwapArgsMap: Map<Uint<64>, TronSwapArgs>;
 
@@ -2531,7 +2532,7 @@ circuit tronSwapArgsHash(args: TronSwapArgs): Bytes<32> {
   ]));
 }
 
-circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTxParams<8>, 38, 0> {
+circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTriggerSmartContractTxParams<8>, 38, 0> {
   const calldata = EvmCalldata<8> {
     selector: Bytes [0xdb, 0x3e, 0x21, 0x98],
     noWords: 8 as Uint<16>,
@@ -2546,7 +2547,7 @@ circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTxParams
       numericAbiWord(0 as Uint<128>),
     ]
   };
-  const txParams = TronTxParams<8> {
+  const txParams = TronTriggerSmartContractTxParams<8> {
     refBlockBytes: args.tx.refBlockBytes,
     refBlockHash: args.tx.refBlockHash,
     timestamp: args.tx.timestamp,
@@ -2556,9 +2557,9 @@ circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTxParams
     callValue: 0 as Uint<64>,
     calldata: some<EvmCalldata<8>>(calldata)
   };
-  return constructSignBidirectionalEventV1<TronTxParams<8>, 38>(
+  return constructSignBidirectionalEventV1<TronTriggerSmartContractTxParams<8>, 38>(
     mpcKeyVersion, kernel.self(), pad(32, "vault"),
-    MPCSignatureAlgorithm.ecdsa, TxParamType.tron, txParams, tronCaip2Id(),
+    MPCSignatureAlgorithm.ecdsa, TxParamType.tronTriggerSmartContract, txParams, tronCaip2Id(),
     MPCDestination.unused, pad(64, ""), swapOutputSchema()
   );
 }
@@ -2613,10 +2614,11 @@ export circuit startTronSwap(
     fee: fee,
   });
   const request = tronSwapEvent(args);
-  assertTronTxParamsV1<8>(request.txParams);
+  assertTronTriggerSmartContractTxParamsV1<8>(request.txParams);
   assertTronSwapWindow(args.tx.expiration, tronSwapStartMinRemainingSeconds());
-  assert(!vaultTronTimestamps.member(args.tx.timestamp), "Timestamp in use");
-  vaultTronTimestamps.insert(args.tx.timestamp);
+  const swapRequestId = disclose(calculateTronTriggerSmartContractRequestIdV1<8, 38>(request));
+  assert(!openTronSwapRequestIds.member(swapRequestId), "Request id already open");
+  openTronSwapRequestIds.insert(swapRequestId);
 
   tronSwapArgsMap.insert(disclosedIndex, args);
   inputRequestBuffer.insert(disclosedIndex, disclose(RequestBufferEntry {
@@ -2639,7 +2641,7 @@ export circuit sendTronSwap(outIndex: Bytes<32>): [] {
   const args = tronSwapArgsMap.lookup(entry.inIndex);
   assertTronSwapWindow(args.tx.expiration, tronSwapSendMinRemainingSeconds());
   const request = tronSwapEvent(args);
-  const requestId = calculateTronRequestIdV1<8, 38>(request);
+  const requestId = calculateTronTriggerSmartContractRequestIdV1<8, 38>(request);
   assert(!bidirectionalTronSwapMap.member(requestId), "Request already sent");
   bidirectionalTronSwapMap.insert(requestId, request);
   evictionMap.insert(requestId, disclosedIndex);
@@ -2665,7 +2667,7 @@ export circuit completeTronSwap(
   const record = settled[1];
   const args = tronSwapArgsMap.lookup(entry.inIndex);
   tronSwapArgsMap.remove(entry.inIndex);
-  vaultTronTimestamps.remove(args.tx.timestamp);
+  openTronSwapRequestIds.remove(disclosedId);
   assert(bidirectionalTronSwapMap.member(disclosedId), "Request event missing");
   bidirectionalTronSwapMap.remove(disclosedId);
 
@@ -2719,9 +2721,10 @@ export circuit refundUnsentTronSwap(inIndex: Uint<64>, mintNonce: Bytes<32>): []
   const disclosedIndex = disclose(inIndex);
   assert(tronSwapArgsMap.member(disclosedIndex), "Tron swap not open");
   const args = tronSwapArgsMap.lookup(disclosedIndex);
-  const requestId = calculateTronRequestIdV1<8, 38>(tronSwapEvent(args));
+  const requestId = calculateTronTriggerSmartContractRequestIdV1<8, 38>(tronSwapEvent(args));
   assert(!bidirectionalTronSwapMap.member(requestId), "Request already sent");
   assertTronSwapSendClosed(args.tx.expiration);
+  openTronSwapRequestIds.remove(disclose(requestId));
 
   const queued = inputRequestBuffer.member(disclosedIndex) &&
     inputRequestBuffer.lookup(disclosedIndex).action == Action.tronSwap;
@@ -2748,7 +2751,6 @@ export circuit refundUnsentTronSwap(inIndex: Uint<64>, mintNonce: Bytes<32>): []
     outputRequestBuffer.remove(outIndex);
   }
   tronSwapArgsMap.remove(disclosedIndex);
-  vaultTronTimestamps.remove(args.tx.timestamp);
   mintShieldedToken(
     vaultTronTokenDomainSeparator(args.request.tokenAddressIn),
     args.request.amountInMaximum as Uint<64>,
