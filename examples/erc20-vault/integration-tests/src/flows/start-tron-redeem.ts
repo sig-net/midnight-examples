@@ -4,8 +4,7 @@
 // SignBidirectionalEvent in the vault's bidirectionalTronRedeemMap. It asks the MPC to sign
 // a Tron `redeem(shares·factor, vault, vault)` on the pinned ERC-4626 share token from the
 // VAULT's derived Tron account (path "vault") under the vault's redeem fee limit. The
-// shares are in share coin units. The settle side lives in complete-tron-redeem.ts, and
-// the refund of a redeem nobody sent in time in refund-unsent-tron-lend.ts.
+// shares are in share coin units. The settle side lives in complete-tron-redeem.ts.
 import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
 import {
   bytesToHex,
@@ -36,7 +35,7 @@ import type { VaultContext } from "../vault-context.ts";
 import { vaultTronTokenType } from "../vault-token.ts";
 import {
   type QueuedTronRequest,
-  startTronTxWindow,
+  startInTronWindow,
   tronVaultRequestRecord,
   type TronWindowOptions,
 } from "./tron-vault-request.ts";
@@ -88,25 +87,26 @@ export async function queueTronRedeem(
   console.log(`redeem fee:        ${String(fee)} coin units`);
   console.log(`Tron fee limit:    ${String(feeLimit)} sun`);
 
-  const window = await startTronTxWindow(tron, options);
   const coin = {
     nonce: crypto.getRandomValues(new Uint8Array(32)),
     color: hexToBytes(vaultTronTokenType(share, context.vaultContractAddress)),
     value: options.shares + fee,
   };
   const inIndex = newInputIndex();
-  const queued = await submitCallTx(context.providers, {
-    ...createCallTxOptions(
-      vaultCompiledContract,
-      "startTronRedeem",
-      context.vaultContractAddress,
-      VAULT_PRIVATE_STATE_ID,
-      feeRecipientEncryptionMapping(state),
-      [inIndex, { shares: options.shares }, window, coin],
-    ),
-    privateStateId: VAULT_PRIVATE_STATE_ID,
-  });
-  console.log(`Tron redeem queued in tx ${queued.public.txId}`);
+  const { started, window } = await startInTronWindow(tron, options, (startWindow) =>
+    submitCallTx(context.providers, {
+      ...createCallTxOptions(
+        vaultCompiledContract,
+        "startTronRedeem",
+        context.vaultContractAddress,
+        VAULT_PRIVATE_STATE_ID,
+        feeRecipientEncryptionMapping(state),
+        [inIndex, { shares: options.shares }, startWindow, coin],
+      ),
+      privateStateId: VAULT_PRIVATE_STATE_ID,
+    }),
+  );
+  console.log(`Tron redeem queued in tx ${started.public.txId}`);
   const queuedState = await readVaultLedger(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
@@ -114,9 +114,9 @@ export async function queueTronRedeem(
   const outIndex = queuedRequestIndex(queuedState, inIndex);
   const stored = queuedState.tronRedeemArgsMap.lookup(inIndex);
   // The record `sendTronRedeem` stores: `redeem(shares·factor, vault, vault)` on the share
-  // token plus the binding word, under the window and fee limit the start stored, all read
-  // back from its args. The receiver and owner keep the assets in, and burn the shares from,
-  // the vault's Tron account.
+  // token, under the window and fee limit the start stored, both read back from its args.
+  // The receiver and owner keep the assets in, and burn the shares from, the vault's Tron
+  // account.
   const requestId = requestIdHex(
     calculateRequestId(
       tronVaultRequestRecord(context, TRON_REDEEM_MPC_ROUTING, {
@@ -127,12 +127,11 @@ export async function queueTronRedeem(
           is_some: true,
           value: {
             selector: STATA_REDEEM_SELECTOR,
-            noWords: 4n,
+            noWords: 3n,
             words: [
               numericAbiWord(pureCircuits.tronBaseOfUnits(options.shares, share.factor)),
               evmAddressAbiWord(state.vaultEvmAddress),
               evmAddressAbiWord(state.vaultEvmAddress),
-              stored.binding,
             ],
           },
         },
@@ -144,7 +143,7 @@ export async function queueTronRedeem(
     inIndexes: [inIndex],
     requestIds: [],
   });
-  return { requestId, inIndex, outIndex, window };
+  return { requestId, outIndex, window };
 }
 
 /**
@@ -154,8 +153,8 @@ export async function queueTronRedeem(
  * @param context - The flow context
  * @param queued - The flushed redeem from {@link queueTronRedeem}
  * @returns The request id as 64-char lowercase hex
- * @throws {Error} If the vault refuses the send (for example once the window is too close to
- *   closing) or the expected id is not on the ledger after it
+ * @throws {Error} If the vault refuses the send (for example a second send of the request)
+ *   or the expected id is not on the ledger after it
  */
 export async function sendTronRedeem(
   context: VaultContext,

@@ -5,8 +5,7 @@
 // a Tron `deposit(amount·factor, vault)` on the pinned ERC-4626 share token from the
 // VAULT's derived Tron account (path "vault") under the vault's supply fee limit. The
 // amount is in underlying coin units and at least `tronLendMinSupply`. The settle side
-// lives in complete-tron-supply.ts, and the refund of a supply nobody sent in time in
-// refund-unsent-tron-lend.ts.
+// lives in complete-tron-supply.ts.
 import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
 import {
   bytesToHex,
@@ -37,7 +36,7 @@ import type { VaultContext } from "../vault-context.ts";
 import { vaultTronTokenType } from "../vault-token.ts";
 import {
   type QueuedTronRequest,
-  startTronTxWindow,
+  startInTronWindow,
   tronVaultRequestRecord,
   type TronWindowOptions,
 } from "./tron-vault-request.ts";
@@ -53,7 +52,8 @@ export interface StartTronSupplyOptions extends TronWindowOptions {
  * Queue a Tron supply with `startTronSupply` under a fresh input index and flush it. The
  * entry pins an ownership commitment of this wallet's identity secret, so only this caller
  * can complete the supply and take its shares or its re-mint. The window is fresh unless
- * `options.window` names one.
+ * `options.window` names one, and a fresh window whose request is already in flight
+ * retries a millisecond later (see {@link startInTronWindow}).
  *
  * @param context - The flow context
  * @param tron - The Tron context
@@ -93,34 +93,35 @@ export async function queueTronSupply(
   console.log(`supply fee:        ${String(fee)} coin units`);
   console.log(`Tron fee limit:    ${String(feeLimit)} sun`);
 
-  const window = await startTronTxWindow(tron, options);
   const coin = {
     nonce: crypto.getRandomValues(new Uint8Array(32)),
     color: hexToBytes(vaultTronTokenType(underlying, context.vaultContractAddress)),
     value: options.amount + fee,
   };
   const inIndex = newInputIndex();
-  const queued = await submitCallTx(context.providers, {
-    ...createCallTxOptions(
-      vaultCompiledContract,
-      "startTronSupply",
-      context.vaultContractAddress,
-      VAULT_PRIVATE_STATE_ID,
-      feeRecipientEncryptionMapping(state),
-      [inIndex, { amount: options.amount }, window, coin],
-    ),
-    privateStateId: VAULT_PRIVATE_STATE_ID,
-  });
-  console.log(`Tron supply queued in tx ${queued.public.txId}`);
+  const { started, window } = await startInTronWindow(tron, options, (startWindow) =>
+    submitCallTx(context.providers, {
+      ...createCallTxOptions(
+        vaultCompiledContract,
+        "startTronSupply",
+        context.vaultContractAddress,
+        VAULT_PRIVATE_STATE_ID,
+        feeRecipientEncryptionMapping(state),
+        [inIndex, { amount: options.amount }, startWindow, coin],
+      ),
+      privateStateId: VAULT_PRIVATE_STATE_ID,
+    }),
+  );
+  console.log(`Tron supply queued in tx ${started.public.txId}`);
   const queuedState = await readVaultLedger(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
   const outIndex = queuedRequestIndex(queuedState, inIndex);
   const stored = queuedState.tronSupplyArgsMap.lookup(inIndex);
-  // The record `sendTronSupply` stores: `deposit(amount·factor, vault)` on the share token
-  // plus the binding word, under the window and fee limit the start stored, all read back from
-  // its args. The receiver keeps the shares in the vault's Tron account.
+  // The record `sendTronSupply` stores: `deposit(amount·factor, vault)` on the share token,
+  // under the window and fee limit the start stored, both read back from its args. The
+  // receiver keeps the shares in the vault's Tron account.
   const requestId = requestIdHex(
     calculateRequestId(
       tronVaultRequestRecord(context, TRON_SUPPLY_MPC_ROUTING, {
@@ -131,11 +132,10 @@ export async function queueTronSupply(
           is_some: true,
           value: {
             selector: STATA_DEPOSIT_SELECTOR,
-            noWords: 3n,
+            noWords: 2n,
             words: [
               numericAbiWord(pureCircuits.tronBaseOfUnits(options.amount, underlying.factor)),
               evmAddressAbiWord(state.vaultEvmAddress),
-              stored.binding,
             ],
           },
         },
@@ -147,7 +147,7 @@ export async function queueTronSupply(
     inIndexes: [inIndex],
     requestIds: [],
   });
-  return { requestId, inIndex, outIndex, window };
+  return { requestId, outIndex, window };
 }
 
 /**
@@ -157,8 +157,8 @@ export async function queueTronSupply(
  * @param context - The flow context
  * @param queued - The flushed supply from {@link queueTronSupply}
  * @returns The request id as 64-char lowercase hex
- * @throws {Error} If the vault refuses the send (for example once the window is too close to
- *   closing) or the expected id is not on the ledger after it
+ * @throws {Error} If the vault refuses the send (for example a second send of the request)
+ *   or the expected id is not on the ledger after it
  */
 export async function sendTronSupply(
   context: VaultContext,

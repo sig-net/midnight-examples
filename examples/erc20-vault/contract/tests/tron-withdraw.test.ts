@@ -1491,13 +1491,13 @@ describe("the compiled contract", () => {
     const contract = new Contract<VaultPrivateState>(witnesses);
     expect(Object.keys(contract.circuits)).toContain("completeTronWithdraw");
     expect(Object.keys(contract.circuits)).not.toContain("refundUnsentTronWithdraw");
-    expect(Object.keys(pureCircuits)).not.toContain("tronWithdrawSendMinRemainingSeconds");
-    expect(Object.keys(witnesses)).toEqual(["callerSecretKey"]);
+    expect(Object.keys(pureCircuits)).not.toContain("tronSendMinRemainingSeconds");
+    expect(Object.keys(witnesses)).toEqual(["callerSecretKey", "unitsOfBase"]);
   });
 });
 
-describe("setGasParams: the Tron fee limit", () => {
-  it("accepts the int64 maximum", async () => {
+describe("setGasParams: the Tron fee limits", () => {
+  it("accepts the int64 maximum for every action", async () => {
     const { contract, ctx } = await deployInitialised();
     const limits: VaultTronFeeLimits = {
       withdraw: INT64_MAX,
@@ -1564,12 +1564,8 @@ describe("Tron withdraw of a shifted TRC-20", () => {
         is_some: true,
         value: {
           selector: ERC20_TRANSFER_SELECTOR,
-          noWords: 3n,
-          words: [
-            evmAddressAbiWord(DEST_TRON),
-            numericAbiWord(base),
-            pureCircuits.ownershipCommitment(args.inIndex, SECRET_KEY),
-          ],
+          noWords: 2n,
+          words: [evmAddressAbiWord(DEST_TRON), numericAbiWord(base)],
         },
       },
     );
@@ -1591,7 +1587,6 @@ describe("Tron withdraw of a shifted TRC-20", () => {
     ).toEqual([
       evmAddressAbiWord(DEST_TRON),
       numericAbiWord((UINT64_MAX - SHIFTED_TOKEN_FEES.withdraw) * SHIFT_12),
-      pureCircuits.ownershipCommitment(VALID_SHIFTED_WITHDRAW.inIndex, SECRET_KEY),
     ]);
   });
 
@@ -1671,22 +1666,6 @@ describe("Tron withdraw of a shifted TRC-20", () => {
     },
   );
 
-  it("refunds an unsent withdrawal in the shifted colour", async () => {
-    const { contract, ctx } = await deployWithShiftedTokens();
-    const { context: flushed } = await flushedTronWithdraw(contract, ctx, VALID_SHIFTED_WITHDRAW);
-    const closed = atBlockTime(flushed, SEND_CLOSED_TIME);
-    const refunded = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        closed,
-        VALID_SHIFTED_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    expect(coinsMinted(closed, refunded).map(({ coinInfo }) => coinInfo)).toEqual([
-      { nonce: MINT_NONCE, color: SHIFTED_COLOR, value: AMOUNT },
-    ]);
-  });
-
   // Deposit AMOUNT coin units (AMOUNT·10^12 base units in), then withdraw that very coin:
   // AMOUNT - fee units leave as (AMOUNT - fee)·10^12 base units, and the fee stays a coin.
   it("round-trips a deposit to a withdrawal exactly, in coin units", async () => {
@@ -1742,11 +1721,7 @@ describe("Tron withdraw of a shifted TRC-20", () => {
     expect(
       ledgerOf(withdrawn.context).bidirectionalTronWithdrawMap.lookup(withdrawn.requestId).txParams
         .calldata.value.words,
-    ).toEqual([
-      evmAddressAbiWord(DEST_TRON),
-      numericAbiWord(withdrawAmount * SHIFT_12),
-      pureCircuits.ownershipCommitment(VALID_SHIFTED_WITHDRAW.inIndex, SECRET_KEY),
-    ]);
+    ).toEqual([evmAddressAbiWord(DEST_TRON), numericAbiWord(withdrawAmount * SHIFT_12)]);
     expect(shieldedMintsSince(deposited, withdrawn.context)).toEqual([
       [
         bytesToHex(pureCircuits.tronCoinColour(SHIFTED_TRC20, SHIFT_12)),

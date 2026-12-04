@@ -3,7 +3,7 @@
 // bidirectionalTronApproveMap. It asks the MPC to sign a Tron `approve(shareToken,
 // unlimitedAllowance())` on the pinned underlying from the VAULT's derived Tron account
 // (path "vault") under the vault's approve fee limit, which a Tron supply needs. The
-// deployer picks the window, and an approval nobody sent in it surrendered nothing: the
+// deployer picks the window, and an approval answered unviable surrendered nothing: the
 // deployer starts another. The settle side lives in complete-tron-approve.ts.
 import {
   bytesToHex,
@@ -28,7 +28,7 @@ import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
 import {
   type QueuedTronRequest,
-  startTronTxWindow,
+  startInTronWindow,
   tronVaultRequestRecord,
   type TronWindowOptions,
 } from "./tron-vault-request.ts";
@@ -38,14 +38,15 @@ import { flushUntil } from "./vault-queue.ts";
  * Queue the vault's Tron approval with `startTronApprove` under a fresh input index and
  * flush it. The start is deployer-gated, so this wallet's identity must be the deployer's,
  * and only it can complete the approval. The window is fresh unless `options.window`
- * names one.
+ * names one, and a fresh window whose request is already in flight retries a millisecond
+ * later (see {@link startInTronWindow}).
  *
  * @param context - The flow context
  * @param tron - The Tron context
  * @param options - The window options
  * @returns The request id the send records, the flushed entry's index and the window
  * @throws {Error} If the vault is uninitialised, holds no Tron lend pair, or the circuit
- *   rejects the caller or the window
+ *   rejects the caller, or the request stays in flight through every attempt
  */
 export async function queueTronApprove(
   context: VaultContext,
@@ -72,10 +73,11 @@ export async function queueTronApprove(
   );
   console.log(`Tron fee limit:    ${String(feeLimit)} sun`);
 
-  const window = await startTronTxWindow(tron, options);
   const inIndex = newInputIndex();
-  const queued = await context.vault.callTx.startTronApprove(inIndex, window);
-  console.log(`Tron approve queued in tx ${queued.public.txId}`);
+  const { started, window } = await startInTronWindow(tron, options, (startWindow) =>
+    context.vault.callTx.startTronApprove(inIndex, startWindow),
+  );
+  console.log(`Tron approve queued in tx ${started.public.txId}`);
   const queuedState = await readVaultLedger(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
@@ -109,7 +111,7 @@ export async function queueTronApprove(
     inIndexes: [inIndex],
     requestIds: [],
   });
-  return { requestId, inIndex, outIndex, window };
+  return { requestId, outIndex, window };
 }
 
 /**
@@ -119,8 +121,8 @@ export async function queueTronApprove(
  * @param context - The flow context
  * @param queued - The flushed approval from {@link queueTronApprove}
  * @returns The request id as 64-char lowercase hex
- * @throws {Error} If the vault refuses the send (for example once the window is too close to
- *   closing) or the expected id is not on the ledger after it
+ * @throws {Error} If the vault refuses the send (for example a second send of the request)
+ *   or the expected id is not on the ledger after it
  */
 export async function sendTronApprove(
   context: VaultContext,

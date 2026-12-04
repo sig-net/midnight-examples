@@ -2,8 +2,8 @@
 // ERC-4626 with a decimals offset of 12 over the USDT-like TRC-20 (18-decimal shares over
 // a 6-decimal asset, as JustLend V2's jUSDTv2 over Tron USDT), and this file lists the
 // share token with factor 10^12, pairs it, approves it, supplies USDT-like coins for share
-// coins, withdraws share coins to Tron, redeems the rest after yield, and refunds a supply
-// nobody sent. Each leg runs start, flush, send, MPC signature, broadcast, MPC attestation
+// coins, withdraws share coins to Tron, redeems the rest after yield, and refunds a signed
+// supply left unbroadcast past its expiration. Each leg runs start, flush, send, MPC signature, broadcast, MPC attestation
 // and settle through the example's typed flows. The suite's user identity is the deployer
 // (the setup defaults VAULT_DEPLOYER_SECRET_KEY to it), which the listing, the pair and the
 // approval need. Run AFTER tests/tron-deposit-usdt-e2e.test.ts (FILE_ORDER).
@@ -12,6 +12,7 @@ import {
   evmAddressBytes,
   pureCircuits,
   readVaultLedger,
+  VAULT_TRON_SUPPLY_REQUESTS_PATH,
   vaultTronTokenConfig,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import {
@@ -26,18 +27,25 @@ import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-
 import { afterAll, describe, expect, it } from "vitest";
 
 import { addAllowedTronTokens } from "../src/flows/add-allowed-tron-tokens.ts";
-import { refundUnsentTronSupply } from "../src/flows/refund-unsent-tron-lend.ts";
+import { broadcastTron } from "../src/flows/broadcast-tron.ts";
+import { settleTronSupply } from "../src/flows/complete-tron-supply.ts";
+import {
+  pollTronRespondBidirectional,
+  TronExpectedOutput,
+} from "../src/flows/poll-tron-respond-bidirectional.ts";
+import { pollTronSignedTransaction } from "../src/flows/poll-tron-signature-response.ts";
 import { setTronLendPair } from "../src/flows/set-tron-lend-pair.ts";
-import { queueTronSupply, sendTronSupply } from "../src/flows/start-tron-supply.ts";
+import { startTronSupply } from "../src/flows/start-tron-supply.ts";
 import { runTronDepositRoundTrip } from "../src/flows/tron-deposit-round-trip.ts";
 import {
   runTronApproveRoundTrip,
   runTronRedeemRoundTrip,
   runTronSupplyRoundTrip,
 } from "../src/flows/tron-lend-round-trip.ts";
-import { tronAttestedUnits, tronRefundOpensAtMs } from "../src/flows/tron-vault-request.ts";
+import { tronAttestedUnits } from "../src/flows/tron-vault-request.ts";
 import { runTronWithdrawRoundTrip } from "../src/flows/tron-withdraw-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import {
   getTrc20Balance,
@@ -65,9 +73,8 @@ const YIELD_DONATION = 1_000_000n;
 // Share coin units the withdraw moves to Tron, which the transfer multiplies by 10^12.
 const SHARE_WITHDRAW_UNITS = 1_000_000n;
 
-// Two minutes above the start's tronStartMinRemainingSeconds(), which the block including
-// the start must still clear after proving: the refund spec waits out most of it.
-const REFUND_WINDOW_MS = 12n * 60_000n;
+// The expiry spec waits out the whole window before the MPC attests it unviable.
+const EXPIRY_WINDOW_MS = 600_000n;
 
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
@@ -147,7 +154,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           context.vaultContractAddress,
         );
         const config = vaultTronTokenConfig(state, underlying());
-        // Two supplies: the settled one and the one left unsent for its refund.
+        // Two supplies: the settled one and the one left unbroadcast past its expiration.
         const needed = 2n * (SUPPLY_AMOUNT + config.fees.supply);
         const wallet = await session.wallet();
         const color = vaultTronTokenType(config, context.vaultContractAddress);
@@ -313,7 +320,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
     );
 
     it(
-      "a supply nobody sent before its window closed to sends is refunded, fee kept",
+      "a signed supply left unbroadcast past its expiration is attested unviable and refunded, fee kept",
       async () => {
         const context = await session.vaultContext();
         const t = await tron();
@@ -327,29 +334,45 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         const coinsBefore =
           (await wallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
 
-        const queued = await queueTronSupply(context, t, {
+        const requestId = await startTronSupply(context, t, {
           amount: SUPPLY_AMOUNT,
-          windowMs: REFUND_WINDOW_MS,
+          windowMs: EXPIRY_WINDOW_MS,
         });
-        const opensAt = tronRefundOpensAtMs(queued.window.expiration);
-        await new Promise((resolve) => setTimeout(resolve, Number(opensAt) - Date.now()));
-        await expect(sendTronSupply(context, queued)).rejects.toThrow(/too close/);
-        await refundUnsentTronSupply(context, { inIndex: queued.inIndex });
+        const outcome = await withTronBlockPusher(t.tronRpcUrl, t.funder, async () => {
+          const signed = await pollTronSignedTransaction(context, {
+            requestId,
+            requestsPath: VAULT_TRON_SUPPLY_REQUESTS_PATH,
+            intervalMs: 1000,
+            timeoutMs: POLL_TIMEOUT_MS,
+            mpcRootPublicKey: t.mpcRootPublicKey,
+          });
+          const attested = await pollTronRespondBidirectional(context, t, {
+            requestId,
+            requestsPath: VAULT_TRON_SUPPLY_REQUESTS_PATH,
+            expectedOutput: TronExpectedOutput.Uint256,
+            intervalMs: 1000,
+            timeoutMs: POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS),
+          });
+          await expect(
+            broadcastTron(t, { ...signed, timeoutMs: MINUTE }),
+            "the node refuses an expired transaction",
+          ).rejects.toThrow(/Tron node refused the transaction: TRANSACTION_EXPIRATION_ERROR/);
+          return attested;
+        });
+        expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.unviable]);
 
+        await settleTronSupply(context, outcome);
         const after = await readVaultLedger(
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
-        expect(after.outputRequestBuffer.member(queued.outIndex)).toBe(false);
-        expect(after.bidirectionalTronSupplyMap.member(requestIdBytes(queued.requestId))).toBe(
-          false,
-        );
+        expect(after.bidirectionalTronSupplyMap.member(requestIdBytes(requestId))).toBe(false);
         await waitForFacadeState(
           wallet.facade,
           (synced) => (synced.shielded.balances[color] ?? 0n) === coinsBefore - config.fees.supply,
         );
       },
-      Number(REFUND_WINDOW_MS) + 15 * MINUTE,
+      3 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 15 * MINUTE,
     );
   },
 );

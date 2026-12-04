@@ -125,12 +125,6 @@ const DISTINCT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
 
 // Every context runs in a block at NOW unless a test moves it (see `atBlockTime`).
 const NOW = 1_800_000_000;
-// The start leaves tronStartMinRemainingSeconds() for the flush and the send, the send
-// tronSendMinRemainingSeconds(), and both stay tronCapMarginSeconds() inside the MPC's
-// 24 h cap.
-const START_MIN_REMAINING = 600;
-const SEND_MIN_REMAINING = 60;
-const CAP_MARGIN = 60;
 const DAY = 86_400;
 
 const ms = (seconds: number, millis = 0): bigint => BigInt(seconds) * 1000n + BigInt(millis);
@@ -519,10 +513,8 @@ const sentTronRedeem = async (
   return { context: sent, outIndex, requestId };
 };
 
-// VALID windows expire at h = NOW + 3600 whole seconds: a send is admitted below block time
-// h - 60 and refused from h - 60 on, where the refund opens.
-const LAST_SEND_TIME = NOW + 3600 - SEND_MIN_REMAINING - 1;
-const SEND_CLOSED_TIME = NOW + 3600 - SEND_MIN_REMAINING;
+// A block time after TRON_WINDOW's expiration (NOW + 3600 s and 250 ms).
+const AFTER_EXPIRATION = NOW + 3601;
 
 describe("setTronLendPair", () => {
   it("records the pair and the minimum supply", async () => {
@@ -663,33 +655,32 @@ describe("startTronApprove", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
+  // The start compares no window with the block time.
   it.each([
-    ["the shortest window", ms(NOW + START_MIN_REMAINING + 1)],
-    ["the longest window", ms(NOW + DAY - CAP_MARGIN - 1, 999)],
-  ] as const)("admits %s at the start block", async (_name, expiration) => {
+    ["a window that closed a day before the block", ms(NOW - DAY - 10), ms(NOW - DAY)],
+    ["a window closing more than 24 h after the block", ms(NOW - 5), ms(NOW + DAY + 1)],
+  ] as const)("admits %s", async (_name, timestamp, expiration) => {
     const { contract, ctx } = await deployPaired();
     const started = (
       await startTronApprove(contract, ctx, APPROVE_INDEX, {
         ...TRON_WINDOW,
-        timestamp: ms(NOW - DAY),
+        timestamp,
         expiration,
       })
     ).context;
-    expect(ledgerOf(started).tronApproveArgsMap.size()).toBe(1n);
+    expect(ledgerOf(started).tronApproveArgsMap.lookup(APPROVE_INDEX).tx.expiration).toBe(
+      expiration,
+    );
   });
 
-  it.each([
-    ["a window one second too short", ms(NOW + START_MIN_REMAINING, 999), /too close/],
-    ["a window one second too long", ms(NOW + DAY - CAP_MARGIN), /too far/],
-  ] as const)("refuses %s at the start block", async (_name, expiration, error) => {
+  it("refuses an expiration equal to the timestamp", async () => {
     const { contract, ctx } = await deployPaired();
     await expect(
       startTronApprove(contract, ctx, APPROVE_INDEX, {
         ...TRON_WINDOW,
-        timestamp: ms(NOW - DAY),
-        expiration,
+        expiration: TRON_WINDOW.timestamp,
       }),
-    ).rejects.toThrow(error);
+    ).rejects.toThrow(/Tron expiration must follow its timestamp/);
   });
 
   it("refuses an expiration past int64", async () => {
@@ -754,7 +745,7 @@ describe("sendTronApprove", () => {
       expect(decodeSignBidirectionalNotification(post.event)).toEqual({
         version: 1,
         callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
-        requestsPath: [3, 9],
+        requestsPath: [3, 8],
       });
     },
   );
@@ -781,14 +772,11 @@ describe("sendTronApprove", () => {
     );
   });
 
-  it("admits a send in the last block time the margin allows, and refuses the next", async () => {
+  it("admits a send after the expiration", async () => {
     const { contract, ctx } = await deployPaired();
     const { context: flushed, outIndex } = await flushedTronApprove(contract, ctx);
-    await expect(
-      contract.circuits.sendTronApprove(atBlockTime(flushed, SEND_CLOSED_TIME), outIndex),
-    ).rejects.toThrow(/too close/);
     const sent = (
-      await contract.circuits.sendTronApprove(atBlockTime(flushed, LAST_SEND_TIME), outIndex)
+      await contract.circuits.sendTronApprove(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
     ).context;
     expect(ledgerOf(sent).bidirectionalTronApproveMap.size()).toBe(1n);
   });
@@ -819,6 +807,8 @@ describe("completeTronApprove", () => {
       expect(state.tronApproveArgsMap.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
+      expect(ledgerOf(attested).openTronRequestIds.member(requestId)).toBe(true);
+      expect(state.openTronRequestIds.member(requestId)).toBe(false);
       expect(state.tronLastSeen).toBe(TRON_ATTESTED_HEIGHT);
     },
   );
@@ -867,8 +857,8 @@ describe("startTronSupply", () => {
     expect(state.tronSupplyArgsMap.lookup(VALID_TRON_SUPPLY.inIndex)).toEqual({
       request: VALID_TRON_SUPPLY.supply,
       tx: { ...TRON_WINDOW, feeLimit: DEFAULT_TRON_FEE_LIMITS.supply },
-      binding: pureCircuits.ownershipCommitment(VALID_TRON_SUPPLY.inIndex, SECRET_KEY),
     });
+    expect(state.openTronRequestIds.size()).toBe(1n);
   });
 
   it.each([
@@ -985,22 +975,6 @@ describe("startTronSupply", () => {
       /Coin value must equal the supply amount plus fee/,
     ],
     [
-      "a window one second too short",
-      { tronTx: { ...TRON_WINDOW, expiration: ms(NOW + START_MIN_REMAINING, 999) } },
-      /too close/,
-    ],
-    [
-      "a window one second too long",
-      {
-        tronTx: {
-          ...TRON_WINDOW,
-          timestamp: ms(NOW - DAY),
-          expiration: ms(NOW + DAY - CAP_MARGIN),
-        },
-      },
-      /too far/,
-    ],
-    [
       "a timestamp past int64",
       { tronTx: { ...TRON_WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n } },
       /Tron timestamp exceeds int64/,
@@ -1104,12 +1078,8 @@ describe("sendTronSupply", () => {
           is_some: true,
           value: {
             selector: DEPOSIT_SELECTOR,
-            noWords: 3n,
-            words: [
-              numericAbiWord(base),
-              evmAddressAbiWord(VAULT_EVM),
-              pureCircuits.ownershipCommitment(args.inIndex, SECRET_KEY),
-            ],
+            noWords: 2n,
+            words: [numericAbiWord(base), evmAddressAbiWord(VAULT_EVM)],
           },
         },
       });
@@ -1123,7 +1093,7 @@ describe("sendTronSupply", () => {
       expect(decodeSignBidirectionalNotification(post.event)).toEqual({
         version: 1,
         callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
-        requestsPath: [3, 11],
+        requestsPath: [3, 10],
       });
       expect(ledger(state).outputRequestBuffer.lookup(outIndex).lastSeen).toBe(TRON_START_HEIGHT);
     },
@@ -1173,18 +1143,15 @@ describe("sendTronSupply", () => {
     );
   });
 
-  it("admits a send in the last block time the margin allows, and refuses the next", async () => {
+  it("admits a send after the expiration", async () => {
     const { contract, ctx } = await deployPaired();
     const { context: flushed, outIndex } = await flushedTronSupply(
       contract,
       ctx,
       VALID_TRON_SUPPLY,
     );
-    await expect(
-      contract.circuits.sendTronSupply(atBlockTime(flushed, SEND_CLOSED_TIME), outIndex),
-    ).rejects.toThrow(/too close/);
     const sent = (
-      await contract.circuits.sendTronSupply(atBlockTime(flushed, LAST_SEND_TIME), outIndex)
+      await contract.circuits.sendTronSupply(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
     ).context;
     expect(ledgerOf(sent).bidirectionalTronSupplyMap.size()).toBe(1n);
   });
@@ -1281,6 +1248,7 @@ describe("completeTronSupply", () => {
         [{ nonce: MINT_NONCE, color: pair.colour, value: SUPPLY_AMOUNT }, hexToBytes(CPK)],
       ]);
       expect(ledgerOf(settled).tronSupplyArgsMap.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
     },
   );
 
@@ -1470,135 +1438,49 @@ describe("completeTronSupply", () => {
     expect(event.txParams.contractAddress).toEqual(Uint8Array.of(0x41, ...SHARE_TOKEN));
     expect(event.txParams.calldata.value).toEqual({
       selector: TRANSFER_SELECTOR,
-      noWords: 3n,
-      words: [
-        evmAddressAbiWord(DEST_TRON),
-        numericAbiWord(amount * SHARE_FACTOR),
-        pureCircuits.ownershipCommitment(30n, SECRET_KEY),
-      ],
+      noWords: 2n,
+      words: [evmAddressAbiWord(DEST_TRON), numericAbiWord(amount * SHARE_FACTOR)],
     });
   });
 });
 
-describe("refundUnsentTronSupply", () => {
-  it.each(["queued", "flushed"] as const)(
-    "re-mints the amount of a %s supply once sends are refused, keeping the fee",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context
-          : (await flushedTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
-      const closed = atBlockTime(unsent, SEND_CLOSED_TIME);
-      const refunded = (
-        await contract.circuits.refundUnsentTronSupply(
-          closed,
-          VALID_TRON_SUPPLY.inIndex,
-          MINT_NONCE,
-        )
+// A supply sent after its window closed can never land: the MPC attests it unviable, and
+// the complete re-mints the surrendered amount in the underlying's colour, fee kept.
+describe("Tron supply sent late", () => {
+  it.each([
+    ["Tron USDT", USDT_PAIR, VALID_TRON_SUPPLY],
+    ["a shifted underlying", NANO_PAIR, VALID_NANO_SUPPLY],
+  ] as const)(
+    "re-mints the %s amount of a supply sent after its expiration and attested unviable",
+    async (_name, pair, args) => {
+      const { contract, ctx } = await deployPaired(pair);
+      const { context: flushed, outIndex } = await flushedTronSupply(contract, ctx, args);
+      const sent = (
+        await contract.circuits.sendTronSupply(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
       ).context;
-      expect(shieldedMintsSince(closed, refunded)).toEqual([[USDT_MINT_KEY, SUPPLY_AMOUNT]]);
-      expect(
-        coinsMinted(closed, refunded).map(({ coinInfo, recipient }) => [
-          coinInfo,
-          recipient.left.bytes,
-        ]),
-      ).toEqual([
-        [{ nonce: MINT_NONCE, color: USDT_COLOR, value: SUPPLY_AMOUNT }, hexToBytes(CPK)],
+      const requestId = first(
+        newIds(
+          ledgerOf(flushed).bidirectionalTronSupplyMap,
+          ledgerOf(sent).bidirectionalTronSupplyMap,
+        ),
+        "late Tron supply",
+      );
+      const attested = await attest(
+        contract,
+        sent,
+        respond(requestId, OutputKind.unviable, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+      );
+      const settled = (
+        await contract.circuits.completeTronSupply(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      ).context;
+      expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([
+        { nonce: MINT_NONCE, color: pair.colour, value: SUPPLY_AMOUNT },
       ]);
-      const state = ledgerOf(refunded);
-      expect(state.inputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.outputRequestBuffer.isEmpty()).toBe(true);
+      const state = ledgerOf(settled);
       expect(state.tronSupplyArgsMap.isEmpty()).toBe(true);
-      expect(state.bidirectionalTronSupplyMap.isEmpty()).toBe(true);
+      expect(state.openTronRequestIds.member(requestId)).toBe(false);
     },
   );
-
-  it("re-mints a shifted underlying's amount in its colour", async () => {
-    const { contract, ctx } = await deployPaired(NANO_PAIR);
-    const { context: flushed } = await flushedTronSupply(contract, ctx, VALID_NANO_SUPPLY);
-    const closed = atBlockTime(flushed, SEND_CLOSED_TIME);
-    const refunded = (
-      await contract.circuits.refundUnsentTronSupply(closed, VALID_NANO_SUPPLY.inIndex, MINT_NONCE)
-    ).context;
-    expect(coinsMinted(closed, refunded).map(({ coinInfo }) => coinInfo)).toEqual([
-      { nonce: MINT_NONCE, color: NANO_COLOR, value: SUPPLY_AMOUNT },
-    ]);
-  });
-
-  it.each(["queued", "flushed"] as const)(
-    "refuses a %s supply in the last block time a send is admitted",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context
-          : (await flushedTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
-      await expect(
-        contract.circuits.refundUnsentTronSupply(
-          atBlockTime(unsent, LAST_SEND_TIME),
-          VALID_TRON_SUPPLY.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Tron request can still be sent/);
-    },
-  );
-
-  it.each(["queued", "flushed"] as const)(
-    "refuses a caller other than the supplier of a %s supply",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context
-          : (await flushedTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
-      await expect(
-        contract.circuits.refundUnsentTronSupply(
-          atBlockTime(unsent, SEND_CLOSED_TIME, OTHER_SECRET_KEY),
-          VALID_TRON_SUPPLY.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Not the requester/);
-    },
-  );
-
-  it("refuses a supply sent in the last block time a send is admitted", async () => {
-    const { contract, ctx } = await deployPaired();
-    const { context: flushed, outIndex } = await flushedTronSupply(
-      contract,
-      ctx,
-      VALID_TRON_SUPPLY,
-    );
-    const sent = (
-      await contract.circuits.sendTronSupply(atBlockTime(flushed, LAST_SEND_TIME), outIndex)
-    ).context;
-    await expect(
-      contract.circuits.refundUnsentTronSupply(
-        atBlockTime(sent, SEND_CLOSED_TIME),
-        VALID_TRON_SUPPLY.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Request already sent/);
-  });
-
-  it("refunds once", async () => {
-    const { contract, ctx } = await deployPaired();
-    const { context: flushed } = await flushedTronSupply(contract, ctx, VALID_TRON_SUPPLY);
-    const refunded = (
-      await contract.circuits.refundUnsentTronSupply(
-        atBlockTime(flushed, SEND_CLOSED_TIME),
-        VALID_TRON_SUPPLY.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    await expect(
-      contract.circuits.refundUnsentTronSupply(
-        atBlockTime(refunded, SEND_CLOSED_TIME),
-        VALID_TRON_SUPPLY.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Tron supply not open/);
-  });
 });
 
 describe("startTronRedeem", () => {
@@ -1618,8 +1500,8 @@ describe("startTronRedeem", () => {
     expect(state.tronRedeemArgsMap.lookup(VALID_TRON_REDEEM.inIndex)).toEqual({
       request: VALID_TRON_REDEEM.redeem,
       tx: { ...TRON_WINDOW, feeLimit: DEFAULT_TRON_FEE_LIMITS.redeem },
-      binding: pureCircuits.ownershipCommitment(VALID_TRON_REDEEM.inIndex, SECRET_KEY),
     });
+    expect(state.openTronRequestIds.size()).toBe(1n);
   });
 
   it("burns the share coin, shares plus fee, and mints the fee in the share colour", async () => {
@@ -1691,11 +1573,6 @@ describe("startTronRedeem", () => {
       /Coin value must equal shares plus fee/,
     ],
     [
-      "a window one second too short",
-      { tronTx: { ...TRON_WINDOW, expiration: ms(NOW + START_MIN_REMAINING, 999) } },
-      /too close/,
-    ],
-    [
       "a timestamp past int64",
       { tronTx: { ...TRON_WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n } },
       /Tron timestamp exceeds int64/,
@@ -1730,237 +1607,261 @@ describe("startTronRedeem", () => {
 const REDEEM_SELECTOR = new Uint8Array([0xba, 0x08, 0x76, 0x52]);
 const REDEEM_OUTPUT_SCHEMA = new TextEncoder().encode('[{"name":"assets","type":"uint256"}]');
 
-// Every start binds its Tron transaction to the requester's ownership commitment, so a copy
-// of a public start (same amount and window, another requester or another index) names its
-// own Tron transaction: it can neither hold the original at the flush nor share its request
-// id, and the original settles or refunds as if the copy were not there.
+/** How far the original Tron request got when a copy of its start arrives. */
+enum OriginalStage {
+  Queued = "queued",
+  Flushed = "flushed",
+  Sent = "sent",
+  Attested = "attested but not completed",
+}
+
+/** One Tron action's original start, its copy, and how to take the original to a stage. */
+interface LendCopyCase {
+  /** The action. */
+  name: string;
+  /** Start the original as the requester. */
+  start: (contract: Contract<VaultPrivateState>, ctx: VaultContext) => Promise<VaultContext>;
+  /** Take the original to its send, returning the sent context and request id. */
+  sent: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+  ) => Promise<{ context: VaultContext; requestId: Uint8Array }>;
+  /** Flush the original. */
+  flushed: (contract: Contract<VaultPrivateState>, ctx: VaultContext) => Promise<VaultContext>;
+  /** The executed output the MPC attests for the original. */
+  executedOutput: Uint8Array;
+  /** Start a copy naming the same Tron request under another index and coin. */
+  copy: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+  ) => ReturnType<typeof startTronSupply>;
+}
+
+const COPY_INDEX = 31n;
+const COPY_COIN_NONCE = bytes(32, 0x0d);
+
+const LEND_COPY_CASES: LendCopyCase[] = [
+  {
+    name: "supply",
+    start: async (contract, ctx) =>
+      (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context,
+    flushed: async (contract, ctx) =>
+      (await flushedTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context,
+    sent: (contract, ctx) => sentTronSupply(contract, ctx, VALID_TRON_SUPPLY),
+    executedOutput: sharesOutput(SUPPLY_SHARES),
+    copy: (contract, ctx) =>
+      startTronSupply(contract, stranger(ctx), {
+        ...VALID_TRON_SUPPLY,
+        inIndex: COPY_INDEX,
+        coin: { ...VALID_TRON_SUPPLY.coin, nonce: COPY_COIN_NONCE },
+      }),
+  },
+  {
+    name: "redeem",
+    start: async (contract, ctx) =>
+      (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context,
+    flushed: async (contract, ctx) =>
+      (await flushedTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context,
+    sent: (contract, ctx) => sentTronRedeem(contract, ctx, VALID_TRON_REDEEM),
+    executedOutput: assetsOutput(SUPPLY_AMOUNT),
+    copy: (contract, ctx) =>
+      startTronRedeem(contract, stranger(ctx), {
+        ...VALID_TRON_REDEEM,
+        inIndex: COPY_INDEX,
+        coin: { ...VALID_TRON_REDEEM.coin, nonce: COPY_COIN_NONCE },
+      }),
+  },
+  {
+    name: "approve",
+    start: async (contract, ctx) =>
+      (await startTronApprove(contract, ctx, APPROVE_INDEX, TRON_WINDOW)).context,
+    flushed: async (contract, ctx) => (await flushedTronApprove(contract, ctx)).context,
+    sent: (contract, ctx) => sentTronApprove(contract, ctx),
+    executedOutput: OUTPUT_TRUE,
+    copy: (contract, ctx) => startTronApprove(contract, ctx, COPY_INDEX, TRON_WINDOW),
+  },
+];
+
+/** Run `testCase`'s original up to `stage`. */
+const originalAt = async (
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  testCase: LendCopyCase,
+  stage: OriginalStage,
+): Promise<VaultContext> => {
+  if (stage === OriginalStage.Queued) return testCase.start(contract, ctx);
+  if (stage === OriginalStage.Flushed) return testCase.flushed(contract, ctx);
+  const sent = await testCase.sent(contract, ctx);
+  if (stage === OriginalStage.Sent) return sent.context;
+  return attest(
+    contract,
+    sent.context,
+    respond(sent.requestId, OutputKind.executed, testCase.executedOutput, TRON_ATTESTED_HEIGHT),
+  );
+};
+
+// A copy names the same Tron transaction as the original (same amount and window) from
+// another index and coin, by a stranger for supply and redeem and by the deployer for the
+// deployer-gated approve: the vault refuses its start while the original is in flight.
 describe("Tron lend copies", () => {
-  const COPY_INDEX = 31n;
-  const COPY_COIN_NONCE = bytes(32, 0x0d);
+  it.each(
+    LEND_COPY_CASES.flatMap((testCase) =>
+      Object.values(OriginalStage).map((stage) => ({ ...testCase, stage })),
+    ),
+  )("refuses a $name copy while the original is $stage", async (testCase) => {
+    const { contract, ctx } = await deployPaired();
+    const original = await originalAt(contract, ctx, testCase, testCase.stage);
+    await expect(testCase.copy(contract, original)).rejects.toThrow(/Identical request in flight/);
+  });
 
-  it("gives a stranger's supply copy its own request, so the original still settles", async () => {
+  it("refuses a supply copy after the deployer changed the supply fee", async () => {
     const { contract, ctx } = await deployPaired();
     const original = (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
-    const copied = (
-      await startTronSupply(contract, stranger(original), {
-        ...VALID_TRON_SUPPLY,
-        inIndex: COPY_INDEX,
-        coin: { ...VALID_TRON_SUPPLY.coin, nonce: COPY_COIN_NONCE },
-      })
-    ).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY_INDEX);
-    const originalOut = queuedRequestIndex(ledgerOf(copied), VALID_TRON_SUPPLY.inIndex);
-    expect(bytesToHex(copyOut)).not.toBe(bytesToHex(originalOut));
-
-    const copyFlushed = await flush(contract, copied, [COPY_INDEX], []);
-    const copySent = (await contract.circuits.sendTronSupply(copyFlushed, copyOut)).context;
-    const copyId = first(
-      newIds(
-        ledgerOf(copyFlushed).bidirectionalTronSupplyMap,
-        ledgerOf(copySent).bidirectionalTronSupplyMap,
-      ),
-      "copy request",
-    );
-    const copyAttested = await attest(
-      contract,
-      copySent,
-      respond(copyId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
-    );
-    const copySettled = (
-      await contract.circuits.completeTronSupply(
-        stranger(copyAttested),
-        copyId,
-        sharesOutput(SUPPLY_SHARES),
-        MINT_NONCE,
-      )
-    ).context;
-
-    const flushed = await flush(
-      contract,
-      atBlockTime(copySettled, NOW),
-      [VALID_TRON_SUPPLY.inIndex],
-      [],
-    );
-    const sent = (await contract.circuits.sendTronSupply(flushed, originalOut)).context;
-    const requestId = first(
-      newIds(
-        ledgerOf(flushed).bidirectionalTronSupplyMap,
-        ledgerOf(sent).bidirectionalTronSupplyMap,
-      ),
-      "original request",
-    );
-    expect(bytesToHex(requestId)).not.toBe(bytesToHex(copyId));
-    const attested = await attest(
-      contract,
-      sent,
-      respond(
-        requestId,
-        OutputKind.executed,
-        sharesOutput(SUPPLY_SHARES),
-        TRON_ATTESTED_HEIGHT + 1n,
-      ),
-    );
-    const settled = (
-      await contract.circuits.completeTronSupply(
-        attested,
-        requestId,
-        sharesOutput(SUPPLY_SHARES),
-        MINT_NONCE,
-      )
-    ).context;
-    expect(shieldedMintsSince(attested, settled)).toEqual([[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]]);
-  });
-
-  it("refunds an unsent supply while a stranger's sent copy stays unsettled", async () => {
-    const { contract, ctx } = await deployPaired();
-    const original = (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
-    const copied = (
-      await startTronSupply(contract, stranger(original), {
-        ...VALID_TRON_SUPPLY,
-        inIndex: COPY_INDEX,
-        coin: { ...VALID_TRON_SUPPLY.coin, nonce: COPY_COIN_NONCE },
-      })
-    ).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY_INDEX);
-    const copyFlushed = await flush(contract, copied, [COPY_INDEX], []);
-    const held = (await contract.circuits.sendTronSupply(copyFlushed, copyOut)).context;
-
-    const flushed = await flush(contract, held, [VALID_TRON_SUPPLY.inIndex], []);
-    const closed = atBlockTime(flushed, SEND_CLOSED_TIME);
-    const refunded = (
-      await contract.circuits.refundUnsentTronSupply(closed, VALID_TRON_SUPPLY.inIndex, MINT_NONCE)
-    ).context;
-    expect(shieldedMintsSince(closed, refunded)).toEqual([[USDT_MINT_KEY, SUPPLY_AMOUNT]]);
-  });
-
-  it("gives a stranger's redeem copy its own request, so the original still settles", async () => {
-    const { contract, ctx } = await deployPaired();
-    const original = (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
-    const copied = (
-      await startTronRedeem(contract, stranger(original), {
-        ...VALID_TRON_REDEEM,
-        inIndex: COPY_INDEX,
-        coin: { ...VALID_TRON_REDEEM.coin, nonce: COPY_COIN_NONCE },
-      })
-    ).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY_INDEX);
-    const originalOut = queuedRequestIndex(ledgerOf(copied), VALID_TRON_REDEEM.inIndex);
-    expect(bytesToHex(copyOut)).not.toBe(bytesToHex(originalOut));
-
-    const copyFlushed = await flush(contract, copied, [COPY_INDEX], []);
-    const copySent = (await contract.circuits.sendTronRedeem(copyFlushed, copyOut)).context;
-    const copyId = first(
-      newIds(
-        ledgerOf(copyFlushed).bidirectionalTronRedeemMap,
-        ledgerOf(copySent).bidirectionalTronRedeemMap,
-      ),
-      "copy request",
-    );
-    const copyAttested = await attest(
-      contract,
-      copySent,
-      respond(copyId, OutputKind.executed, assetsOutput(SUPPLY_AMOUNT), TRON_ATTESTED_HEIGHT),
-    );
-    const copySettled = (
-      await contract.circuits.completeTronRedeem(
-        stranger(copyAttested),
-        copyId,
-        assetsOutput(SUPPLY_AMOUNT),
-        MINT_NONCE,
-      )
-    ).context;
-
-    const flushed = await flush(
-      contract,
-      atBlockTime(copySettled, NOW),
-      [VALID_TRON_REDEEM.inIndex],
-      [],
-    );
-    const sent = (await contract.circuits.sendTronRedeem(flushed, originalOut)).context;
-    const requestId = first(
-      newIds(
-        ledgerOf(flushed).bidirectionalTronRedeemMap,
-        ledgerOf(sent).bidirectionalTronRedeemMap,
-      ),
-      "original request",
-    );
-    expect(bytesToHex(requestId)).not.toBe(bytesToHex(copyId));
-    const attested = await attest(
-      contract,
-      sent,
-      respond(
-        requestId,
-        OutputKind.executed,
-        assetsOutput(SUPPLY_AMOUNT),
-        TRON_ATTESTED_HEIGHT + 1n,
-      ),
-    );
-    const settled = (
-      await contract.circuits.completeTronRedeem(
-        attested,
-        requestId,
-        assetsOutput(SUPPLY_AMOUNT),
-        MINT_NONCE,
-      )
-    ).context;
-    expect(shieldedMintsSince(attested, settled)).toEqual([[USDT_MINT_KEY, SUPPLY_AMOUNT]]);
-  });
-
-  it("refunds an unsent redeem while a stranger's sent copy stays unsettled", async () => {
-    const { contract, ctx } = await deployPaired();
-    const original = (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
-    const copied = (
-      await startTronRedeem(contract, stranger(original), {
-        ...VALID_TRON_REDEEM,
-        inIndex: COPY_INDEX,
-        coin: { ...VALID_TRON_REDEEM.coin, nonce: COPY_COIN_NONCE },
-      })
-    ).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY_INDEX);
-    const copyFlushed = await flush(contract, copied, [COPY_INDEX], []);
-    const held = (await contract.circuits.sendTronRedeem(copyFlushed, copyOut)).context;
-
-    const flushed = await flush(contract, held, [VALID_TRON_REDEEM.inIndex], []);
-    const closed = atBlockTime(flushed, SEND_CLOSED_TIME);
-    const refunded = (
-      await contract.circuits.refundUnsentTronRedeem(closed, VALID_TRON_REDEEM.inIndex, MINT_NONCE)
-    ).context;
-    expect(shieldedMintsSince(closed, refunded)).toEqual([[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]]);
-  });
-
-  it("gives one requester's repriced second supply its own Tron transaction", async () => {
-    const { contract, ctx } = await deployPaired();
-    const firstStarted = (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
     const repricedFee = USDT_FEES.supply + 1n;
     const repriced = (
-      await contract.circuits.setTronTokenFees(firstStarted, TRON_USDT, {
+      await contract.circuits.setTronTokenFees(original, TRON_USDT, {
         ...USDT_FEES,
         supply: repricedFee,
       })
     ).context;
-    const secondStarted = (
-      await startTronSupply(contract, repriced, {
+    await expect(
+      startTronSupply(contract, stranger(repriced), {
         ...VALID_TRON_SUPPLY,
         inIndex: COPY_INDEX,
         coin: { ...vaultCoin(SUPPLY_AMOUNT + repricedFee, USDT_COLOR), nonce: COPY_COIN_NONCE },
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it.each([
+    [
+      "supply amount",
+      {
+        supply: { amount: SUPPLY_AMOUNT + 1n },
+        coin: {
+          ...vaultCoin(SUPPLY_AMOUNT + 1n + USDT_FEES.supply, USDT_COLOR),
+          nonce: COPY_COIN_NONCE,
+        },
+      },
+    ],
+    ["supply timestamp", { tronTx: { ...TRON_WINDOW, timestamp: ms(NOW - 6) } }],
+    ["supply expiration", { tronTx: { ...TRON_WINDOW, expiration: ms(NOW + 3601) } }],
+    [
+      "supply reference block bytes",
+      { tronTx: { ...TRON_WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) } },
+    ],
+    ["supply reference block hash", { tronTx: { ...TRON_WINDOW, refBlockHash: bytes(8, 0x57) } }],
+  ] as const)(
+    "accepts a supply that differs from one in flight only in its %s",
+    async (_name, delta: Partial<TronSupplyCallArgs>) => {
+      const { contract, ctx } = await deployPaired();
+      const original = (await startTronSupply(contract, ctx, VALID_TRON_SUPPLY)).context;
+      const other = (
+        await startTronSupply(contract, stranger(original), {
+          ...VALID_TRON_SUPPLY,
+          inIndex: COPY_INDEX,
+          coin: { ...VALID_TRON_SUPPLY.coin, nonce: COPY_COIN_NONCE },
+          ...delta,
+        })
+      ).context;
+      expect(ledgerOf(other).openTronRequestIds.size()).toBe(2n);
+    },
+  );
+
+  it("accepts a redeem that differs from one in flight only in its shares", async () => {
+    const { contract, ctx } = await deployPaired();
+    const original = (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
+    const other = (
+      await startTronRedeem(contract, stranger(original), {
+        ...VALID_TRON_REDEEM,
+        inIndex: COPY_INDEX,
+        redeem: { shares: SUPPLY_SHARE_UNITS - 1n },
+        coin: {
+          ...vaultCoin(SUPPLY_SHARE_UNITS - 1n + SHARE_FEES.redeem, SHARE_COLOR),
+          nonce: COPY_COIN_NONCE,
+        },
       })
     ).context;
-    const firstOut = queuedRequestIndex(ledgerOf(secondStarted), VALID_TRON_SUPPLY.inIndex);
-    const secondOut = queuedRequestIndex(ledgerOf(secondStarted), COPY_INDEX);
-    const flushed = await flush(
+    expect(ledgerOf(other).openTronRequestIds.size()).toBe(2n);
+  });
+
+  it("accepts a supply copy once the original completed, and refunds it on the stale answer", async () => {
+    const { contract, ctx } = await deployPaired();
+    const feeMint = [[USDT_MINT_KEY, USDT_FEES.supply]];
+
+    // The original: its start burns the coin and mints the fee, its executed deposit at
+    // Tron height H mints the shares, and its complete empties the set.
+    const original = await sentTronSupply(contract, ctx, VALID_TRON_SUPPLY);
+    expect(shieldedMintsSince(ctx, original.context)).toEqual(feeMint);
+    const originalAttested = await attest(
       contract,
-      secondStarted,
-      [VALID_TRON_SUPPLY.inIndex, COPY_INDEX],
-      [],
-    );
-    const firstSent = (await contract.circuits.sendTronSupply(flushed, firstOut)).context;
-    const bothSent = (await contract.circuits.sendTronSupply(firstSent, secondOut)).context;
-    expect(
-      newIds(
-        ledgerOf(flushed).bidirectionalTronSupplyMap,
-        ledgerOf(bothSent).bidirectionalTronSupplyMap,
+      original.context,
+      respond(
+        original.requestId,
+        OutputKind.executed,
+        sharesOutput(SUPPLY_SHARES),
+        TRON_ATTESTED_HEIGHT,
       ),
-    ).toHaveLength(2);
+    );
+    const originalSettled = (
+      await contract.circuits.completeTronSupply(
+        originalAttested,
+        original.requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      )
+    ).context;
+    expect(shieldedMintsSince(originalAttested, originalSettled)).toEqual([
+      [SHARE_MINT_KEY, SUPPLY_SHARE_UNITS],
+    ]);
+    expect(ledgerOf(originalSettled).openTronRequestIds.member(original.requestId)).toBe(false);
+
+    // The copy: accepted, flushed above H and sent under the original's request id.
+    const copier = stranger(originalSettled);
+    const copyStarted = (
+      await startTronSupply(contract, copier, {
+        ...VALID_TRON_SUPPLY,
+        inIndex: COPY_INDEX,
+        coin: { ...VALID_TRON_SUPPLY.coin, nonce: COPY_COIN_NONCE },
+      })
+    ).context;
+    expect(shieldedMintsSince(copier, copyStarted)).toEqual(feeMint);
+    expect(ledgerOf(copyStarted).openTronRequestIds.member(original.requestId)).toBe(true);
+    const copyOut = queuedRequestIndex(ledgerOf(copyStarted), COPY_INDEX);
+    const copyFlushed = await flush(contract, copyStarted, [COPY_INDEX], []);
+    expect(ledgerOf(copyFlushed).outputRequestBuffer.lookup(copyOut).lastSeen).toBe(
+      TRON_ATTESTED_HEIGHT,
+    );
+    const copySent = (await contract.circuits.sendTronSupply(copyFlushed, copyOut)).context;
+    expect(ledgerOf(copySent).bidirectionalTronSupplyMap.member(original.requestId)).toBe(true);
+
+    // Tron took the deposit once, so its only answer is the original's, at H: stale, queued
+    // as unviable, and the copy's underlying is re-minted to the copier, fee kept.
+    const copyQueued = (
+      await contract.circuits.queueAttestation(
+        copySent,
+        respond(
+          original.requestId,
+          OutputKind.executed,
+          sharesOutput(SUPPLY_SHARES),
+          TRON_ATTESTED_HEIGHT,
+        ),
+      )
+    ).context;
+    expect(ledgerOf(copyQueued).inputAttestationBuffer.lookup(original.requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const copyAttested = stranger(await flush(contract, copyQueued, [], [original.requestId]));
+    const copySettled = (
+      await contract.circuits.completeTronSupply(
+        copyAttested,
+        original.requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      )
+    ).context;
+    expect(shieldedMintsSince(copyAttested, copySettled)).toEqual([[USDT_MINT_KEY, SUPPLY_AMOUNT]]);
+    expect(ledgerOf(copySettled).openTronRequestIds.isEmpty()).toBe(true);
   });
 });
 
@@ -1993,12 +1894,11 @@ describe("sendTronRedeem", () => {
         is_some: true,
         value: {
           selector: REDEEM_SELECTOR,
-          noWords: 4n,
+          noWords: 3n,
           words: [
             numericAbiWord(SUPPLY_SHARE_UNITS * SHARE_FACTOR),
             evmAddressAbiWord(VAULT_EVM),
             evmAddressAbiWord(VAULT_EVM),
-            pureCircuits.ownershipCommitment(VALID_TRON_REDEEM.inIndex, SECRET_KEY),
           ],
         },
       },
@@ -2010,7 +1910,7 @@ describe("sendTronRedeem", () => {
     expect(decodeSignBidirectionalNotification(post.event)).toEqual({
       version: 1,
       callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
-      requestsPath: [3, 13],
+      requestsPath: [3, 12],
     });
   });
 
@@ -2040,16 +1940,17 @@ describe("sendTronRedeem", () => {
     );
   });
 
-  it("refuses a send inside the send margin", async () => {
+  it("admits a send after the expiration", async () => {
     const { contract, ctx } = await deployPaired();
     const { context: flushed, outIndex } = await flushedTronRedeem(
       contract,
       ctx,
       VALID_TRON_REDEEM,
     );
-    await expect(
-      contract.circuits.sendTronRedeem(atBlockTime(flushed, SEND_CLOSED_TIME), outIndex),
-    ).rejects.toThrow(/too close/);
+    const sent = (
+      await contract.circuits.sendTronRedeem(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
+    ).context;
+    expect(ledgerOf(sent).bidirectionalTronRedeemMap.size()).toBe(1n);
   });
 });
 
@@ -2252,81 +2153,14 @@ describe("completeTronRedeem", () => {
       numericAbiWord(shares * SHARE_FACTOR),
       evmAddressAbiWord(VAULT_EVM),
       evmAddressAbiWord(VAULT_EVM),
-      pureCircuits.ownershipCommitment(VALID_TRON_REDEEM.inIndex, SECRET_KEY),
     ]);
   });
 });
 
-describe("refundUnsentTronRedeem", () => {
-  it.each(["queued", "flushed"] as const)(
-    "re-mints the shares of a %s redeem once sends are refused, keeping the fee",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context
-          : (await flushedTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
-      const closed = atBlockTime(unsent, SEND_CLOSED_TIME);
-      const refunded = (
-        await contract.circuits.refundUnsentTronRedeem(
-          closed,
-          VALID_TRON_REDEEM.inIndex,
-          MINT_NONCE,
-        )
-      ).context;
-      expect(shieldedMintsSince(closed, refunded)).toEqual([[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]]);
-      expect(
-        coinsMinted(closed, refunded).map(({ coinInfo, recipient }) => [
-          coinInfo,
-          recipient.left.bytes,
-        ]),
-      ).toEqual([
-        [{ nonce: MINT_NONCE, color: SHARE_COLOR, value: SUPPLY_SHARE_UNITS }, hexToBytes(CPK)],
-      ]);
-      const state = ledgerOf(refunded);
-      expect(state.inputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.tronRedeemArgsMap.isEmpty()).toBe(true);
-    },
-  );
-
-  it.each(["queued", "flushed"] as const)(
-    "refuses a %s redeem in the last block time a send is admitted",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context
-          : (await flushedTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
-      await expect(
-        contract.circuits.refundUnsentTronRedeem(
-          atBlockTime(unsent, LAST_SEND_TIME),
-          VALID_TRON_REDEEM.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Tron request can still be sent/);
-    },
-  );
-
-  it.each(["queued", "flushed"] as const)(
-    "refuses a caller other than the redeemer of a %s redeem",
-    async (stage) => {
-      const { contract, ctx } = await deployPaired();
-      const unsent =
-        stage === "queued"
-          ? (await startTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context
-          : (await flushedTronRedeem(contract, ctx, VALID_TRON_REDEEM)).context;
-      await expect(
-        contract.circuits.refundUnsentTronRedeem(
-          atBlockTime(unsent, SEND_CLOSED_TIME, OTHER_SECRET_KEY),
-          VALID_TRON_REDEEM.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Not the requester/);
-    },
-  );
-
-  it("refuses a redeem sent in the last block time a send is admitted", async () => {
+// A redeem sent after its window closed can never land: the MPC attests it unviable, and
+// the complete re-mints the surrendered shares, fee kept.
+describe("Tron redeem sent late", () => {
+  it("re-mints the shares of a redeem sent after its expiration and attested unviable", async () => {
     const { contract, ctx } = await deployPaired();
     const { context: flushed, outIndex } = await flushedTronRedeem(
       contract,
@@ -2334,50 +2168,135 @@ describe("refundUnsentTronRedeem", () => {
       VALID_TRON_REDEEM,
     );
     const sent = (
-      await contract.circuits.sendTronRedeem(atBlockTime(flushed, LAST_SEND_TIME), outIndex)
+      await contract.circuits.sendTronRedeem(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
     ).context;
-    await expect(
-      contract.circuits.refundUnsentTronRedeem(
-        atBlockTime(sent, SEND_CLOSED_TIME),
-        VALID_TRON_REDEEM.inIndex,
-        MINT_NONCE,
+    const requestId = first(
+      newIds(
+        ledgerOf(flushed).bidirectionalTronRedeemMap,
+        ledgerOf(sent).bidirectionalTronRedeemMap,
       ),
-    ).rejects.toThrow(/Request already sent/);
-  });
-
-  it("refunds once", async () => {
-    const { contract, ctx } = await deployPaired();
-    const { context: flushed } = await flushedTronRedeem(contract, ctx, VALID_TRON_REDEEM);
-    const refunded = (
-      await contract.circuits.refundUnsentTronRedeem(
-        atBlockTime(flushed, SEND_CLOSED_TIME),
-        VALID_TRON_REDEEM.inIndex,
-        MINT_NONCE,
-      )
+      "late Tron redeem",
+    );
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.unviable, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeTronRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
     ).context;
-    await expect(
-      contract.circuits.refundUnsentTronRedeem(
-        atBlockTime(refunded, SEND_CLOSED_TIME),
-        VALID_TRON_REDEEM.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Tron redeem not open/);
+    expect(shieldedMintsSince(attested, settled)).toEqual([[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]]);
+    const state = ledgerOf(settled);
+    expect(state.tronRedeemArgsMap.isEmpty()).toBe(true);
+    expect(state.openTronRequestIds.member(requestId)).toBe(false);
   });
 });
 
+// A Tron attestation at or below the lastSeen the flush recorded (TRON_START_HEIGHT) is
+// stale: it is queued as unviable whatever kind the MPC signed, so a supply re-mints its
+// underlying amount. One block above, the executed deposit mints its shares.
+const SUPPLY_STALE_CASES = [
+  {
+    name: "an executed deposit at lastSeen",
+    height: TRON_START_HEIGHT,
+    outputKind: OutputKind.executed,
+    queuedKind: OutputKind.unviable,
+    mints: [[USDT_MINT_KEY, SUPPLY_AMOUNT]],
+  },
+  {
+    name: "an executed deposit below lastSeen",
+    height: TRON_START_HEIGHT - 1n,
+    outputKind: OutputKind.executed,
+    queuedKind: OutputKind.unviable,
+    mints: [[USDT_MINT_KEY, SUPPLY_AMOUNT]],
+  },
+  {
+    name: "an executed deposit at an EVM height",
+    height: EVM_ATTESTED_HEIGHT,
+    outputKind: OutputKind.executed,
+    queuedKind: OutputKind.unviable,
+    mints: [[USDT_MINT_KEY, SUPPLY_AMOUNT]],
+  },
+  {
+    name: "a failed deposit at lastSeen",
+    height: TRON_START_HEIGHT,
+    outputKind: OutputKind.failed,
+    queuedKind: OutputKind.unviable,
+    mints: [[USDT_MINT_KEY, SUPPLY_AMOUNT]],
+  },
+  {
+    name: "an executed deposit one block above lastSeen",
+    height: TRON_START_HEIGHT + 1n,
+    outputKind: OutputKind.executed,
+    queuedKind: OutputKind.executed,
+    mints: [[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]],
+  },
+] as const;
+
 describe("Tron lend attestations", () => {
-  it.each([
-    ["at the Tron height the flush recorded", TRON_START_HEIGHT],
-    ["at an EVM height", EVM_ATTESTED_HEIGHT],
-  ] as const)("refuses a supply attestation %s as stale", async (_name, height) => {
+  it.each(SUPPLY_STALE_CASES)(
+    "queues $name with its settling kind and settles the supply",
+    async ({ height, outputKind, queuedKind, mints }) => {
+      const { contract, ctx } = await deployPaired();
+      const { context: sent, requestId } = await sentTronSupply(contract, ctx, VALID_TRON_SUPPLY);
+      const signed =
+        outputKind === OutputKind.executed ? sharesOutput(SUPPLY_SHARES) : OUTPUT_EMPTY;
+      const queued = (
+        await contract.circuits.queueAttestation(
+          sent,
+          respond(requestId, outputKind, signed, height),
+        )
+      ).context;
+      expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(queuedKind);
+      const attested = await flush(contract, queued, [], [requestId]);
+      const presented = queuedKind === OutputKind.executed ? signed : OUTPUT_IGNORED;
+      const settled = (
+        await contract.circuits.completeTronSupply(attested, requestId, presented, MINT_NONCE)
+      ).context;
+      expect(shieldedMintsSince(attested, settled)).toEqual(mints);
+      expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
+    },
+  );
+
+  it("settles a redeem's executed attestation at lastSeen as unviable and re-mints the shares", async () => {
     const { contract, ctx } = await deployPaired();
-    const { context: sent, requestId } = await sentTronSupply(contract, ctx, VALID_TRON_SUPPLY);
-    await expect(
-      contract.circuits.queueAttestation(
+    const { context: sent, requestId } = await sentTronRedeem(contract, ctx, VALID_TRON_REDEEM);
+    const queued = (
+      await contract.circuits.queueAttestation(
         sent,
-        respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), height),
-      ),
-    ).rejects.toThrow(/Stale attestation/);
+        respond(requestId, OutputKind.executed, assetsOutput(SUPPLY_AMOUNT), TRON_START_HEIGHT),
+      )
+    ).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const attested = await flush(contract, queued, [], [requestId]);
+    const settled = (
+      await contract.circuits.completeTronRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+    ).context;
+    expect(shieldedMintsSince(attested, settled)).toEqual([[SHARE_MINT_KEY, SUPPLY_SHARE_UNITS]]);
+    expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
+  });
+
+  it("closes an approve whose executed attestation at lastSeen is stale, minting nothing", async () => {
+    const { contract, ctx } = await deployPaired();
+    const { context: sent, requestId } = await sentTronApprove(contract, ctx);
+    const queued = (
+      await contract.circuits.queueAttestation(
+        sent,
+        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_START_HEIGHT),
+      )
+    ).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const attested = await flush(contract, queued, [], [requestId]);
+    const settled = (
+      await contract.circuits.completeTronApprove(attested, requestId, OUTPUT_IGNORED_BOOL)
+    ).context;
+    expect(coinsMinted(attested, settled)).toEqual([]);
+    expect(ledgerOf(settled).bidirectionalTronApproveMap.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
   });
 
   it.each([
@@ -2538,4 +2457,20 @@ describe("startReplaceNonce and the Tron lend actions", () => {
       ).rejects.toThrow(/Tron request has no vault nonce/);
     },
   );
+});
+
+describe("the compiled contract", () => {
+  it("has no unsent-refund circuit for any Tron action", () => {
+    const contract = new Contract<VaultPrivateState>(witnesses);
+    expect(Object.keys(contract.circuits)).toEqual(
+      expect.arrayContaining(["completeTronSupply", "completeTronRedeem"]),
+    );
+    for (const circuit of [
+      "refundUnsentTronWithdraw",
+      "refundUnsentTronSupply",
+      "refundUnsentTronRedeem",
+    ]) {
+      expect(Object.keys(contract.circuits)).not.toContain(circuit);
+    }
+  });
 });

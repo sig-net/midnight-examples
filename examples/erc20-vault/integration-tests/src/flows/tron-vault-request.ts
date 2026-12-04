@@ -1,11 +1,11 @@
 // What every Tron request the vault's own account signs shares on the client side: the
 // window the requester picks (a solidified reference block, a timestamp of now, an
-// expiration a window later), the record the send stores (the vault's own path, the Tron
-// routing, the action's fee limit copied at start), and the moment from which the action's
-// refundUnsent circuit takes back a request nobody sent in time, and the coin units an
-// attested supply or redeem mints. Tron has no nonce: a withdrawal, supply or redeem names
-// its own transaction through the binding word its start stores (the ownership commitment of
-// a fresh input index), and an approve, which carries none, through a fresh timestamp.
+// expiration a window later), the retry of a start whose request is already in flight, the
+// record the send stores (the vault's own path, the Tron routing, the action's fee limit
+// copied at start), and the coin units an attested supply or redeem mints. Tron has no
+// nonce: the fields alone name the transaction, and the vault keeps one request per
+// transaction in flight, so a start naming one already in flight retries with a fresh
+// timestamp.
 import {
   bytesToBigint,
   getSolidifiedTronReferenceBlock,
@@ -38,8 +38,6 @@ export interface TronTxWindow {
 export interface QueuedTronRequest {
   /** The request id the send records, computed off-chain from the args the start stored. */
   readonly requestId: RequestIdHex;
-  /** The input index the start queued it under, which a refund names. */
-  readonly inIndex: bigint;
   /** The flushed entry's index, which the send names. */
   readonly outIndex: Uint8Array;
   readonly window: TronTxWindow;
@@ -73,22 +71,49 @@ async function freshTronTxWindow(tron: TronContext, windowMs: bigint): Promise<T
   };
 }
 
+/** How many timestamps {@link startInTronWindow} tries while the request is in flight. */
+export const TRON_START_ATTEMPTS = 5;
+
+// The vault's refusal of a start whose Tron request is already in flight.
+const IN_FLIGHT_ERROR = "Identical request in flight";
+
+/** What {@link startInTronWindow} ran: the start's result and the window it ran in. */
+export interface StartedInTronWindow<T> {
+  readonly started: T;
+  readonly window: TronTxWindow;
+}
+
 /**
- * The window a start uses: `options.window` verbatim, else a fresh one. The vault does not
- * refuse the fields of an earlier request, which name a transaction Tron takes only once: an
- * approve's `options.window` must not repeat an earlier approve's (the binding word of a
- * withdrawal, supply or redeem already makes its transaction its own).
+ * Run a vault-signed Tron start in `options.window` verbatim, else in a fresh window. The
+ * vault refuses a start whose request (the same fields, so the same Tron transaction) is
+ * already in flight: a fresh window then retries with its timestamp one millisecond later,
+ * up to {@link TRON_START_ATTEMPTS} times, while an `options.window` runs once.
  *
  * @param tron - The Tron context whose node serves the solidified head
  * @param options - The start's window options
- * @returns The window
- * @throws {Error} If a fresh window is needed and the node does not answer
+ * @param start - Submits the start in the window it is given
+ * @returns The start's result and the window it ran in
+ * @throws {Error} Whatever the start throws, and the in-flight refusal of the last attempt
  */
-export async function startTronTxWindow(
+export async function startInTronWindow<T>(
   tron: TronContext,
   options: TronWindowOptions,
-): Promise<TronTxWindow> {
-  return options.window ?? freshTronTxWindow(tron, options.windowMs ?? TRON_REQUEST_WINDOW_MS);
+  start: (window: TronTxWindow) => Promise<T>,
+): Promise<StartedInTronWindow<T>> {
+  let window =
+    options.window ?? (await freshTronTxWindow(tron, options.windowMs ?? TRON_REQUEST_WINDOW_MS));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return { started: await start(window), window };
+    } catch (error) {
+      const inFlight = error instanceof Error && error.message.includes(IN_FLIGHT_ERROR);
+      if (!inFlight || options.window !== undefined || attempt >= TRON_START_ATTEMPTS) {
+        throw error;
+      }
+      console.log("Tron request in flight, retrying one millisecond later");
+      window = { ...window, timestamp: window.timestamp + 1n };
+    }
+  }
 }
 
 /**
@@ -114,31 +139,6 @@ export function tronVaultRequestRecord(
     txParamType: TxParamType.tronTriggerSmartContract,
     txParams,
   };
-}
-
-/**
- * The first time, in milliseconds, at which the vault refunds an unsent Tron request
- * expiring at `expiration`: the first block time at which the action's send refuses it,
- * h - tronSendMinRemainingSeconds(), h the expiration's whole seconds.
- *
- * @param expiration - The request's expiration, in Tron's milliseconds
- * @returns The opening time in milliseconds since the epoch, on a whole second
- */
-export function tronRefundOpensAtMs(expiration: bigint): bigint {
-  return (expiration / 1000n - pureCircuits.tronSendMinRemainingSeconds()) * 1000n;
-}
-
-/**
- * Sleep until the vault refunds an unsent Tron request expiring at `expiration`.
- *
- * @param expiration - The request's expiration, in Tron's milliseconds
- */
-export async function waitForTronRefund(expiration: bigint): Promise<void> {
-  const opensAt = tronRefundOpensAtMs(expiration);
-  const waitMs = Number(opensAt - BigInt(Date.now()));
-  if (waitMs <= 0) return;
-  console.log(`refund opens at ${new Date(Number(opensAt)).toISOString()}, waiting`);
-  await new Promise((resolve) => setTimeout(resolve, waitMs));
 }
 
 /**

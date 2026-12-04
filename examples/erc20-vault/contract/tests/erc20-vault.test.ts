@@ -6123,7 +6123,7 @@ const VAULT_NONCE_CASES: VaultNonceCase[] = [
 // differs in a transaction field (here the timestamp) unless it is meant to collide.
 const MATRIX_TRC20 = bytes(20, 0x7a);
 const MATRIX_TRON_COLOR = hexToBytes(
-  rawTokenType(pureCircuits.vaultTronTokenDomainSeparator(MATRIX_TRC20), VAULT_ADDRESS),
+  rawTokenType(pureCircuits.tronCoinColour(MATRIX_TRC20, 1n), VAULT_ADDRESS),
 );
 const MATRIX_TRON_WITHDRAW = {
   inIndex: 900n,
@@ -6140,7 +6140,47 @@ const withMatrixTrc20 = async (
   contract: Contract<VaultPrivateState>,
   ctx: CircuitContext<VaultPrivateState>,
 ): Promise<CircuitContext<VaultPrivateState>> =>
-  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES)).context;
+  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES, 1n)).context;
+// The lend pair of the Tron lend rows: MATRIX_TRC20 under a share token, both at factor 1.
+const MATRIX_SHARE_TOKEN = bytes(20, 0x5a);
+const MATRIX_SHARE_COLOR = hexToBytes(
+  rawTokenType(pureCircuits.tronCoinColour(MATRIX_SHARE_TOKEN, 1n), VAULT_ADDRESS),
+);
+const withMatrixLendPair = async (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+): Promise<CircuitContext<VaultPrivateState>> => {
+  const listed = await withMatrixTrc20(contract, ctx);
+  const shares = (
+    await contract.circuits.addAllowedTronToken(listed, MATRIX_SHARE_TOKEN, NO_FEES, 1n)
+  ).context;
+  return (await contract.circuits.setTronLendPair(shares, MATRIX_TRC20, MATRIX_SHARE_TOKEN, 1n))
+    .context;
+};
+const startMatrixTronSupply = (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+  inIndex: bigint,
+  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
+  coinNonce: Uint8Array,
+) =>
+  contract.circuits.startTronSupply(ctx, inIndex, { amount: AMOUNT }, tronTx, {
+    ...vaultCoin(AMOUNT, MATRIX_TRON_COLOR),
+    nonce: coinNonce,
+  });
+const startMatrixTronRedeem = (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+  inIndex: bigint,
+  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
+  coinNonce: Uint8Array,
+) =>
+  contract.circuits.startTronRedeem(ctx, inIndex, { shares: AMOUNT }, tronTx, {
+    ...vaultCoin(AMOUNT, MATRIX_SHARE_COLOR),
+    nonce: coinNonce,
+  });
+const MATRIX_LATER_TX = { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n };
+
 const startMatrixTronWithdraw = (
   contract: Contract<VaultPrivateState>,
   ctx: CircuitContext<VaultPrivateState>,
@@ -6255,8 +6295,43 @@ const CONCURRENT_STARTS_CASES: ConcurrentStartsCase[] = [
       startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
         ...MATRIX_TRON_WITHDRAW,
         inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
-        tronTx: { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n },
+        tronTx: MATRIX_LATER_TX,
       }),
+  },
+  {
+    name: "startTronApprove, two different Tron approvals by the deployer",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
+    second: (contract, ctx) => contract.circuits.startTronApprove(ctx, 901n, MATRIX_LATER_TX),
+  },
+  {
+    name: "startTronSupply, two different Tron deposits by the supplier and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronSupply(
+        contract,
+        strangerContext("startTronSupply", ctx),
+        901n,
+        MATRIX_LATER_TX,
+        bytes(32, 0x0d),
+      ),
+  },
+  {
+    name: "startTronRedeem, two different Tron redeems by the redeemer and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronRedeem(
+        contract,
+        strangerContext("startTronRedeem", ctx),
+        901n,
+        MATRIX_LATER_TX,
+        bytes(32, 0x0d),
+      ),
   },
 ];
 
@@ -6292,6 +6367,42 @@ const IDENTICAL_TRON_STARTS_CASES: IdenticalTronStartsCase[] = [
         inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
         coin: { ...MATRIX_TRON_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
       }),
+  },
+  {
+    name: "startTronApprove, twice by the deployer",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
+    second: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 901n, MATRIX_TRON_WITHDRAW.tronTx),
+  },
+  {
+    name: "startTronSupply, by the supplier and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronSupply(
+        contract,
+        strangerContext("startTronSupply", ctx),
+        901n,
+        MATRIX_TRON_WITHDRAW.tronTx,
+        bytes(32, 0x0d),
+      ),
+  },
+  {
+    name: "startTronRedeem, by the redeemer and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronRedeem(
+        contract,
+        strangerContext("startTronRedeem", ctx),
+        901n,
+        MATRIX_TRON_WITHDRAW.tronTx,
+        bytes(32, 0x0d),
+      ),
   },
 ];
 

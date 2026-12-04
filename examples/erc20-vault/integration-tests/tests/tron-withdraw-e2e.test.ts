@@ -10,11 +10,13 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { broadcastTron } from "../src/flows/broadcast-tron.ts";
 import { settleTronWithdraw } from "../src/flows/complete-tron-withdraw.ts";
-import { pollTronRespondBidirectional } from "../src/flows/poll-tron-respond-bidirectional.ts";
+import {
+  pollTronRespondBidirectional,
+  TronExpectedOutput,
+} from "../src/flows/poll-tron-respond-bidirectional.ts";
 import { pollTronSignedTransaction } from "../src/flows/poll-tron-signature-response.ts";
 import { startTronWithdraw } from "../src/flows/start-tron-withdraw.ts";
 import { runTronDepositRoundTrip } from "../src/flows/tron-deposit-round-trip.ts";
-import { tronRefundOpensAtMs } from "../src/flows/tron-vault-request.ts";
 import { runTronWithdrawRoundTrip } from "../src/flows/tron-withdraw-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
@@ -177,6 +179,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           const attested = await pollTronRespondBidirectional(context, t, {
             requestId,
             requestsPath: VAULT_TRON_WITHDRAW_REQUESTS_PATH,
+            expectedOutput: TronExpectedOutput.TransferResult,
             intervalMs: 1000,
             timeoutMs: POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS),
           });
@@ -194,7 +197,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
           context.vaultContractAddress,
         );
         expect(after.bidirectionalTronWithdrawMap.member(requestIdBytes(requestId))).toBe(false);
-        const fee = vaultTronTokenFees(after, t.trc20Address).withdraw;
+        const fee = vaultTronTokenConfig(after, t.trc20Address).fees.withdraw;
         await waitForFacadeState(
           wallet.facade,
           (synced) => (synced.shielded.balances[color] ?? 0n) === coinsBefore - fee,
