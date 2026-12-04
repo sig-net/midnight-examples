@@ -80,12 +80,12 @@ export function deriveVaultTronAddress(
 /**
  * Resolved ledger-tree path of `bidirectionalDepositMap`, which holds the deposit
  * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 3, 0, 0] the `sendDeposit` circuit packs.
+ * `requestsPath` [2, 14, 0, 0] the `sendDeposit` circuit packs.
  */
-export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 3];
+export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 14];
 
 /** */
-export const VAULT_TRON_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 5];
+export const VAULT_TRON_DEPOSIT_REQUESTS_PATH: readonly number[] = [3, 1];
 
 /**
  * Resolved ledger-tree path of `bidirectionalWithdrawMap`, which holds the withdraw
@@ -98,16 +98,16 @@ export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [3, 3];
  * Resolved ledger-tree path of `bidirectionalApproveMap`, which holds the approve
  * requests of both spenders (the Uniswap router and the stataToken wrapper), as the
  * compiled `contract-info.json` lists it. Matches the depth 2 + `requestsPath`
- * [2, 1, 0, 0] the `sendApprove` circuit packs.
+ * [2, 12, 0, 0] the `sendApprove` circuit packs.
  */
-export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [2, 1];
+export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [2, 12];
 
 /**
  * Resolved ledger-tree path of `bidirectionalReplaceNonceMap`, which holds the nonce
  * replacement requests, as the compiled `contract-info.json` lists it. Matches the
- * depth 2 + `requestsPath` [1, 14, 0, 0] the `sendReplaceNonce` circuit packs.
+ * depth 2 + `requestsPath` [2, 10, 0, 0] the `sendReplaceNonce` circuit packs.
  */
-export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [1, 14];
+export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [2, 10];
 
 /**
  * Resolved ledger-tree path of `bidirectionalSwapMap`, which holds the swap requests,

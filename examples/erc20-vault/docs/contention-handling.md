@@ -540,4 +540,5 @@ nowhere.
   the MPC attests it unviable: a nonce replacement for a vault-signed request,
   or a new deposit at the same nonce for an EVM deposit. A Tron deposit waits
   on expiry instead: the MPC attests it unviable once its window closes with
-  no inclusion. A request whose only attestation is stale stays open for good.
+  no inclusion. An Ethereum request whose only attestation is stale stays open
+  for good.
