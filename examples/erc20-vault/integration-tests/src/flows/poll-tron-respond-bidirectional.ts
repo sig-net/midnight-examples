@@ -46,7 +46,7 @@ export async function pollTronExecution(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const request = await reader.getTronSignatureRequest(options.requestId);
+  const request = await reader.getTronTriggerSmartContractSignatureRequest(options.requestId);
   const { txId } = signBidirectionalEventToUnsignedTronTransaction(request, tron.mpcRootPublicKey);
   const isContractCall = isEvmContractCall(assembleCalldata(request.txParams.calldata));
 

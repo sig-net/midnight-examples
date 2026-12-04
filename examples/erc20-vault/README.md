@@ -95,10 +95,16 @@ withdrawal and re-mints the burned amount, and keeps the fee as a failed
 withdrawal does. The ledger keeps the send and the refund apart: the refund
 needs the request unsent, and the send needs the flushed entry the refund
 removes. Tron has no nonce, so the same fields name the same Tron transaction,
-which Tron takes only once. The vault keeps no record of used fields: a client
-that reuses the fields of an earlier withdrawal that already landed gets a
-transaction Tron refuses, and that withdrawal's coin is left with nothing to
-settle it. Pick a fresh timestamp for every withdrawal.
+which Tron takes only once. The transfer therefore carries one more calldata
+word after its ABI arguments, the request's ownership commitment, so every
+withdrawal names its own transaction and a copy of someone's public start can
+neither hold it back nor strand it. A TRC-20 whose ABI decoder refused trailing
+calldata would fail every withdrawal, which is refunded, fee kept, so its
+deposits could never leave the vault: list only tokens that accept it, as Tron
+USDT does. The vault keeps no record of used fields: a client that repeats an
+earlier withdrawal's input index, window, arguments and fee limit under the same
+key gets a transaction Tron refuses, and that withdrawal's coin is left with
+nothing to settle it. Pick a fresh input index for every withdrawal.
 
 The vault's Tron account signs and pays every withdrawal: fund
 `tronAddress(vaultEvmAddress)` with TRX, which the network burns for the
@@ -354,8 +360,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnight-ntwrk/compact-runtime": "0.21.0",
   "@midnight-ntwrk/midnight-js": "5.0.0",
   "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.27.0-rc.5",
-  "@sig-net/midnight-signer": "0.27.0-rc.5"
+  "@sig-net/midnight": "0.27.0-rc.6",
+  "@sig-net/midnight-signer": "0.27.0-rc.6"
 }
 ```
 
@@ -469,7 +475,7 @@ nonce replacement: its settle verifies at width 0 and closes the request on
 every verdict.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.5/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -656,7 +662,7 @@ cp .env.example .env                # then set SEPOLIA_FORK_RPC_URL to an archiv
 compact update 0.36.0               # Exact version required.
 yarn compile:erc20-vault            # no zk keys: the first e2e run generates them itself (~10 min)
 docker compose up -d                # node, indexer, proof server, anvil forking
-                                    # Sepolia, TRE (NOT the fakenet responder: it is
+                                    # Sepolia (NOT the fakenet responder: it is
                                     # behind the `fakenet` profile, the test setup
                                     # starts it mid-run)
 yarn test:erc20-vault:e2e           # the full e2e suite, serially, bail on first failure
@@ -752,7 +758,9 @@ left off. A restored wallet on preprod is synced in seconds.
 ### Running the Tron specs
 
 The `tron-*` specs run against the `tron` compose service, a TRE dev chain on
-`http://127.0.0.1:9090`, and skip unless `TRON_RPC_URL` is set. The fakenet
+`http://127.0.0.1:9090`, and skip unless `TRON_RPC_URL` is set. The service
+sits behind the `tron` profile: start it with
+`docker compose --profile tron up -d`. The fakenet
 image the compose file pins signs and attests Tron requests. Set the Tron node
 in `.env`:
 
