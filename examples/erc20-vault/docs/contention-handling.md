@@ -255,7 +255,8 @@ The guarantee rests on three orderings the design enforces:
   keeps an identical second request in `inputRequestBuffer` until the first is
   settled, and settling needs the first request's attestation to be folded.
   So the second request's `lastSeen` is at least that attestation's height,
-  and replaying the first attestation against it fails.
+  and replaying the first attestation against it fails for an Ethereum request
+  and settles a Tron one as unviable.
 
 A deposit shows why this matters. Its EVM transaction is determined by the
 depositor (their derived account, their nonce, their token and amount, and the
@@ -305,7 +306,10 @@ transaction is never flushed before the first completes (`openTronRequestIds`
 refuses the start of a vault-signed one, and a deposit's twin waits at the
 flush on its request index), and the MPC signs a request's transaction only
 after its send. That transaction therefore lands above every height the flush
-had seen, and an executed answer is never stale. A stale answer is either an
+had seen, and an executed answer is never stale, provided the Tron height
+`initialise` was given is not above the chain's (see
+[Seeding the Tron Start Height](../README.md#seeding-the-tron-start-height)).
+A stale answer is either an
 unviable boundary from a late send, or the transaction an earlier identical
 request already settled. Either way this request moved nothing of its own: a
 withdrawal is refunded, and a deposit, which mints only on an executed answer,

@@ -27,7 +27,7 @@ action.
 
 | Circuit(s) | What it does |
 |---|---|
-| [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM and Tron heights attestations must exceed. |
+| [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM and Tron start heights: an Ethereum attestation must exceed its height, and a Tron one at or below its height settles as unviable. |
 | `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own EVM account signs, and the fee limit of those its Tron account signs. A request keeps the values it was started with. |
 | `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Check a token against [Whitelisting](#whitelisting) before you allow it. |
 | `addAllowedTronToken` | The deployer allows one more TRC-20 into the vault for Tron deposits and withdrawals, with the same per-action fees `addAllowedToken` takes. `allowedTronTokens` has `allowedTokens`' shape but is a separate map; a Tron deposit takes no fee, as an Ethereum deposit takes none, a Tron withdrawal takes the token's `withdraw` fee, and no circuit removes a token. |
@@ -84,6 +84,9 @@ withdrawal does. That answer can come from a block at or below the `lastSeen`
 the flush recorded, and the vault settles such a stale Tron attestation as
 unviable whatever kind the MPC signed (see
 [The last seen height](docs/contention-handling.md#the-last-seen-height)).
+A late send needs an MPC that admits a request whose window has closed: an MPC
+that rejects such a request at admission never answers it, and with no other
+way to end a withdrawal its coin stays burned.
 Tron has no nonce, so the same fields name the same Tron transaction, which
 Tron takes only once, and its request id is known at the start. The vault
 records the request id of every Tron withdrawal in flight in
@@ -94,9 +97,9 @@ Two starts that differ in any transaction field (token, amount, destination,
 reference block, window or fee limit) never block each other. A refused
 client picks another timestamp, as the flow in
 [`start-tron-withdraw.ts`](integration-tests/src/flows/start-tron-withdraw.ts)
-does. Once a withdrawal has completed, an identical one is accepted, but Tron
-already took its transaction: its only answer is the earlier one, at or below
-its `lastSeen`, so it settles as unviable and is refunded, fee kept.
+does. Once a withdrawal has completed, an identical one is accepted, but its
+transaction already ran or expired: its only answer is the earlier one, at or
+below its `lastSeen`, so it settles as unviable and is refunded, fee kept.
 
 The vault's Tron account signs and pays every withdrawal: fund
 `tronAddress(vaultEvmAddress)` with TRX, which the network burns for the
@@ -1104,8 +1107,9 @@ proof server restarts and resume vars between failures for you.
 # Vault Operator Guidelines
 
 The operator is the vault's deployer. [The vault's circuits](#the-vaults-circuits)
-lists every deployer-only circuit. This section covers the two duties that need
-ongoing care: fee setting and token whitelisting. The operator's choices decide
+lists every deployer-only circuit. This section covers the Tron start height
+`initialise` seals and the two duties that need ongoing care: fee setting and
+token whitelisting. The operator's choices decide
 three things:
 
 - that an attacker cannot drain the vault's EVM account by making it pay more
@@ -1124,7 +1128,8 @@ that code.
 [setup step 4](#setup-step-4-pin-the-derived-addresses-and-the-response-key)).
 It must not be above the latest block of the Tron network the MPC watches. A
 Tron answer at or below the height a request recorded at its flush settles as
-unviable and refunds the requester, whatever the MPC signed. While the start
+unviable, whatever the MPC signed: a withdrawal is refunded and a deposit does
+not mint. While the start
 height is above the chain's height, every answer is at or below it, so a
 withdrawal that paid out on Tron is refunded as well, and a deposit does not
 mint.
