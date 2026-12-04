@@ -4,7 +4,9 @@
 // raise it, the withdrawal starts take the vault account's next nonce) is built for both
 // wallets against ONE ledger state and then landed in turn, so the second transaction of each
 // pair lands on a ledger the first has already changed. Both landing is the point: the
-// erc20-vault example needs a flush step for exactly these values.
+// erc20-vault example needs a flush step for exactly these values. The completes land each
+// built after the previous one: removing map entries changes the gas a call built earlier
+// declared, which the contract package's "gas declared against the shared state" tests pin.
 //
 // Tests drive the vault THROUGH the example's typed flow functions (src/flows/),
 // in-process, never a subprocess.
@@ -42,7 +44,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { queueAttestationCall } from "../src/flows/queue-attestation.ts";
 import { sendDepositCall, startDepositCall } from "../src/flows/start-deposit.ts";
 import { sendWithdrawCall, startWithdrawCall } from "../src/flows/start-withdraw.ts";
-import { landInTurn } from "../src/flows/vault-call.ts";
+import { landEach, landInTurn } from "../src/flows/vault-call.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { bearerEnv } from "../src/vault-identity.ts";
@@ -238,7 +240,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault-flushless e2e",
   );
 
   it(
-    "both deposits complete against one ledger state and mint each depositor its vault tokens",
+    "both deposits complete, each built after the previous one landed, and mint each depositor its vault tokens",
     async () => {
       const [user, bearer] = both();
       const [userOutcome, bearerOutcome] = [user.depositOutcome, bearer.depositOutcome];
@@ -246,7 +248,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault-flushless e2e",
         throw new Error("the attestation poll test did not complete");
       }
 
-      await landInTurn([
+      await landEach([
         completeDepositCall(user.context, userOutcome),
         completeDepositCall(bearer.context, bearerOutcome),
       ]);
@@ -342,7 +344,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault-flushless e2e",
   );
 
   it(
-    "both withdrawal attestations are queued, then both withdrawals complete, each pair against one ledger state",
+    "both withdrawal attestations are queued against one ledger state, then both withdrawals complete in turn",
     async () => {
       const [user, bearer] = both();
       const [userOutcome, bearerOutcome] = [user.withdrawOutcome, bearer.withdrawOutcome];
@@ -354,7 +356,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault-flushless e2e",
         queueAttestationCall(user.context, userOutcome),
         queueAttestationCall(bearer.context, bearerOutcome),
       ]);
-      await landInTurn([
+      await landEach([
         completeWithdrawCall(user.context, userOutcome),
         completeWithdrawCall(bearer.context, bearerOutcome),
       ]);

@@ -5,6 +5,7 @@
 import {
   createUnprovenCallTx,
   type Ledger9CallTxOptions,
+  submitCallTx,
   submitTx,
 } from "@midnight-ntwrk/midnight-js/contracts";
 import { type FinalizedTxRead, SucceedEntirely } from "@midnight-ntwrk/midnight-js/types";
@@ -54,6 +55,27 @@ export async function landInTurn(calls: readonly VaultCall[]): Promise<Finalized
         `${call.options.circuitId} built against the shared state landed as ${finalised.status}`,
       );
     }
+    console.log(`${call.options.circuitId} landed in tx ${finalised.txId}`);
+    landed.push(finalised);
+  }
+  return landed;
+}
+
+/**
+ * Build, prove, balance and submit each call in turn, building each only after the previous
+ * one has finalised.
+ *
+ * @param calls - The calls, in landing order.
+ * @returns The finalised transactions, in landing order.
+ * @throws {Error} If any transaction is rejected or does not succeed entirely.
+ */
+export async function landEach(calls: readonly VaultCall[]): Promise<FinalizedTxRead[]> {
+  const landed: FinalizedTxRead[] = [];
+  for (const call of calls) {
+    const { public: finalised } = await submitCallTx(
+      call.context.providers,
+      withPrivateState(call),
+    );
     console.log(`${call.options.circuitId} landed in tx ${finalised.txId}`);
     landed.push(finalised);
   }

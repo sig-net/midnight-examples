@@ -12,6 +12,7 @@ import {
   rawTokenType,
   sampleContractAddress,
 } from "@midnight-ntwrk/compact-runtime";
+import * as ledgerV9 from "@midnightntwrk/ledger-v9";
 import {
   ContractOperation,
   ContractState,
@@ -165,6 +166,43 @@ const landAfter = (base: VaultContext, proved: VaultContext): VaultContext => {
     CostModel.initialCostModel(),
   );
   return { ...base, callContext: { ...base.callContext, currentQueryContext: landed } };
+};
+
+/**
+ * Whether the transaction proved in `proved` lands on the state `landsOn` left within the gas
+ * it declares, which the ledger fixes by measuring its transcript against `builtOn`, the
+ * state it was built against: midnight-js partitions every call this way.
+ */
+const landsWithinDeclaredGas = (
+  builtOn: VaultContext,
+  landsOn: VaultContext,
+  proved: VaultContext,
+): boolean => {
+  const toLedger = (context: VaultContext): ledgerV9.QueryContext => {
+    const at = context.callContext.currentQueryContext;
+    return new ledgerV9.QueryContext(
+      new ledgerV9.ChargedState(ledgerV9.StateValue.decode(at.state.state.encode())),
+      at.address,
+    );
+  };
+  const rootCall = proved.callProofDataTrace.at(-1);
+  if (!rootCall) {
+    throw new Error("the proved context ran no circuit");
+  }
+  const partitioned = ledgerV9.partitionTranscripts(
+    [new ledgerV9.PreTranscript(toLedger(builtOn), rootCall.publicTranscript)],
+    ledgerV9.LedgerParameters.initialParameters(),
+  );
+  let context = toLedger(landsOn);
+  for (const transcript of partitioned.at(0) ?? []) {
+    if (transcript === undefined) continue;
+    try {
+      context = context.runTranscript(transcript, ledgerV9.CostModel.initialCostModel());
+    } catch {
+      return false;
+    }
+  }
+  return true;
 };
 
 /** The one request id a request map holds. */
@@ -347,5 +385,94 @@ describe("transactions proved against the same state both land", () => {
 
     expect(ledgerOf(landAfter(high.context, low.context)).lastSeen.read()).toBe(150n);
     expect(ledgerOf(landAfter(low.context, high.context)).lastSeen.read()).toBe(150n);
+  });
+});
+
+// The ledger charges a write by the shape of the map it changes, so a transaction built
+// before another one changed the same map can need more gas than it declared. NumberedSet
+// leaves no value for two calls to conflict over, and these pin what that does not cover.
+describe("gas declared against the shared state", () => {
+  it("the second of two withdrawal starts lands within the gas it declared", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const first = await contract.circuits.startWithdraw(ctx, 11n, WITHDRAW_REQUEST, VAULT_COIN);
+    const second = await contract.circuits.startWithdraw(ctx, 12n, WITHDRAW_REQUEST, {
+      ...VAULT_COIN,
+      nonce: bytes(32, 0x0d),
+    });
+
+    expect(landsWithinDeclaredGas(ctx, first.context, second.context)).toBe(true);
+  });
+
+  it("the second of two attestations lands within the gas it declared", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const firstStarted = await contract.circuits.startWithdraw(
+      ctx,
+      11n,
+      WITHDRAW_REQUEST,
+      VAULT_COIN,
+    );
+    const firstSent = await contract.circuits.sendWithdraw(firstStarted.context, 11n);
+    const firstId = onlyRequestId(ledgerOf(firstSent.context).bidirectionalWithdrawMap);
+    const secondStarted = await contract.circuits.startDeposit(
+      firstSent.context,
+      2n,
+      0n,
+      DEPOSIT_GAS,
+      {
+        erc20Address: ERC20,
+        amount: AMOUNT,
+      },
+    );
+    const bothSent = await contract.circuits.sendDeposit(secondStarted.context, 2n);
+    const secondId = onlyRequestId(ledgerOf(bothSent.context).bidirectionalDepositMap);
+    const first = await contract.circuits.queueAttestation(
+      bothSent.context,
+      attestation(firstId, 150n),
+    );
+    const second = await contract.circuits.queueAttestation(
+      bothSent.context,
+      attestation(secondId, 120n),
+    );
+
+    expect(landsWithinDeclaredGas(bothSent.context, first.context, second.context)).toBe(true);
+  });
+
+  it("the second of two deposit completes needs more gas than it declared", async () => {
+    const { contract, ctx } = await deployInitialised();
+    let state = ctx;
+    for (const inIndex of [1n, 2n]) {
+      state = (
+        await contract.circuits.startDeposit(state, inIndex, inIndex, DEPOSIT_GAS, {
+          erc20Address: ERC20,
+          amount: AMOUNT,
+        })
+      ).context;
+      state = (await contract.circuits.sendDeposit(state, inIndex)).context;
+    }
+    const sent = ledgerOf(state);
+    const ids = [...sent.sentRequests].map(([requestId]) => requestId);
+    expect(ids).toHaveLength(2);
+    for (const requestId of ids) {
+      state = (await contract.circuits.queueAttestation(state, attestation(requestId, 150n)))
+        .context;
+    }
+    const [firstId, secondId] = ids;
+    if (firstId === undefined || secondId === undefined) {
+      throw new Error("expected two sent requests");
+    }
+    const first = await contract.circuits.completeDeposit(
+      state,
+      firstId,
+      OUTPUT_SUCCESS,
+      MINT_NONCE,
+    );
+    const second = await contract.circuits.completeDeposit(
+      state,
+      secondId,
+      OUTPUT_SUCCESS,
+      bytes(32, 0x2f),
+    );
+
+    expect(landsWithinDeclaredGas(state, first.context, second.context)).toBe(false);
   });
 });
