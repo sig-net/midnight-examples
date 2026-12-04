@@ -1320,11 +1320,13 @@ describe("chain-aware queue: each chain's attestations raise only its own height
     expect(ledgerOf(flushed).outputRequestBuffer.lookup(outIndex).lastSeen).toBe(TRON_START_HEIGHT);
   });
 
+  // TRON_START_HEIGHT is far above every EVM height: bounded by the EVM height, this
+  // attestation would be fresh and mint.
   it("queueAttestation bounds a Tron request by the Tron height, not the EVM one", async () => {
     const { contract, ctx } = await deployInitialised();
     const { context: sent, requestId } = await tronDeposit(contract, ctx, VALID_TRON_DEPOSIT);
-    await expect(
-      contract.circuits.queueAttestation(
+    const queued = (
+      await contract.circuits.queueAttestation(
         sent,
         respond(
           MPC_RESPONSE_SECRET,
@@ -1333,8 +1335,23 @@ describe("chain-aware queue: each chain's attestations raise only its own height
           OUTPUT_TRUE,
           TRON_START_HEIGHT,
         ),
-      ),
-    ).rejects.toThrow(/Stale attestation/);
+      )
+    ).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const attested = await flush(contract, queued, [], [requestId]);
+    const settled = (
+      await contract.circuits.completeTronDeposit(
+        attested,
+        requestId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+        CALLER_RECIPIENT,
+      )
+    ).context;
+    expect(settled.callContext.currentQueryContext.effects.shieldedMints.size).toBe(0);
+    expect(ledgerOf(settled).bidirectionalTronDepositMap.member(requestId)).toBe(false);
   });
 
   it("an Ethereum deposit round trip is unaffected by an open Tron deposit", async () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import {
+  ChargedState,
   type CircuitContext,
   createCircuitContext,
   createConstructorContext,
@@ -8,6 +9,7 @@ import {
   type EncodedZswapLocalState,
   rawTokenType,
   sampleContractAddress,
+  StateValue,
 } from "@midnight-ntwrk/compact-runtime";
 import { ContractOperation, ContractState } from "@midnightntwrk/onchain-runtime-v4";
 import {
@@ -49,6 +51,7 @@ import {
   type VaultTronFeeLimits,
   witnesses,
 } from "../src/index.ts";
+import { compiledFieldIndex } from "./compiled-ledger.ts";
 
 const CPK = "c0".repeat(32);
 const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill);
@@ -115,12 +118,6 @@ const DISTINCT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
 
 // Every context runs in a block at NOW unless a test moves it (see `atBlockTime`).
 const NOW = 1_800_000_000;
-// The start leaves tronStartMinRemainingSeconds() for the flush and the send, the send
-// tronSendMinRemainingSeconds(), and both stay tronCapMarginSeconds() inside the MPC's
-// 24 h cap.
-const START_MIN_REMAINING = 600;
-const SEND_MIN_REMAINING = 60;
-const CAP_MARGIN = 60;
 const DAY = 86_400;
 
 const ms = (seconds: number, millis = 0): bigint => BigInt(seconds) * 1000n + BigInt(millis);
@@ -171,10 +168,8 @@ const VALID_TRON_WITHDRAW: TronWithdrawCallArgs = {
   coin: vaultCoin(AMOUNT + TRON_TOKEN_FEES.withdraw),
 };
 
-// VALID_TRON_WITHDRAW expires at h = NOW + 3600 whole seconds: sendTronWithdraw admits it
-// below block time h - 60 and refuses it from h - 60 on, where the refund opens.
-const LAST_SEND_TIME = NOW + 3600 - SEND_MIN_REMAINING - 1;
-const SEND_CLOSED_TIME = NOW + 3600 - SEND_MIN_REMAINING;
+// A block time after VALID_TRON_WITHDRAW's expiration (NOW + 3600 s and 250 ms).
+const AFTER_EXPIRATION = NOW + 3601;
 
 const VALID_USDT_WITHDRAW: TronWithdrawCallArgs = {
   ...VALID_TRON_WITHDRAW,
@@ -376,8 +371,8 @@ describe("startTronWithdraw", () => {
       request: VALID_TRON_WITHDRAW.withdraw,
       tx: { ...VALID_TRON_WITHDRAW.tronTx, feeLimit: DEFAULT_TRON_FEE_LIMIT },
       fee: TRON_TOKEN_FEES.withdraw,
-      binding: pureCircuits.ownershipCommitment(VALID_TRON_WITHDRAW.inIndex, SECRET_KEY),
     });
+    expect(state.openTronRequestIds.size()).toBe(1n);
   });
 
   it("burns the coin, principal plus fee, and mints the fee in the TRC-20's colour", async () => {
@@ -595,137 +590,86 @@ describe("startTronWithdraw", () => {
   });
 });
 
-describe("startTronWithdraw: the window at the start block", () => {
-  // At block time NOW the start admits expirations whose whole seconds h satisfy
-  // NOW < h - 600 and NOW >= h + 1 + 60 - 86_400.
+describe("startTronWithdraw: any window", () => {
+  // The start compares no window with the block time: only the fields Tron cannot encode
+  // are refused (the int64 and timestamp rows above).
   it.each([
-    ["the shortest window, to the last millisecond", ms(NOW + START_MIN_REMAINING + 1, 999)],
-    ["the shortest window, on its first millisecond", ms(NOW + START_MIN_REMAINING + 1)],
-    ["the longest window", ms(NOW + DAY - CAP_MARGIN - 1, 999)],
-  ] as const)("admits %s", async (_name, expiration) => {
+    ["a window that closed a day before the block", ms(NOW - DAY - 10), ms(NOW - DAY)],
+    ["a window closing at the block", ms(NOW - 5), ms(NOW)],
+    ["a window closing a millisecond after its timestamp", ms(NOW - 5), ms(NOW - 5, 1)],
+    ["a window closing more than 24 h after the block", ms(NOW - 5), ms(NOW + DAY + 1)],
+    ["a window opening a day after the block", ms(NOW + DAY), ms(NOW + 2 * DAY)],
+  ] as const)("admits %s", async (_name, timestamp, expiration) => {
     const { contract, ctx } = await deployInitialised();
     const started = (
       await startTronWithdraw(contract, ctx, {
         ...VALID_TRON_WITHDRAW,
-        tronTx: { ...VALID_TRON_WITHDRAW.tronTx, expiration },
+        tronTx: { ...VALID_TRON_WITHDRAW.tronTx, timestamp, expiration },
       })
     ).context;
-    expect(ledgerOf(started).tronWithdrawArgsMap.size()).toBe(1n);
-  });
-
-  it.each([
-    ["a window one second too short", ms(NOW + START_MIN_REMAINING, 999), /too close/],
-    ["a window that closed before the block", ms(NOW - 1), /too close/],
-    ["a window closing at the block", ms(NOW), /too close/],
-    ["a window one second too long", ms(NOW + DAY - CAP_MARGIN), /too far/],
-    ["a window past the 24 h cap", ms(NOW + DAY + 1), /too far/],
-  ] as const)("refuses %s", async (_name, expiration, error) => {
-    const { contract, ctx } = await deployInitialised();
-    await expect(
-      startTronWithdraw(contract, ctx, {
-        ...VALID_TRON_WITHDRAW,
-        tronTx: { ...VALID_TRON_WITHDRAW.tronTx, timestamp: ms(NOW - DAY), expiration },
-      }),
-    ).rejects.toThrow(error);
-  });
-
-  it("refuses a witness that misstates the expiration's seconds", async () => {
-    const { ctx } = await deployInitialised();
-    const lying = new Contract<VaultPrivateState>({
-      ...witnesses,
-      secondsOfMillis: ({ privateState }, millis): [VaultPrivateState, bigint] => [
-        privateState,
-        millis / 1000n + 1n,
-      ],
-    });
-    await expect(startTronWithdraw(lying, ctx, VALID_TRON_WITHDRAW)).rejects.toThrow(
-      /expirationSeconds is not the expiration in whole seconds/,
-    );
+    const stored = ledgerOf(started).tronWithdrawArgsMap.lookup(VALID_TRON_WITHDRAW.inIndex);
+    expect([stored.tx.timestamp, stored.tx.expiration]).toEqual([timestamp, expiration]);
   });
 });
 
+/** How far the original Tron withdrawal got when a copy of its start arrives. */
+enum OriginalStage {
+  Queued = "queued",
+  Flushed = "flushed",
+  Sent = "sent",
+  Attested = "attested but not completed",
+}
+
+/** Run VALID_TRON_WITHDRAW by the withdrawer up to `stage`. */
+const originalAt = async (
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  stage: OriginalStage,
+): Promise<VaultContext> => {
+  if (stage === OriginalStage.Queued) {
+    return (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
+  }
+  if (stage === OriginalStage.Flushed) {
+    return (await flushedTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
+  }
+  const sent = await sentTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW);
+  if (stage === OriginalStage.Sent) return sent.context;
+  return attest(
+    contract,
+    sent.context,
+    respond(sent.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+  );
+};
+
 describe("startTronWithdraw: copies", () => {
-  // Every start binds its transfer to the requester's ownership commitment, so a copy of a
-  // public start (same token, amount, destination and window) names its own Tron transaction.
+  // A copy names the same Tron transaction as the original (same token, amount,
+  // destination, reference block, window and fee limit) from another key, index and coin.
   const COPY = {
     ...VALID_TRON_WITHDRAW,
     inIndex: 31n,
     coin: { ...VALID_TRON_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
   };
 
-  it("lets a stranger's copy that failed and was refunded leave the original refundable", async () => {
+  it.each(Object.values(OriginalStage))(
+    "refuses a stranger's copy while the original is %s",
+    async (stage) => {
+      const { contract, ctx } = await deployInitialised();
+      const original = await originalAt(contract, ctx, stage);
+      await expect(startTronWithdraw(contract, stranger(original), COPY)).rejects.toThrow(
+        /Identical request in flight/,
+      );
+    },
+  );
+
+  it("refuses a copy before it checks the copy's coin", async () => {
     const { contract, ctx } = await deployInitialised();
     const original = (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
-    const copied = (await startTronWithdraw(contract, stranger(original), COPY)).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY.inIndex);
-    const originalOut = queuedRequestIndex(ledgerOf(copied), VALID_TRON_WITHDRAW.inIndex);
-    expect(bytesToHex(copyOut)).not.toBe(bytesToHex(originalOut));
-
-    const copyFlushed = await flush(contract, copied, [COPY.inIndex], []);
-    const copySent = (await contract.circuits.sendTronWithdraw(copyFlushed, copyOut)).context;
-    const copyId = first(
-      [...ledgerOf(copySent).bidirectionalTronWithdrawMap].map(([id]) => id),
-      "copy request",
-    );
-    const copyAttested = await attest(
-      contract,
-      copySent,
-      respond(copyId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
-    );
-    const copySettled = (
-      await contract.circuits.completeTronWithdraw(
-        stranger(copyAttested),
-        copyId,
-        OUTPUT_IGNORED,
-        MINT_NONCE,
-      )
-    ).context;
-
-    const flushed = await flush(
-      contract,
-      atBlockTime(copySettled, NOW),
-      [VALID_TRON_WITHDRAW.inIndex],
-      [],
-    );
-    const sent = (await contract.circuits.sendTronWithdraw(flushed, originalOut)).context;
-    const requestId = first(
-      [...ledgerOf(sent).bidirectionalTronWithdrawMap].map(([id]) => id),
-      "original request",
-    );
-    expect(bytesToHex(requestId)).not.toBe(bytesToHex(copyId));
-    const attested = await attest(
-      contract,
-      sent,
-      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT + 1n),
-    );
-    const before = atBlockTime(attested, NOW);
-    const refunded = (
-      await contract.circuits.completeTronWithdraw(before, requestId, OUTPUT_IGNORED, MINT_NONCE)
-    ).context;
-    expect(shieldedMintsSince(before, refunded)).toEqual([[TRC20_MINT_KEY, AMOUNT]]);
+    await expect(
+      startTronWithdraw(contract, stranger(original), { ...COPY, coin: vaultCoin(1n) }),
+    ).rejects.toThrow(/Identical request in flight/);
   });
 
-  it("refunds an unsent withdrawal while a stranger's sent copy stays unsettled", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const original = (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
-    const copied = (await startTronWithdraw(contract, stranger(original), COPY)).context;
-    const copyOut = queuedRequestIndex(ledgerOf(copied), COPY.inIndex);
-    const copyFlushed = await flush(contract, copied, [COPY.inIndex], []);
-    const held = (await contract.circuits.sendTronWithdraw(copyFlushed, copyOut)).context;
-
-    const flushed = await flush(contract, held, [VALID_TRON_WITHDRAW.inIndex], []);
-    const closed = atBlockTime(flushed, SEND_CLOSED_TIME);
-    const refunded = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        closed,
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    expect(shieldedMintsSince(closed, refunded)).toEqual([[TRC20_MINT_KEY, AMOUNT]]);
-  });
-
-  it("gives a repriced copy its own Tron transaction, so both send", async () => {
+  it("refuses a copy after the deployer changed the withdraw fee", async () => {
     const { contract, ctx } = await deployInitialised();
     const original = (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
     const repriced = (
@@ -734,19 +678,115 @@ describe("startTronWithdraw: copies", () => {
         withdraw: TRON_TOKEN_FEES.withdraw + 1n,
       })
     ).context;
-    const copied = (
-      await startTronWithdraw(contract, stranger(repriced), {
+    await expect(
+      startTronWithdraw(contract, stranger(repriced), {
         ...COPY,
         coin: { ...vaultCoin(AMOUNT + TRON_TOKEN_FEES.withdraw + 1n), nonce: COPY.coin.nonce },
-      })
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it.each([
+    [
+      "amount",
+      {
+        withdraw: { ...VALID_TRON_WITHDRAW.withdraw, amount: AMOUNT + 1n },
+        coin: { ...vaultCoin(AMOUNT + 1n + TRON_TOKEN_FEES.withdraw), nonce: bytes(32, 0x0d) },
+      },
+    ],
+    [
+      "destination",
+      { withdraw: { ...VALID_TRON_WITHDRAW.withdraw, destTronAddress: bytes(20, 0x78) } },
+    ],
+    [
+      "token",
+      {
+        withdraw: { ...VALID_TRON_WITHDRAW.withdraw, tokenAddress: TRON_USDT },
+        coin: { ...vaultCoin(AMOUNT, TRON_USDT_COLOR), nonce: bytes(32, 0x0d) },
+      },
+    ],
+    ["timestamp", { tronTx: { ...VALID_TRON_WITHDRAW.tronTx, timestamp: ms(NOW - 6) } }],
+    ["expiration", { tronTx: { ...VALID_TRON_WITHDRAW.tronTx, expiration: ms(NOW + 3601) } }],
+    [
+      "reference block bytes",
+      { tronTx: { ...VALID_TRON_WITHDRAW.tronTx, refBlockBytes: Uint8Array.of(0x12, 0x35) } },
+    ],
+    [
+      "reference block hash",
+      { tronTx: { ...VALID_TRON_WITHDRAW.tronTx, refBlockHash: bytes(8, 0x57) } },
+    ],
+  ] as const)(
+    "accepts a start that differs from one in flight only in its %s",
+    async (_name, delta: Partial<TronWithdrawCallArgs>) => {
+      const { contract, ctx } = await deployInitialised();
+      const original = (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
+      const other = (await startTronWithdraw(contract, stranger(original), { ...COPY, ...delta }))
+        .context;
+      expect(ledgerOf(other).openTronRequestIds.size()).toBe(2n);
+    },
+  );
+
+  it("accepts a copy once the original completed, and refunds it on the stale answer", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const feeMint = [[TRC20_MINT_KEY, TRON_TOKEN_FEES.withdraw]];
+
+    // The original: its start burns the coin and mints the fee, its executed transfer at
+    // Tron height H keeps the burn, and its complete empties the set.
+    const original = await sentTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW);
+    expect(shieldedMintsSince(ctx, original.context)).toEqual(feeMint);
+    const originalAttested = await attest(
+      contract,
+      original.context,
+      respond(original.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    const originalSettled = (
+      await contract.circuits.completeTronWithdraw(
+        originalAttested,
+        original.requestId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+      )
     ).context;
-    const flushed = await flush(contract, copied, [COPY.inIndex, VALID_TRON_WITHDRAW.inIndex], []);
-    let sent = flushed;
-    for (const inIndex of [COPY.inIndex, VALID_TRON_WITHDRAW.inIndex]) {
-      const outIndex = queuedRequestIndex(ledgerOf(copied), inIndex);
-      sent = (await contract.circuits.sendTronWithdraw(sent, outIndex)).context;
-    }
-    expect([...ledgerOf(sent).bidirectionalTronWithdrawMap]).toHaveLength(2);
+    expect(shieldedMintsSince(originalAttested, originalSettled)).toEqual([]);
+    expect(ledgerOf(originalSettled).openTronRequestIds.member(original.requestId)).toBe(false);
+    expect(ledgerOf(originalSettled).tronLastSeen).toBe(TRON_ATTESTED_HEIGHT);
+
+    // The copy: accepted, flushed above H and sent under the original's request id.
+    const copier = stranger(originalSettled);
+    const copyStarted = (await startTronWithdraw(contract, copier, COPY)).context;
+    expect(shieldedMintsSince(copier, copyStarted)).toEqual(feeMint);
+    expect(ledgerOf(copyStarted).openTronRequestIds.member(original.requestId)).toBe(true);
+    const copyOut = queuedRequestIndex(ledgerOf(copyStarted), COPY.inIndex);
+    const copyFlushed = await flush(contract, copyStarted, [COPY.inIndex], []);
+    expect(ledgerOf(copyFlushed).outputRequestBuffer.lookup(copyOut).lastSeen).toBe(
+      TRON_ATTESTED_HEIGHT,
+    );
+    const copySent = (await contract.circuits.sendTronWithdraw(copyFlushed, copyOut)).context;
+    expect(ledgerOf(copySent).bidirectionalTronWithdrawMap.member(original.requestId)).toBe(true);
+
+    // Tron took the transaction once, so its only answer is the original's, at H: stale,
+    // queued as unviable, and the copy's amount is re-minted to the copier, fee kept.
+    const copyQueued = (
+      await contract.circuits.queueAttestation(
+        copySent,
+        respond(original.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+      )
+    ).context;
+    expect(ledgerOf(copyQueued).inputAttestationBuffer.lookup(original.requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const copyAttested = stranger(await flush(contract, copyQueued, [], [original.requestId]));
+    const copySettled = (
+      await contract.circuits.completeTronWithdraw(
+        copyAttested,
+        original.requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      )
+    ).context;
+    expect(shieldedMintsSince(copyAttested, copySettled)).toEqual([[TRC20_MINT_KEY, AMOUNT]]);
+    expect(ledgerOf(copySettled).openTronRequestIds.isEmpty()).toBe(true);
+    expect(ledgerOf(copySettled).tronWithdrawArgsMap.isEmpty()).toBe(true);
   });
 
   it("settles many distinct withdrawals flushed together", async () => {
@@ -816,12 +856,8 @@ describe("sendTronWithdraw", () => {
         is_some: true,
         value: {
           selector: ERC20_TRANSFER_SELECTOR,
-          noWords: 3n,
-          words: [
-            evmAddressAbiWord(DEST_TRON),
-            numericAbiWord(AMOUNT),
-            pureCircuits.ownershipCommitment(VALID_TRON_WITHDRAW.inIndex, SECRET_KEY),
-          ],
+          noWords: 2n,
+          words: [evmAddressAbiWord(DEST_TRON), numericAbiWord(AMOUNT)],
         },
       },
     });
@@ -835,6 +871,7 @@ describe("sendTronWithdraw", () => {
       requestsPath: [...VAULT_TRON_WITHDRAW_REQUESTS_PATH],
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
+    expect(ledger(state).openTronRequestIds.member(requestIdBytes(idHex))).toBe(true);
     expect(ledger(state).outputRequestBuffer.lookup(outIndex).lastSeen).toBe(TRON_START_HEIGHT);
   });
 
@@ -887,34 +924,24 @@ describe("sendTronWithdraw", () => {
     );
   });
 
-  // The window must still clear the MPC's admission at the send block: block time below
-  // h - 60, where h = NOW + 3600 is the expiration's whole seconds.
-  it("admits a send in the last block time the margin allows", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const { context: flushed, outIndex } = await flushedTronWithdraw(
-      contract,
-      ctx,
-      VALID_TRON_WITHDRAW,
-    );
-    const late = atBlockTime(flushed, NOW + 3600 - SEND_MIN_REMAINING - 1);
-    const sent = (await contract.circuits.sendTronWithdraw(late, outIndex)).context;
-    expect(ledgerOf(sent).bidirectionalTronWithdrawMap.size()).toBe(1n);
-  });
-
+  // The send compares no window with the block time. VALID_TRON_WITHDRAW expires at
+  // NOW + 3600 s and 250 ms.
   it.each([
-    ["inside the send margin", NOW + 3600 - SEND_MIN_REMAINING, /too close/],
-    ["after the expiration", NOW + 3601, /too close/],
-    ["over 24 h before the expiration", NOW + 3600 - DAY + CAP_MARGIN, /too far/],
-  ] as const)("refuses a send %s", async (_name, blockTime, error) => {
+    ["a second before the expiration", NOW + 3599],
+    ["after the expiration", AFTER_EXPIRATION],
+    ["a day after the expiration", NOW + 3600 + DAY],
+    ["over 24 h before the expiration", NOW + 3600 - DAY - 1],
+  ] as const)("admits a send %s", async (_name, blockTime) => {
     const { contract, ctx } = await deployInitialised();
     const { context: flushed, outIndex } = await flushedTronWithdraw(
       contract,
       ctx,
       VALID_TRON_WITHDRAW,
     );
-    await expect(
-      contract.circuits.sendTronWithdraw(atBlockTime(flushed, blockTime), outIndex),
-    ).rejects.toThrow(error);
+    const sent = (
+      await contract.circuits.sendTronWithdraw(atBlockTime(flushed, blockTime), outIndex)
+    ).context;
+    expect(ledgerOf(sent).bidirectionalTronWithdrawMap.size()).toBe(1n);
   });
 });
 
@@ -1012,9 +1039,48 @@ describe("completeTronWithdraw", () => {
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
+      expect(state.openTronRequestIds.member(requestId)).toBe(false);
       expect(state.tronLastSeen).toBe(TRON_ATTESTED_HEIGHT);
     },
   );
+
+  it("refunds a withdrawal sent after its expiration and attested unviable, keeping the fee", async () => {
+    const { contract, ctx } = await deployInitialised();
+    const { context: flushed, outIndex } = await flushedTronWithdraw(
+      contract,
+      ctx,
+      VALID_TRON_WITHDRAW,
+    );
+    const sent = (
+      await contract.circuits.sendTronWithdraw(atBlockTime(flushed, AFTER_EXPIRATION), outIndex)
+    ).context;
+    const requestId = first(
+      [...ledgerOf(sent).bidirectionalTronWithdrawMap].map(([id]) => id),
+      "late Tron withdraw request",
+    );
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.unviable, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    const before = atBlockTime(attested, AFTER_EXPIRATION + DAY);
+    const settled = (
+      await contract.circuits.completeTronWithdraw(before, requestId, OUTPUT_IGNORED, MINT_NONCE)
+    ).context;
+
+    expect(
+      coinsMinted(before, settled).map(({ coinInfo, recipient }) => [
+        coinInfo.color,
+        coinInfo.value,
+        recipient.left.bytes,
+      ]),
+    ).toEqual([[TRON_TOKEN_COLOR, AMOUNT, hexToBytes(CPK)]]);
+    const state = ledgerOf(settled);
+    expect(state.tronWithdrawArgsMap.isEmpty()).toBe(true);
+    expect(state.outputRequestBuffer.isEmpty()).toBe(true);
+    expect(state.evictionMap.isEmpty()).toBe(true);
+    expect(state.openTronRequestIds.member(requestId)).toBe(false);
+  });
 
   it("refuses a caller other than the withdrawer", async () => {
     const { contract, ctx } = await deployInitialised();
@@ -1075,245 +1141,120 @@ describe("completeTronWithdraw", () => {
   });
 });
 
-/** How far an unsent Tron withdrawal got before its window closed to sends. */
-enum UnsentStage {
-  Queued = "queued",
-  Flushed = "flushed",
-}
-
-/** Start VALID_TRON_WITHDRAW at NOW and, for {@link UnsentStage.Flushed}, flush it. */
-const unsentTronWithdraw = async (
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  stage: UnsentStage,
-): Promise<VaultContext> =>
-  stage === UnsentStage.Queued
-    ? (await startTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context
-    : (await flushedTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW)).context;
-
-describe("refundUnsentTronWithdraw", () => {
-  it.each([UnsentStage.Queued, UnsentStage.Flushed])(
-    "re-mints the amount of a %s withdrawal once sends are refused, keeping the fee",
-    async (stage) => {
-      const { contract, ctx } = await deployInitialised();
-      const unsent = await unsentTronWithdraw(contract, ctx, stage);
-      const closed = atBlockTime(unsent, SEND_CLOSED_TIME);
-      const refunded = (
-        await contract.circuits.refundUnsentTronWithdraw(
-          closed,
-          VALID_TRON_WITHDRAW.inIndex,
-          MINT_NONCE,
-        )
-      ).context;
-
-      expect(shieldedMintsSince(closed, refunded)).toEqual([[TRC20_MINT_KEY, AMOUNT]]);
-      expect(
-        coinsMinted(closed, refunded).map(({ coinInfo, recipient }) => [
-          coinInfo.color,
-          coinInfo.value,
-          recipient.left.bytes,
-        ]),
-      ).toEqual([[TRON_TOKEN_COLOR, AMOUNT, hexToBytes(CPK)]]);
-      const state = ledgerOf(refunded);
-      expect(state.inputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.tronWithdrawArgsMap.isEmpty()).toBe(true);
-      expect(state.bidirectionalTronWithdrawMap.isEmpty()).toBe(true);
-      expect(state.evictionMap.isEmpty()).toBe(true);
-    },
-  );
-
-  it.each([UnsentStage.Queued, UnsentStage.Flushed])(
-    "refuses a %s withdrawal in the last block time a send is admitted",
-    async (stage) => {
-      const { contract, ctx } = await deployInitialised();
-      const unsent = await unsentTronWithdraw(contract, ctx, stage);
-      await expect(
-        contract.circuits.refundUnsentTronWithdraw(
-          atBlockTime(unsent, LAST_SEND_TIME),
-          VALID_TRON_WITHDRAW.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Tron request can still be sent/);
-    },
-  );
-
-  it.each([UnsentStage.Queued, UnsentStage.Flushed])(
-    "refuses a caller other than the withdrawer of a %s withdrawal",
-    async (stage) => {
-      const { contract, ctx } = await deployInitialised();
-      const unsent = await unsentTronWithdraw(contract, ctx, stage);
-      await expect(
-        contract.circuits.refundUnsentTronWithdraw(
-          atBlockTime(unsent, SEND_CLOSED_TIME, OTHER_SECRET_KEY),
-          VALID_TRON_WITHDRAW.inIndex,
-          MINT_NONCE,
-        ),
-      ).rejects.toThrow(/Not the requester/);
-    },
-  );
-
-  it("refuses a withdrawal sent in the last block time a send is admitted", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const { context: flushed, outIndex } = await flushedTronWithdraw(
-      contract,
-      ctx,
-      VALID_TRON_WITHDRAW,
-    );
-    const sent = (
-      await contract.circuits.sendTronWithdraw(atBlockTime(flushed, LAST_SEND_TIME), outIndex)
-    ).context;
-    await expect(
-      contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(sent, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Request already sent/);
-  });
-
-  it("refunds once", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const unsent = await unsentTronWithdraw(contract, ctx, UnsentStage.Flushed);
-    const refunded = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(unsent, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    await expect(
-      contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(refunded, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Tron withdrawal not open/);
-  });
-
-  // The ledger, not the block time, keeps a refunded withdrawal from being sent: a send
-  // that its own block time would still admit is refused.
-  it("leaves nothing a send or a flush can reach", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const { context: flushed, outIndex } = await flushedTronWithdraw(
-      contract,
-      ctx,
-      VALID_TRON_WITHDRAW,
-    );
-    const refundedFlushed = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(flushed, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    await expect(
-      contract.circuits.sendTronWithdraw(atBlockTime(refundedFlushed, LAST_SEND_TIME), outIndex),
-    ).rejects.toThrow(/Request not flushed/);
-
-    const queued = await unsentTronWithdraw(contract, ctx, UnsentStage.Queued);
-    const refundedQueued = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(queued, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    await expect(
-      flush(contract, refundedQueued, [VALID_TRON_WITHDRAW.inIndex], []),
-    ).rejects.toThrow(/Request not queued/);
-  });
-
-  it("refunds a flushed withdrawal whose index another action's queued request now holds", async () => {
-    const { contract, ctx } = await deployInitialised();
-    const flushed = await unsentTronWithdraw(contract, ctx, UnsentStage.Flushed);
-    const deposit = (
-      await contract.circuits.startTronDeposit(
-        flushed,
-        VALID_TRON_WITHDRAW.inIndex,
-        { ...VALID_TRON_WITHDRAW.tronTx, feeLimit: DEFAULT_TRON_FEE_LIMIT },
-        { tokenAddress: TRC20, amount: AMOUNT },
-      )
-    ).context;
-    const refunded = (
-      await contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(deposit, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      )
-    ).context;
-    const state = ledgerOf(refunded);
-    expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(state.tronWithdrawArgsMap.isEmpty()).toBe(true);
-    expect(state.inputRequestBuffer.lookup(VALID_TRON_WITHDRAW.inIndex).action).toBe(
-      Action.tronDeposit,
-    );
-  });
-
-  it("refuses before initialise", async () => {
-    const contract = new Contract<VaultPrivateState>(witnesses);
-    const { currentContractState } = await contract.initialState(
-      createConstructorContext<VaultPrivateState>(createVaultPrivateState(SECRET_KEY), CPK),
-      DEPLOYER_COMMITMENT,
-      { bytes: hexToBytes(SIGNET_ADDRESS) },
-    );
-    await expect(
-      contract.circuits.refundUnsentTronWithdraw(
-        contextOf(currentContractState, SECRET_KEY, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Not initialised/);
-  });
-
-  it("refuses an index that holds no Tron withdrawal", async () => {
-    const { contract, ctx } = await deployInitialised();
-    await expect(
-      contract.circuits.refundUnsentTronWithdraw(
-        atBlockTime(ctx, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/Tron withdrawal not open/);
-  });
-
-  it.each([
-    ["understates", -1n],
-    ["overstates", 1n],
-  ] as const)("refuses a witness that %s the expiration's seconds", async (_name, offset) => {
-    const { contract, ctx } = await deployInitialised();
-    const unsent = await unsentTronWithdraw(contract, ctx, UnsentStage.Flushed);
-    const lying = new Contract<VaultPrivateState>({
-      ...witnesses,
-      secondsOfMillis: ({ privateState }, millis): [VaultPrivateState, bigint] => [
-        privateState,
-        millis / 1000n + offset,
-      ],
-    });
-    await expect(
-      lying.circuits.refundUnsentTronWithdraw(
-        atBlockTime(unsent, SEND_CLOSED_TIME),
-        VALID_TRON_WITHDRAW.inIndex,
-        MINT_NONCE,
-      ),
-    ).rejects.toThrow(/expirationSeconds is not the expiration in whole seconds/);
-  });
-});
+// A Tron attestation at or below the lastSeen the flush recorded (TRON_START_HEIGHT) is
+// stale: it is queued as unviable whatever kind the MPC signed, and refunds the amount.
+// One block above, the signed kind stands.
+const TRON_STALE_CASES = [
+  {
+    name: "an executed true at lastSeen",
+    height: TRON_START_HEIGHT,
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_TRUE,
+    queuedKind: OutputKind.unviable,
+  },
+  {
+    name: "an executed true below lastSeen",
+    height: TRON_START_HEIGHT - 1n,
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_TRUE,
+    queuedKind: OutputKind.unviable,
+  },
+  {
+    name: "an executed true at an EVM height",
+    height: EVM_ATTESTED_HEIGHT,
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_TRUE,
+    queuedKind: OutputKind.unviable,
+  },
+  {
+    name: "a failed at lastSeen",
+    height: TRON_START_HEIGHT,
+    outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
+    queuedKind: OutputKind.unviable,
+  },
+  {
+    name: "an unviable below lastSeen",
+    height: TRON_START_HEIGHT - 1n,
+    outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
+    queuedKind: OutputKind.unviable,
+  },
+  {
+    name: "an executed true one block above lastSeen",
+    height: TRON_START_HEIGHT + 1n,
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_TRUE,
+    queuedKind: OutputKind.executed,
+  },
+] as const;
 
 describe("Tron withdraw attestations", () => {
+  it.each(TRON_STALE_CASES)(
+    "queues $name with its settling kind and settles it",
+    async ({ height, outputKind, signedOutput, queuedKind }) => {
+      const { contract, ctx } = await deployInitialised();
+      const { context: sent, requestId } = await sentTronWithdraw(
+        contract,
+        ctx,
+        VALID_TRON_WITHDRAW,
+      );
+      const queued = (
+        await contract.circuits.queueAttestation(
+          sent,
+          respond(requestId, outputKind, signedOutput, height),
+        )
+      ).context;
+      expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(queuedKind);
+
+      const attested = await flush(contract, queued, [], [requestId]);
+      const presented = queuedKind === OutputKind.executed ? signedOutput : OUTPUT_IGNORED;
+      const settled = (
+        await contract.circuits.completeTronWithdraw(attested, requestId, presented, MINT_NONCE)
+      ).context;
+      expect(shieldedMintsSince(attested, settled)).toEqual(
+        queuedKind === OutputKind.executed ? [] : [[TRC20_MINT_KEY, AMOUNT]],
+      );
+      expect(ledgerOf(settled).tronLastSeen).toBe(
+        height > TRON_START_HEIGHT ? height : TRON_START_HEIGHT,
+      );
+      expect(ledgerOf(settled).bidirectionalTronWithdrawMap.isEmpty()).toBe(true);
+      expect(ledgerOf(attested).openTronRequestIds.member(requestId)).toBe(true);
+      expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
+    },
+  );
+
   it.each([
-    ["at the Tron height the flush recorded", TRON_START_HEIGHT],
-    ["at an EVM height", EVM_ATTESTED_HEIGHT],
-  ] as const)("refuses one %s as stale", async (_name, height) => {
-    const { contract, ctx } = await deployInitialised();
-    const { context: sent, requestId } = await sentTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW);
-    await expect(
-      contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, OutputKind.executed, OUTPUT_TRUE, height),
-      ),
-    ).rejects.toThrow(/Stale attestation/);
-  });
+    ["at its lastSeen", EVM_START_HEIGHT],
+    ["below its lastSeen", EVM_START_HEIGHT - 1n],
+  ] as const)(
+    "still refuses an Ethereum withdrawal's attestation %s as stale",
+    async (_name, height) => {
+      const { contract, ctx } = await deployInitialised();
+      const started = (
+        await contract.circuits.startWithdraw(
+          ctx,
+          50n,
+          { erc20Address: ERC20, amount: AMOUNT, destEvmAddress: DEST_TRON },
+          vaultCoin(AMOUNT, ERC20_COLOR),
+        )
+      ).context;
+      const flushed = await flush(contract, started, [50n], []);
+      const sent = (
+        await contract.circuits.sendWithdraw(
+          flushed,
+          flushedRequestIndex(ledgerOf(flushed), Action.withdraw, 50n),
+        )
+      ).context;
+      const evmId = first(ledgerOf(sent).bidirectionalWithdrawMap, "EVM withdraw")[0];
+      await expect(
+        contract.circuits.queueAttestation(
+          sent,
+          respond(evmId, OutputKind.unviable, OUTPUT_EMPTY, height),
+        ),
+      ).rejects.toThrow(/Stale attestation/);
+    },
+  );
 
   it("refuses an attestation signed by another key", async () => {
     const { contract, ctx } = await deployInitialised();
@@ -1457,8 +1398,106 @@ describe("Tron withdraw attestations", () => {
   });
 });
 
-describe("setGasParams: the Tron fee limits", () => {
-  it("accepts the int64 maximum for every action", async () => {
+/**
+ * Re-enter `ctx`'s state as the withdrawer, about to call completeTronWithdraw, with its
+ * outputRequestBuffer replaced by `buffer`'s: no sequence of circuit calls re-stamps an
+ * open entry's lastSeen, so the settle's own stale branch is reached only this way.
+ */
+const withOutputRequestBufferOf = (ctx: VaultContext, buffer: VaultContext): VaultContext => {
+  const path = compiledFieldIndex("outputRequestBuffer");
+  const read = (node: StateValue, at: readonly number[]): StateValue =>
+    at.reduce((parent, index) => {
+      const child = parent.asArray()?.at(index);
+      if (!child) throw new Error(`no ledger node at index ${String(index)}`);
+      return child;
+    }, node);
+  const replaced = (node: StateValue, at: readonly number[], value: StateValue): StateValue => {
+    const [index, ...rest] = at;
+    if (index === undefined) return value;
+    const children = node.asArray();
+    if (!children) throw new Error("a ledger path runs through a node that is not an array");
+    return children.reduce(
+      (rebuilt, child, i) => rebuilt.arrayPush(i === index ? replaced(child, rest, value) : child),
+      StateValue.newArray(),
+    );
+  };
+  const value = read(buffer.callContext.currentQueryContext.state.state, path);
+  return createCircuitContext({
+    circuitId: "completeTronWithdraw",
+    contractAddress: VAULT_ADDRESS,
+    coinPublicKeyOrZswapState: CPK,
+    contractState: new ChargedState(
+      replaced(ctx.callContext.currentQueryContext.state.state, path, value),
+    ),
+    privateState: createVaultPrivateState(SECRET_KEY),
+    parentBlockHash: BLOCK_HASH,
+    crossContract: signetCrossContract,
+    time: NOW,
+  });
+};
+
+describe("completeTronWithdraw: a stale attestation at the settle", () => {
+  it("settles a flushed executed attestation at its entry's lastSeen as unviable and refunds", async () => {
+    // Queueing already turns such an attestation unviable, so the entry comes from a vault
+    // that flushed the same withdrawal after folding the attestation's height.
+    const { contract, ctx } = await deployInitialised();
+    const { context: sent, requestId } = await sentTronWithdraw(contract, ctx, VALID_TRON_WITHDRAW);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+
+    const later = await deployInitialised();
+    const other = await sentTronWithdraw(contract, later.ctx, {
+      ...VALID_TRON_WITHDRAW,
+      inIndex: 60n,
+      tronTx: { ...VALID_TRON_WITHDRAW.tronTx, timestamp: ms(NOW - 7) },
+    });
+    const otherAttested = await attest(
+      contract,
+      other.context,
+      respond(other.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    const otherSettled = (
+      await contract.circuits.completeTronWithdraw(
+        otherAttested,
+        other.requestId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+      )
+    ).context;
+    const laterFlushed = await flushedTronWithdraw(contract, otherSettled, VALID_TRON_WITHDRAW);
+
+    const restamped = withOutputRequestBufferOf(attested, laterFlushed.context);
+    expect(ledgerOf(restamped).outputRequestBuffer.lookup(laterFlushed.outIndex).lastSeen).toBe(
+      TRON_ATTESTED_HEIGHT,
+    );
+    expect(ledgerOf(restamped).outputAttestationBuffer.lookup(requestId)).toMatchObject({
+      blockHeight: TRON_ATTESTED_HEIGHT,
+      outputKind: OutputKind.executed,
+    });
+
+    const settled = (
+      await contract.circuits.completeTronWithdraw(restamped, requestId, OUTPUT_TRUE, MINT_NONCE)
+    ).context;
+    expect(shieldedMintsSince(restamped, settled)).toEqual([[TRC20_MINT_KEY, AMOUNT]]);
+    expect(ledgerOf(settled).openTronRequestIds.member(requestId)).toBe(false);
+  });
+});
+
+describe("the compiled contract", () => {
+  it("has no unsent-refund circuit, no window margins and no window witness", () => {
+    const contract = new Contract<VaultPrivateState>(witnesses);
+    expect(Object.keys(contract.circuits)).toContain("completeTronWithdraw");
+    expect(Object.keys(contract.circuits)).not.toContain("refundUnsentTronWithdraw");
+    expect(Object.keys(pureCircuits)).not.toContain("tronWithdrawSendMinRemainingSeconds");
+    expect(Object.keys(witnesses)).toEqual(["callerSecretKey"]);
+  });
+});
+
+describe("setGasParams: the Tron fee limit", () => {
+  it("accepts the int64 maximum", async () => {
     const { contract, ctx } = await deployInitialised();
     const limits: VaultTronFeeLimits = {
       withdraw: INT64_MAX,

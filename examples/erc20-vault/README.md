@@ -35,13 +35,8 @@ action.
 | [`flushQueue`](docs/contention-handling.md#the-flush) | The only writer of `globalLastSeen` and `tronLastSeen` after `initialise` and of `vaultAccountNonce`: moves up to 10 queued requests and attestations into the output buffers, assigning each vault-signed request the vault account's next EVM nonce. Anyone may submit it. |
 | [`queueAttestation`](docs/contention-handling.md#why-the-queue-needs-no-output) | Verify an MPC attestation's signature over the output width and hash it carries, and queue it for the flush, whatever the output's width. Anyone may submit one. |
 | [`startDeposit`](docs/deposit/deposit.md) → [`sendDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** The depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
-| `startTronDeposit` → `sendTronDeposit` → `completeTronDeposit` | The deposit from Tron: the depositor's derived Tron account (the same key as their EVM account) transfers `amount·factor` base units of a TRC-20 to the vault's Tron account, `tronAddress(vaultEvmAddress)`, under the reference block, validity window and fee limit the depositor chose, and `completeTronDeposit` mints `amount` coin units of the shielded Tron vault token when the MPC attests the transfer executed. The MPC attests the transfer's bool return, and `completeTronDeposit` mints only when it matches the expected result. |
-| `startTronWithdraw` → `sendTronWithdraw` → `completeTronWithdraw` | The withdrawal to Tron, the ETH withdrawal's twin: `startTronWithdraw` burns the surrendered Tron vault coin, the vault's Tron account, `tronAddress(vaultEvmAddress)`, transfers `amount·factor` base units of the TRC-20 under the reference block and validity window the withdrawer chose and the vault's withdraw fee limit, and `completeTronWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it moved nothing (see [Tron withdrawals](#tron-withdrawals)). |
-| `refundUnsentTronWithdraw` / `refundUnsentTronSupply` / `refundUnsentTronRedeem` | The requester takes back a Tron withdrawal, supply or redeem nobody sent in time: once the block time reaches the point from which the action's send refuses it, the request is removed from the request buffers and the burned amount re-minted, with the fee kept and its request id still used (see [Tron withdrawals](#tron-withdrawals)). |
-| `setTronLendPair` | Deployer-gated and one-shot: pairs a listed Tron underlying with its listed ERC-4626 share token, and sets `tronLendMinSupply`, the smallest supply in underlying coin units (see [Tron lending](#tron-lending)). |
-| `startTronApprove` → `sendTronApprove` → `completeTronApprove` | Deployer-gated: the vault's Tron account grants the pinned share token an unlimited allowance on the pinned underlying, which Tron supplies draw on. |
-| `startTronSupply` → `sendTronSupply` → `completeTronSupply` | The Tron twin of supply: `startTronSupply` burns the surrendered underlying coin, the vault's Tron account calls the share token's `deposit(amount·factor, vault)`, and `completeTronSupply` mints the attested shares floored to share coin units, or re-mints the amount when the MPC attests the deposit failed or unviable (see [Tron lending](#tron-lending)). |
-| `startTronRedeem` → `sendTronRedeem` → `completeTronRedeem` | The return leg: `startTronRedeem` burns the surrendered share coin, the vault's Tron account calls `redeem(shares·factor, vault, vault)`, and `completeTronRedeem` mints the attested assets floored to underlying coin units, or re-mints the shares when the MPC attests the redeem failed or unviable. |
+| `startTronDeposit` → `sendTronDeposit` → `completeTronDeposit` | The deposit from Tron: the depositor's derived Tron account (the same key as their EVM account) transfers a TRC-20 to the vault's Tron account, `tronAddress(vaultEvmAddress)`, under the reference block, validity window and fee limit the depositor chose, and `completeTronDeposit` mints the shielded Tron vault token when the MPC attests the transfer executed. The MPC attests the transfer's bool return, and `completeTronDeposit` mints only when it matches the expected result. |
+| `startTronWithdraw` → `sendTronWithdraw` → `completeTronWithdraw` | The withdrawal to Tron, the ETH withdrawal's twin: `startTronWithdraw` burns the surrendered Tron vault coin, the vault's Tron account, `tronAddress(vaultEvmAddress)`, transfers the TRC-20 under the reference block and validity window the withdrawer chose and the vault's fee limit, and `completeTronWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it moved nothing (see [Tron withdrawals](#tron-withdrawals)). |
 | [`startWithdraw`](docs/withdraw/withdraw.md) → [`sendWithdraw`](docs/withdraw/withdraw.md) → [`completeWithdraw`](docs/withdraw/withdraw.md) | The other direction, plus the coin-spend-as-authorisation pattern: `startWithdraw` burns the surrendered vault coin, the vault's account transfers the ERC20, and `completeWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it returned false. |
 | `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on (see [Vault-signed requests](docs/contention-handling.md#vault-signed-requests)). |
 | [`startSwap`](docs/swap/swap.md) → [`sendSwap`](docs/swap/swap.md) → [`completeSwap`](docs/swap/swap.md) | `exactOutputSingle` on the pinned router: `startSwap` burns the surrendered `erc20AddressIn` coin, and `completeSwap` mints the exact `amountOut` of `erc20AddressOut` plus the unspent input as change, or re-mints the surrendered coin when the MPC attests the swap failed or unviable. |
@@ -78,37 +73,30 @@ MPC never attests it. A transaction that never lands expires, the MPC attests
 it unviable, and `completeTronWithdraw` refunds the amount, so Tron needs no
 nonce replacement.
 
-The MPC answers only a window still open at the block of the send and closing
-within 24 hours of it, and drops any other request for good. So the vault
-checks the window against the block time before the MPC sees the request:
-`startTronWithdraw` requires `tronStartMinRemainingSeconds()` left
-before the expiration (room for the flush and the send) and the expiration at
-least `tronCapMarginSeconds()` inside the 24 hour cap, and
-`sendTronWithdraw` requires `tronSendMinRemainingSeconds()` left. Both
-hold at the block that includes the call, not when it is proved, so leave room
-for proving and inclusion: a start that lands too late fails with nothing
-burned. A refused send writes nothing, so a withdrawal nobody sent in time stays queued
-or flushed with its coin burned. From the first block time at which
-`sendTronWithdraw` refuses it, the expiration's whole seconds minus
-`tronSendMinRemainingSeconds()`, the withdrawer calls
-`refundUnsentTronWithdraw` with the withdrawal's input index: it removes the
-withdrawal and re-mints the burned amount, and keeps the fee as a failed
-withdrawal does. The ledger keeps the send and the refund apart: the refund
-needs the request unsent, and the send needs the flushed entry the refund
-removes. Tron has no nonce, so the same fields name the same Tron transaction,
-which Tron takes only once. The transfer therefore carries one more calldata
-word after its ABI arguments, the request's ownership commitment, so every
-withdrawal names its own transaction and a copy of someone's public start can
-neither hold it back nor strand it. A TRC-20 whose ABI decoder refused trailing
-calldata would fail every withdrawal, which is refunded, fee kept, so its
-deposits could never leave the vault: list only tokens that accept it, as Tron
-USDT does. The vault keeps no record of used fields: a client that repeats an
-earlier request's input index, window, arguments and fee limit under the same key gets a
-transaction Tron refuses, and that request's coin is left with nothing to
-settle it. Pick a fresh input index for every request. Every other request the
-vault's Tron account signs (approve, supply, redeem) takes the same window, the
-same checks and the same margins, and a supply or redeem nobody sent in time is
-refunded the same way, by `refundUnsentTronSupply` or `refundUnsentTronRedeem`.
+The vault never compares the window with the block time, at the start or at
+the send: `startTronWithdraw` checks only that Tron can encode the fields
+(int64 times, an expiration after the timestamp), and anyone may call
+`sendTronWithdraw` at any time. `completeTronWithdraw` is the only way a
+withdrawal ends. A transaction whose window closed before the send, or before
+it reached the chain, can never land: the MPC attests it unviable and
+`completeTronWithdraw` re-mints the amount, keeping the fee as a failed
+withdrawal does. That answer can come from a block at or below the `lastSeen`
+the flush recorded, and the vault settles such a stale Tron attestation as
+unviable whatever kind the MPC signed (see
+[The last seen height](docs/contention-handling.md#the-last-seen-height)).
+Tron has no nonce, so the same fields name the same Tron transaction, which
+Tron takes only once, and its request id is known at the start. The vault
+records the request id of every Tron withdrawal in flight in
+`openTronRequestIds` from its start to its complete, and refuses a start whose
+request id is already there, before the coin is touched: a copy of someone's
+public start can neither hold the original back nor share its request id.
+Two starts that differ in any transaction field (token, amount, destination,
+reference block, window or fee limit) never block each other. A refused
+client picks another timestamp, as the flow in
+[`start-tron-withdraw.ts`](integration-tests/src/flows/start-tron-withdraw.ts)
+does. Once a withdrawal has completed, an identical one is accepted, but Tron
+already took its transaction: its only answer is the earlier one, at or below
+its `lastSeen`, so it settles as unviable and is refunded, fee kept.
 
 The vault's Tron account signs and pays every withdrawal, approve, supply and
 redeem: fund `tronAddress(vaultEvmAddress)` with TRX, which the network burns
@@ -535,18 +523,15 @@ Three vault-specific points:
   (see [Contention handling](docs/contention-handling.md#buffers)).
 - The contract package exports each event map's resolved ledger-tree path
   (`VAULT_DEPOSIT_REQUESTS_PATH`, `VAULT_WITHDRAW_REQUESTS_PATH`,
-  `VAULT_TRON_DEPOSIT_REQUESTS_PATH`, `VAULT_TRON_WITHDRAW_REQUESTS_PATH`,
-  `VAULT_TRON_APPROVE_REQUESTS_PATH`, `VAULT_TRON_SUPPLY_REQUESTS_PATH`,
-  `VAULT_TRON_REDEEM_REQUESTS_PATH`, `VAULT_APPROVE_REQUESTS_PATH`,
-  `VAULT_REPLACE_NONCE_REQUESTS_PATH`, `VAULT_SWAP_REQUESTS_PATH`,
-  `VAULT_SUPPLY_REQUESTS_PATH`, `VAULT_REDEEM_REQUESTS_PATH`) so off-chain
-  readers cannot drift from them.
-  The vault has 54 ledger fields, past the 15-field flat limit, so the
+  `VAULT_TRON_DEPOSIT_REQUESTS_PATH`, `VAULT_TRON_WITHDRAW_REQUESTS_PATH`, `VAULT_APPROVE_REQUESTS_PATH`, `VAULT_REPLACE_NONCE_REQUESTS_PATH`,
+  `VAULT_SWAP_REQUESTS_PATH`, `VAULT_SUPPLY_REQUESTS_PATH`,
+  `VAULT_REDEEM_REQUESTS_PATH`) so off-chain readers cannot drift from them.
+  The vault has 46 ledger fields, past the 15-field flat limit, so the
   compiler chunks the state tree from the last field back: chunk 0 holds
-  fields 0–8, chunks 1, 2 and 3 hold fields 9–23, 24–38 and 39–53, and every
+  field 0, chunks 1, 2 and 3 hold fields 1–15, 16–30 and 31–45, and every
   path is depth 2. The
-  deposit map has the path `[2, 6]`, and `sendDeposit` packs
-  `requestsPathDepth` 2 + `requestsPath` [2, 6, 0, 0] into its notification.
+  deposit map has the path `[2, 14]`, and `sendDeposit` packs
+  `requestsPathDepth` 2 + `requestsPath` [2, 14, 0, 0] into its notification.
   The compiler records the same paths as each field's "index" in the compiled
   `contract-info.json`, and a ledger declaration change re-chunks the tree, so
   re-read them there and update every notification vector in the same change.
@@ -622,7 +607,9 @@ the flush moves it, and every attestation for that request must exceed that
 recorded height (see [The last seen height](docs/contention-handling.md#the-last-seen-height)).
 The deploy tooling passes `EVM_START_HEIGHT` when set, otherwise the latest
 block `EVM_RPC_URL` reports, and zero when neither is set. `tronHeight` seeds
-`tronLastSeen`, the same bound for Tron requests: `TRON_START_HEIGHT` when set,
+`tronLastSeen`, the same bound for Tron requests, except that a Tron
+attestation at or below it settles as unviable instead of being refused:
+`TRON_START_HEIGHT` when set,
 otherwise the latest block `TRON_RPC_URL` reports (`/wallet/getnowblock`), and
 zero when neither is set. `tronUsdt` seeds `tronUsdtAddress`, the TRC-20 whose
 transfer must return false: `TRON_USDT_ADDRESS` (base58 or 20-byte hex), else
@@ -976,7 +963,7 @@ an unattended/backgrounded run.
 
 ## Deploying
 
-The contract has 50 circuits and their verifier keys do not fit in one block, so
+The contract has 36 circuits and their verifier keys do not fit in one block, so
 a deploy is two phases:
 
 1. The base transaction registers the whole ledger state and ONE small circuit.
@@ -1158,13 +1145,12 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `tron-deposit-expiry-e2e` | 1 | A signed Tron deposit left unbroadcast past its expiration is attested unviable and closes with no mint | `TRON_EXPIRY_DEPOSIT_REQUEST_ID` |
 | `tron-deposit-claimant-not-caller` | 1 | `completeTronDeposit` can direct the mint to a different wallet's coin public key | `TRON_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
 | `tron-false-claimer` | 3 | A Tron deposit recorded for identity A is NOT claimable by identity B, and the rightful identity then claims it | `TRON_FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
-| `tron-withdraw-e2e` | 4 | A full Tron withdraw round trip pays the recipient on Tron and keeps the burn, and a withdrawal left unsent until `sendTronWithdraw` refuses it is refunded by `refundUnsentTronWithdraw`, fee kept (it waits out a 12 minute window) | none |
-| `tron-lend-e2e` | 7 | The deployer lists the test ERC-4626 with factor 10^12, pairs it with the USDT-like TRC-20 and approves it; a supply mints the attested shares (above `2^64` share base units) floored to coin units, a withdrawal of share coins moves `units·10^12` shares on Tron, a redeem after donated yield mints more than the redeemed shares' principal, and a supply left unsent is refunded by `refundUnsentTronSupply`, fee kept (it waits out a 12 minute window) | none |
+| `tron-withdraw-e2e` | 4 | A full Tron withdraw round trip pays the recipient on Tron and keeps the burn, and a signed withdrawal left unbroadcast past its expiration is attested unviable and `completeTronWithdraw` re-mints the amount, fee kept (it waits out a 10 minute window) | none |
 | `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
 
-166 tests total across these specs (137 in the fourteen EVM specs, 29 in the
-nine Tron specs). The ten offline specs (64 tests, no stack needed) are not
-pinned and run after them, so a full run reports 230. The
+159 tests total across these specs (137 in the fourteen EVM specs, 22 in the
+eight Tron specs). The eight offline specs (61 tests, no stack needed) are not
+pinned and run after them, so a full run reports 220. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
@@ -1234,6 +1220,21 @@ three things:
 The vault is a reference implementation. The limitations below apply to its
 code as written. A vault built from it can support more tokens if it changes
 that code.
+
+## Seeding the Tron Start Height
+
+`initialise` takes `tronHeight` from the operator and does not check it (see
+[setup step 4](#setup-step-4-pin-the-derived-addresses-and-the-response-key)).
+It must not be above the latest block of the Tron network the MPC watches. A
+Tron answer at or below the height a request recorded at its flush settles as
+unviable and refunds the requester, whatever the MPC signed. While the start
+height is above the chain's height, every answer is at or below it, so a
+withdrawal that paid out on Tron is refunded as well, and a deposit does not
+mint.
+
+The deploy tooling reads the height from `TRON_RPC_URL`. Point it at the Tron
+network the MPC watches, or set `TRON_START_HEIGHT` to a height on that
+network.
 
 ## Fee Setting
 
@@ -1434,7 +1435,7 @@ prefix. The tag carries the example name, the npm version does not:
 
 ## A note on package size
 
-The package ships the verifier keys of the vault's 50 circuits, which also go
+The package ships the verifier keys of the vault's 36 circuits, which also go
 on-chain, and publishes their prover keys nowhere: the package packs to well
 under a megabyte, and the workflow logs the packed and unpacked size before it
 publishes anything.
@@ -1467,7 +1468,7 @@ It compiles the shipped `src/erc20-vault.compact` with the pinned compiler
 manifest, and writes:
 
 ```
-public/keys/<circuit>.prover, <circuit>.verifier    the vault's 50 circuits
+public/keys/<circuit>.prover, <circuit>.verifier    the vault's 36 circuits
 public/zkir/<circuit>.bzkir
 public/compiler/contract-manifest.json, contract-info.json
 public/signet/{keys,zkir,compiler}/...              the signet callee, copied from @sig-net/midnight-signer

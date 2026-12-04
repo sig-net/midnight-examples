@@ -1,4 +1,4 @@
-import { requestIdBytes, tronAddressFromEvm } from "@sig-net/midnight";
+import { OutputKind, requestIdBytes, tronAddressFromEvm } from "@sig-net/midnight";
 import {
   readVaultLedger,
   VAULT_TRON_WITHDRAW_REQUESTS_PATH,
@@ -8,12 +8,16 @@ import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { refundUnsentTronWithdraw } from "../src/flows/refund-unsent-tron-withdraw.ts";
-import { queueTronWithdraw, sendTronWithdraw } from "../src/flows/start-tron-withdraw.ts";
+import { broadcastTron } from "../src/flows/broadcast-tron.ts";
+import { settleTronWithdraw } from "../src/flows/complete-tron-withdraw.ts";
+import { pollTronRespondBidirectional } from "../src/flows/poll-tron-respond-bidirectional.ts";
+import { pollTronSignedTransaction } from "../src/flows/poll-tron-signature-response.ts";
+import { startTronWithdraw } from "../src/flows/start-tron-withdraw.ts";
 import { runTronDepositRoundTrip } from "../src/flows/tron-deposit-round-trip.ts";
 import { tronRefundOpensAtMs } from "../src/flows/tron-vault-request.ts";
 import { runTronWithdrawRoundTrip } from "../src/flows/tron-withdraw-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import { getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
 import { createVaultSession } from "../src/vault-session.ts";
@@ -25,9 +29,8 @@ const env = injectE2eEnv();
 const session = createVaultSession(env, "user");
 
 const WITHDRAW_AMOUNT = 400_000n;
-// Two minutes above the start's tronStartMinRemainingSeconds(), which the block
-// including the start must still clear after proving: the refund spec waits out most of it.
-const REFUND_WINDOW_MS = 12n * 60_000n;
+// The expiry spec waits out the whole window before the MPC attests it unviable.
+const EXPIRY_WINDOW_MS = 600_000n;
 
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
@@ -141,7 +144,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
     );
 
     it(
-      "a withdrawal nobody sent before its window closed to sends is refunded, fee kept",
+      "a signed withdrawal left unbroadcast past its expiration is attested unviable and refunded, fee kept",
       async () => {
         const context = await session.vaultContext();
         const t = await tron();
@@ -157,31 +160,47 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         const coinsBefore =
           (await wallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
 
-        const queued = await queueTronWithdraw(context, t, {
+        const requestId = await startTronWithdraw(context, t, {
           amount: WITHDRAW_AMOUNT,
           destTronAddress: tronAddressFromEvm(crypto.getRandomValues(new Uint8Array(20))),
-          windowMs: REFUND_WINDOW_MS,
+          windowMs: EXPIRY_WINDOW_MS,
         });
-        const opensAt = tronRefundOpensAtMs(queued.window.expiration);
-        await new Promise((resolve) => setTimeout(resolve, Number(opensAt) - Date.now()));
-        await expect(sendTronWithdraw(context, queued)).rejects.toThrow(/too close/);
-        await refundUnsentTronWithdraw(context, { inIndex: queued.inIndex });
 
+        const outcome = await withTronBlockPusher(t.tronRpcUrl, t.funder, async () => {
+          const signed = await pollTronSignedTransaction(context, {
+            requestId,
+            requestsPath: VAULT_TRON_WITHDRAW_REQUESTS_PATH,
+            intervalMs: 1000,
+            timeoutMs: POLL_TIMEOUT_MS,
+            mpcRootPublicKey: t.mpcRootPublicKey,
+          });
+          const attested = await pollTronRespondBidirectional(context, t, {
+            requestId,
+            requestsPath: VAULT_TRON_WITHDRAW_REQUESTS_PATH,
+            intervalMs: 1000,
+            timeoutMs: POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS),
+          });
+          await expect(
+            broadcastTron(t, { ...signed, timeoutMs: MINUTE }),
+            "the node refuses an expired transaction",
+          ).rejects.toThrow(/Tron node refused the transaction: TRANSACTION_EXPIRATION_ERROR/);
+          return attested;
+        });
+        expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.unviable]);
+
+        await settleTronWithdraw(context, outcome);
         const after = await readVaultLedger(
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
-        expect(after.outputRequestBuffer.member(queued.outIndex)).toBe(false);
-        expect(after.bidirectionalTronWithdrawMap.member(requestIdBytes(queued.requestId))).toBe(
-          false,
-        );
-        const fee = vaultTronTokenConfig(after, t.trc20Address).fees.withdraw;
+        expect(after.bidirectionalTronWithdrawMap.member(requestIdBytes(requestId))).toBe(false);
+        const fee = vaultTronTokenFees(after, t.trc20Address).withdraw;
         await waitForFacadeState(
           wallet.facade,
           (synced) => (synced.shielded.balances[color] ?? 0n) === coinsBefore - fee,
         );
       },
-      Number(REFUND_WINDOW_MS) + 15 * MINUTE,
+      3 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 15 * MINUTE,
     );
   },
 );

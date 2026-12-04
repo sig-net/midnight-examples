@@ -5,8 +5,7 @@
 // derived Tron account (path "vault") under the vault's withdraw fee limit. Tron has no nonce: the
 // transaction names a solidified reference block and expires, so the withdrawer picks the
 // window, and a transaction that never lands is attested unviable and refunded. The
-// settle side lives in complete-tron-withdraw.ts, and the refund of a withdrawal nobody
-// sent in time in refund-unsent-tron-withdraw.ts.
+// settle side lives in complete-tron-withdraw.ts.
 import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
 import {
   calculateRequestId,
@@ -42,6 +41,23 @@ import {
 } from "./tron-vault-request.ts";
 import { flushUntil } from "./vault-queue.ts";
 
+/** The validity window a withdrawal asks for by default: one hour from its timestamp. */
+export const TRON_WITHDRAW_WINDOW_MS = 3_600_000n;
+
+/** How many timestamps {@link queueTronWithdraw} tries while its request is in flight. */
+export const TRON_WITHDRAW_START_ATTEMPTS = 5;
+
+// The vault's refusal of a start whose Tron request is already in flight.
+const IN_FLIGHT_ERROR = "Identical request in flight";
+
+/** The withdrawer's TaPoS reference and validity window, in Tron's milliseconds. */
+export interface TronTxWindow {
+  readonly refBlockBytes: Uint8Array;
+  readonly refBlockHash: Uint8Array;
+  readonly timestamp: bigint;
+  readonly expiration: bigint;
+}
+
 /** Options for {@link queueTronWithdraw}. */
 export interface StartTronWithdrawOptions extends TronWindowOptions {
   /** Withdraw amount in the TRC-20's coin units: the transfer moves amount·factor base units. */
@@ -50,21 +66,69 @@ export interface StartTronWithdrawOptions extends TronWindowOptions {
   readonly destTronAddress: Uint8Array;
   /** The TRC-20, as 20 EVM-form bytes. Defaults to the context's TRC-20. */
   readonly tokenAddress?: Uint8Array;
+  /** The window, counted from the timestamp. Defaults to {@link TRON_WITHDRAW_WINDOW_MS}. */
+  readonly windowMs?: bigint;
+  /** Exact reference and window fields, used verbatim instead of a fresh window. */
+  readonly window?: TronTxWindow;
+}
+
+/** A started and flushed Tron withdrawal, ready for {@link sendTronWithdraw}. */
+export interface QueuedTronWithdraw {
+  /** The request id the send records, computed off-chain from the arguments the start stored. */
+  readonly requestId: RequestIdHex;
+  readonly outIndex: Uint8Array;
+  readonly window: TronTxWindow;
+}
+
+// The record `sendTronWithdraw` stores for these arguments: the vault's own path, the
+// Tron routing, and `transfer(destination, amount)` on the token, under the window and fee
+// limit the start stored, both read back from its args.
+function expectedTronWithdrawRecord(
+  context: VaultContext,
+  tokenAddress: Uint8Array,
+  options: StartTronWithdrawOptions,
+  stored: TronWithdrawArgs,
+): SignBidirectionalEvent<TronTriggerSmartContractTxParams> {
+  return {
+    sender: { bytes: hexToBytes(stripHexPrefix(context.vaultContractAddress)) },
+    keyVersion: SIGNET_DEFAULT_KEY_VERSION,
+    path: VAULT_PATH_BYTES,
+    ...TRON_TRANSFER_RESULT_MPC_ROUTING,
+    txParamType: TxParamType.tronTriggerSmartContract,
+    txParams: {
+      ...stored.tx,
+      contractAddress: tronAddressFromEvm(tokenAddress),
+      callValue: 0n,
+      calldata: {
+        is_some: true,
+        value: {
+          selector: ERC20_TRANSFER_SELECTOR,
+          noWords: 2n,
+          words: [
+            evmAddressAbiWord(options.destTronAddress.subarray(1)),
+            numericAbiWord(options.amount),
+          ],
+        },
+      },
+    },
+  };
 }
 
 /**
  * Queue a Tron withdrawal with `startTronWithdraw` under a fresh input index and flush it.
  * The window is fresh unless `options.window` names one: a timestamp of now on the
- * solidified head, which cannot be reorganised away, expiring `windowMs` later. The start's
- * binding word (its ownership commitment) makes the transfer this request's own, so the
- * fresh input index is what keeps it from repeating an earlier Tron transaction.
+ * solidified head, which cannot be reorganised away, expiring `windowMs` later. The vault
+ * refuses a start whose Tron request is already in flight; a fresh window then retries
+ * with its timestamp one millisecond later, up to {@link TRON_WITHDRAW_START_ATTEMPTS}
+ * times, while an `options.window` is used verbatim and its refusal thrown.
  *
  * @param context - The flow context
  * @param tron - The Tron context
  * @param options - The withdraw arguments
  * @returns The request id the send records, the flushed entry's index and the window
  * @throws {Error} If an option is invalid, the vault is uninitialised or does not allow the
- *   TRC-20, or the caller's shielded balance cannot cover the amount plus the fee
+ *   TRC-20, the caller's shielded balance cannot cover the amount plus the fee, or the
+ *   request stays in flight through every attempt
  */
 export async function queueTronWithdraw(
   context: VaultContext,
@@ -100,27 +164,41 @@ export async function queueTronWithdraw(
     value: options.amount + fee,
   };
   const inIndex = newInputIndex();
-  const queued = await submitCallTx(context.providers, {
-    ...createCallTxOptions(
-      vaultCompiledContract,
-      "startTronWithdraw",
-      context.vaultContractAddress,
-      VAULT_PRIVATE_STATE_ID,
-      feeRecipientEncryptionMapping(state),
-      [
-        inIndex,
-        {
-          tokenAddress,
-          amount: options.amount,
-          destTronAddress: options.destTronAddress.subarray(1),
-        },
-        window,
-        coin,
-      ],
-    ),
-    privateStateId: VAULT_PRIVATE_STATE_ID,
-  });
-  console.log(`Tron withdraw queued in tx ${queued.public.txId}`);
+  const submitStart = (startWindow: TronTxWindow) =>
+    submitCallTx(context.providers, {
+      ...createCallTxOptions(
+        vaultCompiledContract,
+        "startTronWithdraw",
+        context.vaultContractAddress,
+        VAULT_PRIVATE_STATE_ID,
+        feeRecipientEncryptionMapping(state),
+        [
+          inIndex,
+          {
+            tokenAddress,
+            amount: options.amount,
+            destTronAddress: options.destTronAddress.subarray(1),
+          },
+          startWindow,
+          coin,
+        ],
+      ),
+      privateStateId: VAULT_PRIVATE_STATE_ID,
+    });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const queued = await submitStart(window);
+      console.log(`Tron withdraw queued in tx ${queued.public.txId}`);
+      break;
+    } catch (error) {
+      const inFlight = error instanceof Error && error.message.includes(IN_FLIGHT_ERROR);
+      if (!inFlight || options.window !== undefined || attempt >= TRON_WITHDRAW_START_ATTEMPTS) {
+        throw error;
+      }
+      console.log(`Tron withdraw request in flight, retrying one millisecond later`);
+      window = { ...window, timestamp: window.timestamp + 1n };
+    }
+  }
   const queuedState = await readVaultLedger(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
@@ -156,7 +234,7 @@ export async function queueTronWithdraw(
     inIndexes: [inIndex],
     requestIds: [],
   });
-  return { requestId, inIndex, outIndex, window };
+  return { requestId, outIndex, window };
 }
 
 /**
@@ -166,8 +244,8 @@ export async function queueTronWithdraw(
  * @param context - The flow context
  * @param queued - The flushed withdrawal from {@link queueTronWithdraw}
  * @returns The request id as 64-char lowercase hex
- * @throws {Error} If the vault refuses the send (for example once the window is too close to
- *   closing) or the expected id is not on the ledger after it
+ * @throws {Error} If the vault refuses the send (for example a second send of the request)
+ *   or the expected id is not on the ledger after it
  */
 export async function sendTronWithdraw(
   context: VaultContext,
