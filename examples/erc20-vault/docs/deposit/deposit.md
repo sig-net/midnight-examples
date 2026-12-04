@@ -1,5 +1,10 @@
 # Deposit
 
+This page walks the Ethereum (ERC20) deposit. The Tron (TRC-20) deposit runs
+the same ten steps through its own circuits (`startTronDeposit`,
+`sendTronDeposit`, `completeTronDeposit`), settling against `tronLastSeen`
+with no nonce; see the Tron circuits in the contract source.
+
 The deposit round trip moves ERC20 tokens from the user's derived EVM deposit
 address into the vault's own EVM account, and mints the user's balance on
 Midnight once the MPC has attested the transfer. It is one full pass through the
@@ -67,8 +72,10 @@ As illustrated, the flow comprises 10 steps:
     the amount). The ERC20 must be one the deployer allowed
     ([`allowedTokens`](../../contract/src/erc20-vault.compact)), the amount is
     bounded to `Uint<64>` here, as the mint in step 10 takes that width, and
-    an index already held by `inputRequestBuffer` or `depositArgsMap` is
-    refused.
+    an index already held by any open request is refused. Pass a fresh random
+    value per request using the `newInputIndex` helper. Reuse of one value
+    with one secret repeats ownershipCommitment, so watchers link the two
+    requests.
   - The circuit writes the deposit's arguments into
     [`depositArgsMap`](../../contract/src/erc20-vault.compact) under the input
     index: the request, the gas, and the **derivation path**. The path is not
@@ -117,12 +124,12 @@ As illustrated, the flow comprises 10 steps:
     stops a client having the MPC sign a transfer to themselves, at the
     depositor's nonce and gas on the pinned `evmChainId`.
   - The assembled **SignBidirectionalEventV1**
-    ([`constructSignBidirectionalEventV1`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/Signet.compact))
+    ([`constructSignBidirectionalEventV1`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/Signet.compact))
     is stored in [`bidirectionalDepositMap`](../../contract/src/erc20-vault.compact)
     under its **request id**, the hash of the fields that name one execution,
     and [`evictionMap`](../../contract/src/erc20-vault.compact) maps that id
     back to the request index. The circuit then calls the signet signer's
-    [`signBidirectional`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-signer/src/signet-signer.compact)
+    [`signBidirectional`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-signer/src/signet-signer.compact)
     to notify the MPC, carrying the map's resolved ledger-tree path
     ([`VAULT_DEPOSIT_REQUESTS_PATH`](../../contract/src/index.ts)).
   - The send chooses nothing, so anyone may submit it: a second send of the
@@ -132,19 +139,19 @@ As illustrated, the flow comprises 10 steps:
     comes from the
     [`TRANSFER_RESULT_MPC_ROUTING`](../../integration-tests/src/mpc-routing.ts)
     mirror), hashes it with the library's
-    [`calculateRequestId`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/signet-request-id.ts)
+    [`calculateRequestId`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/signet-request-id.ts)
     TypeScript twin, and asserts the recomputed id appears as an index of the
     deposit map. That id is what every later step looks up by.
 - **5.** poll for the MPC's signature
   - The MPC reads the recorded request from the vault's ledger, signs the sweep
     transaction with the user's derived deposit-account key, and posts the
     signature back through the signet responder's
-    [`respond`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-responder/src/signet-responder.compact).
+    [`respond`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-responder/src/signet-responder.compact).
   - The dApp polls the responder's emitted response events with
     [`poll-signature-response.ts`](../../integration-tests/src/flows/poll-signature-response.ts).
     The event log is unauthenticated (anyone may post), so enumeration and
     verification go through the SDK's
-    [`SignetRequestResponseReader`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/signet-request-response-reader.ts),
+    [`SignetRequestResponseReader`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/signet-request-response-reader.ts),
     which judges every post by whether its signature recovers to the request's
     expected signer, the user's deposit account, over the requested
     transaction's signing hash. The first valid post wins.
@@ -165,7 +172,7 @@ As illustrated, the flow comprises 10 steps:
     posts an attestation of its outcome. It attests `unviable` when another
     request's transaction from the same account used up the same nonce and is
     in a final block. It posts the attestation through the signet responder's
-    [`respondBidirectional`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-responder/src/signet-responder.compact).
+    [`respondBidirectional`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-responder/src/signet-responder.compact).
     The emitted event carries the request id it answers, the finalised EVM
     block height, the MPC's verdict (`outputKind`: `executed`, `failed` or
     `unviable`), the output's byte width and hash, the attestation digest and
@@ -177,12 +184,12 @@ As illustrated, the flow comprises 10 steps:
     observes the mined transaction on `EVM_RPC_URL` (its return data traced
     with `debug_traceTransaction`, the RPC method the MPC itself uses) and
     recomputes the attested bytes with the SDK's
-    [`executedEvmRespondOutput`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/abi-serde.ts):
+    [`executedEvmRespondOutput`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/abi-serde.ts):
     the exact conversions the responder ran, the sweep's 32-byte ABI `bool`
     word in and its 1-byte Borsh result out, the output schema read off the
     request's own ledger record. Under `mpc-cache` it downloads instead the
     bytes the MPC uploaded to its output cache before posting
-    ([`MpcOutputCacheReader`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/mpc-output-cache.ts)),
+    ([`MpcOutputCacheReader`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/mpc-output-cache.ts)),
     one object per request id, under `MPC_OUTPUT_CACHE_URL` (or the SDK's
     published cache for the network when unset).
   - Under `evm-node` a post's declared `outputKind` picks the bytes it is
@@ -271,11 +278,11 @@ The two polling steps (5 and 7) each build a `SignetRequestResponseReader` over
 the vault and responder pair through
 [`createResponseReader`](../../integration-tests/src/vault-context.ts). The
 expected signer of the deposit sweep is the user's deposit account, derived with
-[`deriveEvmAddress`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/epsilon-derivation.ts)
+[`deriveEvmAddress`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/epsilon-derivation.ts)
 from the caller's identity commitment rendered as full-width lowercase hex, the
 MPC's rendering of every request's 32 opaque path bytes. The key
 `queueAttestation` verifies against is derived with
-[`deriveMidnightResponseKey`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.6/packages/signet-midnight/src/epsilon-derivation.ts).
+[`deriveMidnightResponseKey`](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.7/packages/signet-midnight/src/epsilon-derivation.ts).
 Those two functions are the concrete work behind the abstract
 `keyDerivation(...)` notes on the [actor map](../../README.md#the-actors); the
 diagram above names only their inputs, in its footnote. The commitment itself

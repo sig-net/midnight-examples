@@ -107,7 +107,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         const record = await session
           .responseReader(VAULT_TRON_DEPOSIT_REQUESTS_PATH)
           .getTronTriggerSmartContractSignatureRequest(requestId);
-        expect(record.path).toEqual(context.identity.commitment);
+        expect(record.path).toEqual(context.identity.tronPath);
         expect(record.txParams.callValue).toBe(0n);
         expect(record.txParams.expiration - record.txParams.timestamp).toBe(3_600_000n);
         banner([
@@ -126,7 +126,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         signed = await withTronBlockPusher(tronRpcUrl, funder, () =>
           pollTronSignedTransaction(context, {
             requestId,
-            requestsPath: VAULT_TRON_DEPOSIT_REQUESTS_PATH,
             intervalMs: 1000,
             timeoutMs: POLL_TIMEOUT_MS,
             mpcRootPublicKey,
@@ -165,7 +164,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS || !env.TRON_RPC_URL)(
         outcome = await withTronBlockPusher(t.tronRpcUrl, t.funder, () =>
           pollTronRespondBidirectional(context, t, {
             requestId,
-            requestsPath: VAULT_TRON_DEPOSIT_REQUESTS_PATH,
             intervalMs: 1000,
             timeoutMs: POLL_TIMEOUT_MS,
           }),

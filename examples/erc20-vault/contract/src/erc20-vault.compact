@@ -171,12 +171,19 @@ export pure circuit vaultTronTokenDomainSeparator(tokenAddress: Bytes<20>): Byte
 
 witness callerSecretKey(): Bytes<32>;
 
-// Identity commitment, doubling as the MPC key-derivation path of deposit requests. A
+// Identity commitment, doubling as the MPC key-derivation path of Ethereum deposit requests. A
 // transientHash change at a fork re-indexes derived accounts and orphans pinned commitments.
 export pure circuit userCommitment(sk: Bytes<32>): Bytes<32> {
   return upgradeFromTransient(transientHash<Vector<2, Bytes<32>>>([
     sk,
     pad(32, "vault:user:")
+  ]));
+}
+
+export pure circuit tronUserCommitment(sk: Bytes<32>): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<2, Bytes<32>>>([
+    sk,
+    pad(32, "vault:tron:user:")
   ]));
 }
 
@@ -338,7 +345,7 @@ export circuit setFeeRecipient(coinPublicKey: ZswapCoinPublicKey, encryptionPubl
 // Keep at least two variants: a one-variant enum in a hashed struct compiles to a
 // field element the ledger parses as zero bytes, and proofs then fail the proof
 // server's alignment check.
-export enum Action { deposit, withdraw, swap, supply, redeem, approve, replaceNonce, tronDeposit, tronWithdraw }
+export enum Action { deposit, withdraw, swap, supply, redeem, approve, replaceNonce, tronDeposit }
 
 export enum Chain { ethereum, tron }
 
@@ -369,8 +376,8 @@ export struct RequestBufferEntry {
 
 export struct OutputRequestEntry {
   entry: RequestBufferEntry;
-  // The last seen height of the entry's chain when the flush moved it: an attestation
-  // from a block at or below it is stale (see queueAttestation).
+  // The last seen height of the entry's chain when the flush moved it: every
+  // attestation settling it must come from a strictly higher block.
   lastSeen: Uint<64>;
 }
 
@@ -600,7 +607,7 @@ export pure circuit replaceNonceOutputSchema(): Bytes<2> {
 }
 
 // Nonce replacement requests (no calldata, 2-byte output schema).
-// Compiled path for MPC notification: [2, 10] (read from managed/erc20-vault/compiler/contract-info.json).
+// Compiled path for MPC notification: [1, 14] (read from managed/erc20-vault/compiler/contract-info.json).
 export ledger bidirectionalReplaceNonceMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 2>;
 
 // inIndex -> the arguments of the replacement queued under it, from start to complete.
@@ -617,7 +624,6 @@ circuit replaceNonceArgsHash(args: ReplaceNonceArgs): Bytes<32> {
 // map. A deposit signs with the caller's account, so it holds no vault nonce.
 circuit sentVaultNonce(requestId: RequestId, action: Action): Uint<64> {
   assert(action != Action.deposit && action != Action.tronDeposit, "Deposit has no vault nonce");
-  assert(action != Action.tronWithdraw, "Tron request has no vault nonce");
   if (action == Action.withdraw) {
     assert(bidirectionalWithdrawMap.member(requestId), "Request not sent");
     return bidirectionalWithdrawMap.lookup(requestId).txParams.nonce;
@@ -656,7 +662,7 @@ export circuit startReplaceNonce(inIndex: Uint<64>, requestId: RequestId, action
   const evmNonce = sentVaultNonce(disclose(requestId), disclose(action));
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !replaceNonceArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -711,11 +717,11 @@ export circuit sendReplaceNonce(outIndex: Bytes<32>): [] {
   bidirectionalReplaceNonceMap.insert(requestId, request);
   evictionMap.insert(requestId, disclosedIndex);
 
-  // Notify the MPC (bidirectionalReplaceNonceMap's compiled ledger path, [2, 10]).
+  // Notify the MPC (bidirectionalReplaceNonceMap's compiled ledger path, [1, 14]).
   signetSigner.signBidirectional(
     requestId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [2, 10, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [1, 14, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -756,7 +762,7 @@ export struct ApproveArgs {
 }
 
 // Approve requests of both spenders (2-word ERC20 approve, 34-byte output schema).
-// Compiled path for MPC notification: [2, 12] (read from managed/erc20-vault/compiler/contract-info.json).
+// Compiled path for MPC notification: [2, 1] (read from managed/erc20-vault/compiler/contract-info.json).
 export ledger bidirectionalApproveMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 34>;
 
 // inIndex -> the arguments of the approval queued under it, from start to complete.
@@ -783,7 +789,7 @@ circuit queueApprove(inIndex: Uint<64>, approveRequest: ApproveRequest): [] {
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !approveArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -870,11 +876,11 @@ export circuit sendApprove(outIndex: Bytes<32>): [] {
   bidirectionalApproveMap.insert(requestId, request);
   evictionMap.insert(requestId, disclosedIndex);
 
-  // Notify the MPC (bidirectionalApproveMap's compiled ledger path, [2, 12]).
+  // Notify the MPC (bidirectionalApproveMap's compiled ledger path, [2, 1]).
   signetSigner.signBidirectional(
     requestId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [2, 12, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 1, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -925,7 +931,7 @@ export struct DepositArgs {
 }
 
 // Deposit requests (2-word ERC20 transfer, 34-byte output schema).
-// Compiled path for MPC notification: [2, 14] (read from managed/erc20-vault/compiler/contract-info.json).
+// Compiled path for MPC notification: [2, 3] (read from managed/erc20-vault/compiler/contract-info.json).
 export ledger bidirectionalDepositMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 34>;
 
 // inIndex -> the arguments of the deposit queued under it, from start to complete.
@@ -955,7 +961,7 @@ export circuit startDeposit(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !depositArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -1017,11 +1023,11 @@ export circuit sendDeposit(outIndex: Bytes<32>): [] {
   bidirectionalDepositMap.insert(requestId, request);
   evictionMap.insert(requestId, disclosedIndex);
 
-  // Notify the MPC (bidirectionalDepositMap's compiled ledger path, [2, 14]).
+  // Notify the MPC (bidirectionalDepositMap's compiled ledger path, [2, 3]).
   signetSigner.signBidirectional(
     requestId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [2, 14, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 3, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -1101,6 +1107,10 @@ circuit tronDepositArgsHash(args: TronDepositArgs): Bytes<32> {
   ]));
 }
 
+pure circuit tronInt64Max(): Uint<64> {
+  return 9223372036854775807;
+}
+
 export circuit startTronDeposit(
   inIndex: Uint<64>,
   tronTx: TronTxFields,
@@ -1120,13 +1130,13 @@ export circuit startTronDeposit(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !tronDepositArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
   const args = disclose(TronDepositArgs {
     request: tronDepositRequest,
-    path: userCommitment(callerSecretKey()),
+    path: tronUserCommitment(callerSecretKey()),
     tx: tronTx,
   });
   tronDepositArgsMap.insert(disclosedIndex, args);
@@ -1179,7 +1189,7 @@ export circuit sendTronDeposit(outIndex: Bytes<32>): [] {
   signetSigner.signBidirectional(
     requestId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [3, 1, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 5, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -1270,7 +1280,7 @@ export circuit startWithdraw(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !withdrawArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -1463,7 +1473,7 @@ export circuit startSwap(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !swapArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -1676,7 +1686,7 @@ export circuit startSupply(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !supplyArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
@@ -1843,6 +1853,18 @@ export ledger bidirectionalRedeemMap: SignBidirectionalEventMapV1<EvmType2TxPara
 // inIndex -> the arguments of the redeem queued under it, from start to complete.
 export ledger redeemArgsMap: Map<Uint<64>, RedeemArgs>;
 
+circuit indexIsFree(inIndex: Uint<64>): Boolean {
+  return !inputRequestBuffer.member(inIndex)
+    && !replaceNonceArgsMap.member(inIndex)
+    && !approveArgsMap.member(inIndex)
+    && !depositArgsMap.member(inIndex)
+    && !tronDepositArgsMap.member(inIndex)
+    && !withdrawArgsMap.member(inIndex)
+    && !swapArgsMap.member(inIndex)
+    && !supplyArgsMap.member(inIndex)
+    && !redeemArgsMap.member(inIndex);
+}
+
 circuit redeemArgsHash(args: RedeemArgs): Bytes<32> {
   return upgradeFromTransient(transientHash<[Bytes<32>, RedeemArgs]>([
     pad(32, "vault:redeem:args"),
@@ -1866,7 +1888,7 @@ export circuit startRedeem(
 
   const disclosedIndex = disclose(inIndex);
   assert(
-    !inputRequestBuffer.member(disclosedIndex) && !redeemArgsMap.member(disclosedIndex),
+    indexIsFree(disclosedIndex),
     "Index already in use"
   );
 
