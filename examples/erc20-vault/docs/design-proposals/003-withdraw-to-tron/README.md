@@ -115,7 +115,7 @@ A check of the window against that time could not decide what matters. Whether a
 
 The vault leaves the verdict to the MPC instead. A withdrawal sent after its window closed names a transaction that can never land. The MPC attests it unviable, provided it can find the reference block, and `completeTronWithdraw` refunds the amount and keeps the fee. Every withdrawal therefore has one exit, and no step has a deadline.
 
-This rests on the MPC admitting every request it is sent, whatever its window, and judging the expiry afterwards. The MPC currently admits a Tron request only while its expiration is ahead of the time of the Midnight block that notified it and at most 24 hours past it. It answers any other request with neither a signature nor an attestation, so nothing would settle a withdrawal sent late. The MPC's design for Tron removes that bound. The Tron withdraw is enabled only against an MPC that has removed it, and a send more than 24 hours past the expiration depends on a second change in the MPC (see Residual Risk).
+This rests on the MPC admitting every request it is sent, whatever its window, and judging the expiry afterwards (see Residual Risk).
 
 ## No Nonce, No Replacement
 
