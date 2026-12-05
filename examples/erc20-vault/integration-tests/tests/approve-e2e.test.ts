@@ -290,7 +290,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
                 context.providers.publicDataProvider,
                 context.vaultContractAddress,
               )
-            ).bidirectionalApproveMap.member(requestIdBytes(requestId));
+            ).Approve_requests.member(requestIdBytes(requestId));
 
           // Rerun against a kept contract address: if a prior run already settled
           // this request the entry is gone and completeApprove would reject with

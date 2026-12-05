@@ -1,5 +1,5 @@
 // `startDeposit` then `sendDeposit`: queue a deposit, flush it, and record its
-// SignBidirectionalEvent in the vault's bidirectionalDepositMap. It asks the MPC to sign an EVM `transfer(vault, amount)` on the ERC20, sent from the user's
+// SignBidirectionalEvent in the vault's Deposit_requests. It asks the MPC to sign an EVM `transfer(vault, amount)` on the ERC20, sent from the user's
 // derived address. The request id is recomputed off-chain with the library's TS twin of the
 // request-id circuit and asserted against the ledger map index before it is returned. The
 // settle side lives in complete-deposit.ts.
@@ -190,7 +190,7 @@ export async function startDeposit(
   const result = await context.vault.callTx.sendDeposit(outIndex);
   console.log(`deposit sent in tx ${result.public.txId}`);
 
-  // The bidirectionalDepositMap index is the request id, a hash of the event's seven
+  // The Deposit_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -198,7 +198,7 @@ export async function startDeposit(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalDepositMap);
+  const index = toSignBidirectionalEventIndex(after.Deposit_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's deposit map ` +

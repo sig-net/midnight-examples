@@ -56,7 +56,7 @@ export async function printVaultState(
   console.log(`initialised:       ${String(state.initialised)}`);
   console.log(`vault EVM address: 0x${bytesToHex(state.vaultEvmAddress)}`);
   console.log(`EVM chain id:      ${String(state.evmChainId)}`);
-  console.log(`vault EVM nonce:   ${String(state.vaultAccountNonce)}`);
+  console.log(`vault EVM nonce:   ${String(state.contractAccountNonce)}`);
   console.log(`fee recipient:     coin ${bytesToHex(state.feeRecipientCoinPublicKey.bytes)}`);
   console.log(`                   enc  ${bytesToHex(state.feeRecipientEncryptionPublicKey)}`);
   console.log(`allowed ERC20s:    ${String(state.allowedTokens.size())}`);
@@ -67,13 +67,13 @@ export async function printVaultState(
     );
   }
 
-  printRequestMap("deposit", state.bidirectionalDepositMap);
-  printRequestMap("withdraw", state.bidirectionalWithdrawMap);
-  printRequestMap("approve", state.bidirectionalApproveMap);
-  printRequestMap("nonce replacement", state.bidirectionalReplaceNonceMap);
-  printRequestMap("swap", state.bidirectionalSwapMap);
-  printRequestMap("supply", state.bidirectionalSupplyMap);
-  printRequestMap("redeem", state.bidirectionalRedeemMap);
+  printRequestMap("deposit", state.Deposit_requests);
+  printRequestMap("withdraw", state.Withdraw_requests);
+  printRequestMap("approve", state.Approve_requests);
+  printRequestMap("nonce replacement", state.ReplaceNonce_requests);
+  printRequestMap("swap", state.Swap_requests);
+  printRequestMap("supply", state.Supply_requests);
+  printRequestMap("redeem", state.Redeem_requests);
 }
 
 /**

@@ -302,7 +302,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
       const isRequestOnLedger = async () =>
         (
           await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress)
-        ).bidirectionalSwapMap.member(requestIndex);
+        ).Swap_requests.member(requestIndex);
 
       // Rerun against a kept contract address: if a prior run already settled
       // this request the entry is gone and completeSwap would reject with

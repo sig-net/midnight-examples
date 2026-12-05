@@ -116,7 +116,7 @@ export async function runSupplyRoundTrip(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  if (!ledger.bidirectionalSupplyMap.member(requestIdBytes(requestId))) {
+  if (!ledger.Supply_requests.member(requestIdBytes(requestId))) {
     logSkip("completeSupply", `supply ${requestId} already settled (not in the supply map)`);
     return { requestId, shares, settled: false };
   }

@@ -48,61 +48,61 @@ export function deriveVaultEvmAddress(
   return deriveEvmAddress(mpcSecp256k1PublicKey, vaultContractAddress, VAULT_PATH_HEX);
 }
 
-// THIS contract's signet ledger layout: each action owns a
-// SignBidirectionalEventMapV1. A client contract is free to place its event maps
-// at any field: every raw reader takes the resolved ledger-tree path explicitly,
-// and the path must match the `requestsPath` the contract packs into its
-// notifications. The compiler records each field's path as its "index" in
-// managed/erc20-vault/compiler/contract-info.json. The vault has more than 15
-// ledger fields, so the compiler chunks the state tree two levels deep and every
-// path is [chunk, offset] (depth 2).
+// THIS contract's signet ledger layout: each action's SignetQueuedEvmRequests
+// instance owns a SignBidirectionalEventMapV1, its `requests` map. Every raw reader
+// takes the resolved ledger-tree path explicitly, and the path must match the depth
+// and path generics of that instance's import in erc20-vault.compact, which its send
+// packs into the MPC notification. The compiler records each field's path as its
+// "index" in managed/erc20-vault/compiler/contract-info.json, where every instance's
+// map is named `requests`, in import order. The vault has more than 15 ledger fields,
+// so the compiler chunks the state tree two levels deep and every path is
+// [chunk, offset] (depth 2).
 
 /**
- * Resolved ledger-tree path of `bidirectionalDepositMap`, which holds the deposit
- * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 5, 0, 0] the `sendDeposit` circuit packs.
+ * Resolved ledger-tree path of `Deposit_requests`, which holds the deposit requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 5] the
+ * `Deposit_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 5];
+export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [1, 5];
 
 /**
- * Resolved ledger-tree path of `bidirectionalWithdrawMap`, which holds the withdraw
- * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 7, 0, 0] the `sendWithdraw` circuit packs.
+ * Resolved ledger-tree path of `Withdraw_requests`, which holds the withdraw requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 6] the
+ * `Withdraw_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [2, 7];
+export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [1, 6];
 
 /**
- * Resolved ledger-tree path of `bidirectionalApproveMap`, which holds the approve
- * requests of both spenders (the Uniswap router and the stataToken wrapper), as the
- * compiled `contract-info.json` lists it. Matches the depth 2 + `requestsPath`
- * [2, 3, 0, 0] the `sendApprove` circuit packs.
+ * Resolved ledger-tree path of `Approve_requests`, which holds the approve requests of both spenders (the Uniswap router and the stataToken wrapper), as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 4] the
+ * `Approve_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [2, 3];
+export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [1, 4];
 
 /**
- * Resolved ledger-tree path of `bidirectionalReplaceNonceMap`, which holds the nonce
- * replacement requests, as the compiled `contract-info.json` lists it. Matches the
- * depth 2 + `requestsPath` [2, 1, 0, 0] the `sendReplaceNonce` circuit packs.
+ * Resolved ledger-tree path of `ReplaceNonce_requests`, which holds the nonce replacement requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 3] the
+ * `ReplaceNonce_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [2, 1];
+export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [1, 3];
 
 /**
- * Resolved ledger-tree path of `bidirectionalSwapMap`, which holds the swap requests,
- * as the compiled `contract-info.json` lists it. Matches the depth 2 + `requestsPath`
- * [2, 9, 0, 0] the `sendSwap` circuit packs.
+ * Resolved ledger-tree path of `Swap_requests`, which holds the swap requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 7] the
+ * `Swap_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_SWAP_REQUESTS_PATH: readonly number[] = [2, 9];
+export const VAULT_SWAP_REQUESTS_PATH: readonly number[] = [1, 7];
 
 /**
- * Resolved ledger-tree path of `bidirectionalSupplyMap`, which holds the supply
- * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 11, 0, 0] the `sendSupply` circuit packs.
+ * Resolved ledger-tree path of `Supply_requests`, which holds the supply requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 8] the
+ * `Supply_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [2, 11];
+export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [1, 8];
 
 /**
- * Resolved ledger-tree path of `bidirectionalRedeemMap`, which holds the redeem
- * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 13, 0, 0] the `sendRedeem` circuit packs.
+ * Resolved ledger-tree path of `Redeem_requests`, which holds the redeem requests, as the
+ * compiled `contract-info.json` lists it. Matches the depth 2 and path [1, 9] the
+ * `Redeem_` import passes SignetQueuedEvmRequests.
  */
-export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [2, 13];
+export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [1, 9];

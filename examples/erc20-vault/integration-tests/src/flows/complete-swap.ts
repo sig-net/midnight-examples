@@ -18,7 +18,7 @@ import type { RespondOutcome } from "./respond-output.ts";
 
 /** What {@link settleSwap} settled. */
 export interface SwapSettlement {
-  /** The request the swap was started with, as `swapArgsMap` held it. */
+  /** The request the swap was started with, as `Swap_args` held it. */
   readonly request: SwapRequest;
   /**
    * The input the executed swap spent: `completeSwap` minted `request.amountOut`
@@ -62,7 +62,7 @@ export async function settleSwap(
     throw new Error(`swap ${requestIdHex(requestId)} is not open on the vault ledger`);
   }
   const { entry } = ledger.outputRequestBuffer.lookup(ledger.evictionMap.lookup(requestId));
-  const { request } = ledger.swapArgsMap.lookup(entry.inIndex);
+  const { request } = ledger.Swap_args.lookup(entry.inIndex);
 
   const amountIn =
     outcome.event.outputKind === OutputKind.executed

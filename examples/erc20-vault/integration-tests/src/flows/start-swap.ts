@@ -2,7 +2,7 @@
 // worth the spend cap plus the swap fee (the contract burns it and mints the fee to
 // the fee recipient), flush the queued swap, which assigns it the vault account's
 // next EVM nonce, and record its SignBidirectionalEvent in the vault's
-// bidirectionalSwapMap. It asks the MPC to sign an EVM `exactOutputSingle` on the
+// Swap_requests. It asks the MPC to sign an EVM `exactOutputSingle` on the
 // pinned Uniswap router, sent from the VAULT's derived address (path "vault"). The
 // request id is recomputed off-chain with the library's TS twin of the request-id
 // circuit and asserted against the ledger map index before it is returned. The
@@ -157,8 +157,8 @@ export async function startSwap(
     requestIds: [],
   });
   const outIndex = flushedRequestIndex(flushed, Action.swap, inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
-  const { gas } = flushed.swapArgsMap.lookup(inIndex);
+  const { nonce: evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const { gas } = flushed.Swap_args.lookup(inIndex);
   console.log(`vault EVM nonce: ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's
@@ -215,7 +215,7 @@ export async function startSwap(
   const result = await context.vault.callTx.sendSwap(outIndex);
   console.log(`swap sent in tx ${result.public.txId}`);
 
-  // The bidirectionalSwapMap index is the request id, a hash of the event's seven
+  // The Swap_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -223,7 +223,7 @@ export async function startSwap(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalSwapMap);
+  const index = toSignBidirectionalEventIndex(after.Swap_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's swap map ` +

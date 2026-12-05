@@ -376,7 +376,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.vaultContractAddress,
         );
         expect(await minedNonce(context.evmRpcUrl, context.evmVaultAddress)).toBe(
-          state.vaultAccountNonce,
+          state.contractAccountNonce,
         );
 
         banner([
@@ -425,7 +425,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).bidirectionalReplaceNonceMap.member(requestIndex);
+          ).ReplaceNonce_requests.member(requestIndex);
 
         if (!(await isRequestOnLedger())) {
           logSkip(
@@ -482,7 +482,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).bidirectionalWithdrawMap.member(requestIndex);
+          ).Withdraw_requests.member(requestIndex);
 
         if (!(await isRequestOnLedger())) {
           logSkip(

@@ -1,6 +1,6 @@
 // `startReplaceNonce` then `sendReplaceNonce`: as the deployer, queue a replacement of
 // a sent vault-signed request's transaction, flush it, and record its
-// SignBidirectionalEvent in the vault's bidirectionalReplaceNonceMap. It asks the MPC
+// SignBidirectionalEvent in the vault's ReplaceNonce_requests. It asks the MPC
 // to sign a zero-value self-transfer to the vault's own EVM address, with no
 // calldata, sent from the VAULT's derived address (path "vault") at the nonce the
 // replaced request's own event holds. The
@@ -96,8 +96,8 @@ export async function startReplaceNonce(
     inIndexes: [inIndex],
     requestIds: [],
   });
-  const { gas } = flushed.replaceNonceArgsMap.lookup(inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const { gas } = flushed.ReplaceNonce_args.lookup(inIndex);
+  const { nonce: evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
   console.log(`replaced nonce:   ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's own
@@ -140,7 +140,7 @@ export async function startReplaceNonce(
   const result = await context.vault.callTx.sendReplaceNonce(outIndex);
   console.log(`replacement sent in tx ${result.public.txId}`);
 
-  // The bidirectionalReplaceNonceMap index is the request id, a hash of the event's seven
+  // The ReplaceNonce_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -148,7 +148,7 @@ export async function startReplaceNonce(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalReplaceNonceMap);
+  const index = toSignBidirectionalEventIndex(after.ReplaceNonce_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's nonce replacement map ` +

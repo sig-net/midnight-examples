@@ -407,14 +407,14 @@ const deposit = async (
 // ---- Tests ----
 
 describe("erc20-vault ledger shape", () => {
-  it("bidirectionalDepositMap parses into the shared signet-midnight types", async () => {
+  it("Deposit_requests parses into the shared signet-midnight types", async () => {
     const { ctx } = await deployContract();
 
     // The assignment is the real assertion: the generated ledger type must
     // stay structurally identical to the shared library's named types.
     const ledgerMap: SignBidirectionalEventLedgerMap = ledger(
       ctx.callContext.currentQueryContext.state,
-    ).bidirectionalDepositMap;
+    ).Deposit_requests;
 
     expect(ledgerMap.isEmpty()).toBe(true);
     expect(toSignBidirectionalEventIndex(ledgerMap).size).toBe(0);
@@ -432,7 +432,7 @@ describe("erc20-vault ledger shape", () => {
       VAULT_DEPOSIT_REQUESTS_PATH,
     );
     const typedIndex = toSignBidirectionalEventIndex(
-      ledger(ctx.callContext.currentQueryContext.state).bidirectionalDepositMap,
+      ledger(ctx.callContext.currentQueryContext.state).Deposit_requests,
     );
     expect(requestsIndex).toEqual(typedIndex);
     expect(requestsIndex.size).toBe(0);
@@ -646,7 +646,7 @@ describe("addAllowedToken", () => {
       .context;
     expect(ledgerOf(allowed).allowedTokens.member(UNLISTED_ERC20)).toBe(true);
     const queued = (await queueDeposit(contract, allowed, unlisted)).context;
-    expect(ledgerOf(queued).depositArgsMap.member(unlisted.inIndex)).toBe(true);
+    expect(ledgerOf(queued).Deposit_args.member(unlisted.inIndex)).toBe(true);
   });
 
   it("leaves the set unchanged when the ERC20 is already allowed", async () => {
@@ -684,7 +684,7 @@ describe("deposit round-trip", () => {
     const state = next.callContext.currentQueryContext.state;
 
     // Read 1: generated ledger().
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalDepositMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).Deposit_requests);
     // Read 2: MPC-style raw read, no compiled contract involved.
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_DEPOSIT_REQUESTS_PATH);
 
@@ -695,7 +695,7 @@ describe("deposit round-trip", () => {
 
     // The cross-contract call's observable effect: the signet signer
     // emitted the notification event, its payload declaring the stored
-    // event's id and naming THIS vault and the bidirectionalDepositMap (decoded
+    // event's id and naming THIS vault and the Deposit_requests (decoded
     // through the shared library's decoders, the same read the MPC's
     // discovery feed performs).
     const notificationEvents = decodeSignetLogEvents(next.events, SIGNET_ADDRESS);
@@ -763,19 +763,19 @@ describe("deposit round-trip", () => {
     expect(idHex).toBe(requestIdHex(calculateRequestId(record)));
 
     // The flushed entry sits under its request index with the height the flush
-    // recorded, its arguments sit in depositArgsMap under its input index, and
+    // recorded, its arguments sit in Deposit_args under its input index, and
     // the send mapped the request id back to that index.
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.deposit,
-      useNextVaultAccountNonce: false,
-      evmNonce: VALID_DEPOSIT.evmNonce,
+      useNextContractAccountNonce: false,
+      nonce: VALID_DEPOSIT.evmNonce,
       inIndex: VALID_DEPOSIT.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_DEPOSIT.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).depositArgsMap.lookup(VALID_DEPOSIT.inIndex)).toEqual({
+    expect(ledger(state).Deposit_args.lookup(VALID_DEPOSIT.inIndex)).toEqual({
       request: VALID_DEPOSIT.deposit,
       path: DEPLOYER_COMMITMENT,
       gas: {
@@ -854,7 +854,7 @@ describe("deposit validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in depositArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in Deposit_args", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
     const flushed = await flush(contract, queued, [VALID_DEPOSIT.inIndex], []);
@@ -902,7 +902,7 @@ describe("deposit validation", () => {
     ).context;
     const state = ledger(afterSecond.callContext.currentQueryContext.state);
 
-    const index = toSignBidirectionalEventIndex(state.bidirectionalDepositMap);
+    const index = toSignBidirectionalEventIndex(state.Deposit_requests);
     expect(index.size).toBe(2);
   });
 });
@@ -915,7 +915,7 @@ const IMPOSTER_SECRET = bytes(32, 0x43);
 // unlinkability guarantee). The circuit only threads it through, so a fixed
 // value is fine for these deterministic simulator tests.
 const MINT_NONCE = bytes(32, 0x2e);
-const VAULT_OUTPUT_SCHEMA = pureCircuits.vaultOutputSchema();
+const VAULT_OUTPUT_SCHEMA = pureCircuits.erc20BoolOutputSchema();
 
 // A successful remote execution: the decoded bool as the MPC attests it, Borsh-serialised
 // through the compiled output schema to one 0x01 byte (the circuits take it as Bytes<1>).
@@ -1041,7 +1041,7 @@ const CONTRACT_RECIPIENT = {
 const depositRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next, outIndex } = await deposit(contract, ctx, VALID_DEPOSIT);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalDepositMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Deposit_requests);
   const idHex = first(index.keys(), "signBidirectional request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex), outIndex };
 };
@@ -1087,11 +1087,11 @@ describe("completeDeposit settle", () => {
       },
     ]);
     const state = ledgerOf(next);
-    expect(state.bidirectionalDepositMap.isEmpty()).toBe(true);
+    expect(state.Deposit_requests.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
     expect(state.evictionMap.isEmpty()).toBe(true);
-    expect(state.depositArgsMap.isEmpty()).toBe(true);
+    expect(state.Deposit_args.isEmpty()).toBe(true);
   });
 
   it("queueAttestation rejects a response signed by a key other than the stored MPC response key", async () => {
@@ -1124,11 +1124,11 @@ describe("completeDeposit settle", () => {
 
     expect(next.callContext.currentQueryContext.effects.shieldedMints.size).toBe(0);
     const state = ledgerOf(next);
-    expect(state.bidirectionalDepositMap.isEmpty()).toBe(true);
+    expect(state.Deposit_requests.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
     expect(state.evictionMap.isEmpty()).toBe(true);
-    expect(state.depositArgsMap.isEmpty()).toBe(true);
+    expect(state.Deposit_args.isEmpty()).toBe(true);
   });
 
   it("queueAttestation rejects an attestation whose output hash names another output", async () => {
@@ -1220,11 +1220,11 @@ describe("completeDeposit settle", () => {
 
     expect(next.callContext.currentQueryContext.effects.shieldedMints.size).toBe(0);
     const state = ledgerOf(next);
-    expect(state.bidirectionalDepositMap.isEmpty()).toBe(true);
+    expect(state.Deposit_requests.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
     expect(state.evictionMap.isEmpty()).toBe(true);
-    expect(state.depositArgsMap.isEmpty()).toBe(true);
+    expect(state.Deposit_args.isEmpty()).toBe(true);
   });
 
   it("queueAttestation rejects a genuinely signed id this vault never sent", async () => {
@@ -1387,13 +1387,13 @@ describe("withdraw round-trip", () => {
     const { context: next, outIndex } = await withdraw(contract, ctx, VALID_WITHDRAW);
     const state = next.callContext.currentQueryContext.state;
 
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalWithdrawMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).Withdraw_requests);
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_WITHDRAW_REQUESTS_PATH);
     expect(typedIndex.size).toBe(1);
     expect(rawLedger.requestsIndex).toEqual(typedIndex);
     const [idHex, record] = first(typedIndex.entries(), "indexed withdraw request");
 
-    // The notification names THIS vault and the bidirectionalWithdrawMap.
+    // The notification names THIS vault and the Withdraw_requests.
     const notificationEvent = first(
       decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
       "signet notification event",
@@ -1448,21 +1448,21 @@ describe("withdraw round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.withdraw,
-      useNextVaultAccountNonce: true,
-      evmNonce: 0n,
+      useNextContractAccountNonce: true,
+      nonce: 0n,
       inIndex: VALID_WITHDRAW.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_WITHDRAW.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).withdrawArgsMap.lookup(VALID_WITHDRAW.inIndex)).toEqual({
+    expect(ledger(state).Withdraw_args.lookup(VALID_WITHDRAW.inIndex)).toEqual({
       request: VALID_WITHDRAW.withdraw,
       gas: DEFAULT_VAULT_GAS,
       fee: TOKEN_FEES.withdraw,
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
     expect(ledger(state).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledger(state).vaultAccountNonce).toBe(1n);
+    expect(ledger(state).contractAccountNonce).toBe(1n);
   });
 
   it("start burns the surrendered coin, principal plus fee, and mints the fee to the recipient", async () => {
@@ -1524,21 +1524,21 @@ describe("withdraw round-trip", () => {
       })
     ).context;
 
-    const index = toSignBidirectionalEventIndex(ledgerOf(afterSecond).bidirectionalWithdrawMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(afterSecond).Withdraw_requests);
     expect([...index.values()].map(({ txParams }) => [txParams.to, txParams.nonce]).sort()).toEqual(
       [
         [ERC20, 0n],
         [otherErc20, 1n],
       ],
     );
-    expect(ledgerOf(afterSecond).withdrawArgsMap.size()).toBe(2n);
+    expect(ledgerOf(afterSecond).Withdraw_args.size()).toBe(2n);
   });
 });
 
 describe("vault nonces", () => {
   it("initialise leaves the vault nonce at 0", async () => {
     const { ctx } = await deployInitialised();
-    expect(ledgerOf(ctx).vaultAccountNonce).toBe(0n);
+    expect(ledgerOf(ctx).contractAccountNonce).toBe(0n);
   });
 
   it("one flush assigns two identical withdrawals nonces 0 and 1 in slot order, and both move", async () => {
@@ -1552,12 +1552,12 @@ describe("vault nonces", () => {
     const state = ledgerOf(flushed);
     const nonceOf = (inIndex: bigint) =>
       state.outputRequestBuffer.lookup(flushedRequestIndex(state, Action.withdraw, inIndex)).entry
-        .evmNonce;
+        .nonce;
     expect(nonceOf(second.inIndex)).toBe(0n);
     expect(nonceOf(VALID_WITHDRAW.inIndex)).toBe(1n);
     expect(state.inputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.size()).toBe(2n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.contractAccountNonce).toBe(2n);
   });
 
   it("a deposit slot leaves the vault nonce unchanged and keeps the depositor's own nonce", async () => {
@@ -1568,8 +1568,8 @@ describe("vault nonces", () => {
 
     const flushed = await flush(contract, queued, [ownNonce.inIndex], []);
 
-    expect(ledgerOf(flushed).outputRequestBuffer.lookup(outIndex).entry.evmNonce).toBe(5n);
-    expect(ledgerOf(flushed).vaultAccountNonce).toBe(0n);
+    expect(ledgerOf(flushed).outputRequestBuffer.lookup(outIndex).entry.nonce).toBe(5n);
+    expect(ledgerOf(flushed).contractAccountNonce).toBe(0n);
   });
 
   it("a slot naming a missing index fails the flush, so the withdrawal ahead of it takes no nonce", async () => {
@@ -1584,8 +1584,8 @@ describe("vault nonces", () => {
     const flushed = await flush(contract, queued, [VALID_WITHDRAW.inIndex], []);
     const state = ledgerOf(flushed);
     const outIndex = flushedRequestIndex(state, Action.withdraw, VALID_WITHDRAW.inIndex);
-    expect(state.outputRequestBuffer.lookup(outIndex).entry.evmNonce).toBe(0n);
-    expect(state.vaultAccountNonce).toBe(1n);
+    expect(state.outputRequestBuffer.lookup(outIndex).entry.nonce).toBe(0n);
+    expect(state.contractAccountNonce).toBe(1n);
   });
 
   it("queuedRequestIndex refuses a vault-signed request, whose key waits on its flush", async () => {
@@ -1681,7 +1681,7 @@ describe("withdraw validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in withdrawArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in Withdraw_args", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueWithdraw(contract, ctx, VALID_WITHDRAW)).context;
     const flushed = await flush(contract, queued, [VALID_WITHDRAW.inIndex], []);
@@ -1706,7 +1706,7 @@ describe("sendWithdraw", () => {
     const sent = (
       await contract.circuits.sendWithdraw(strangerContext("sendWithdraw", flushed), outIndex)
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalWithdrawMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Withdraw_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "withdraw request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -1763,7 +1763,7 @@ describe("sendWithdraw", () => {
 const withdrawRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next } = await withdraw(contract, ctx, VALID_WITHDRAW);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalWithdrawMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Withdraw_requests);
   const idHex = first(index.keys(), "withdraw request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -1874,8 +1874,8 @@ describe("completeWithdraw settle", () => {
       expect(shieldedMintsSince(attested, next)).toEqual(mints);
       expect(coinsMinted(attested, next)).toEqual(coins);
       const state = ledgerOf(next);
-      expect(state.bidirectionalWithdrawMap.isEmpty()).toBe(true);
-      expect(state.withdrawArgsMap.isEmpty()).toBe(true);
+      expect(state.Withdraw_requests.isEmpty()).toBe(true);
+      expect(state.Withdraw_args.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -1989,7 +1989,7 @@ describe("cross-action settle isolation", () => {
     const { context: withdrawn } = await withdraw(contract, ctx, VALID_WITHDRAW);
     const withdrawId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(withdrawn).bidirectionalWithdrawMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(withdrawn).Withdraw_requests).keys(),
         "withdraw request id",
       ),
     );
@@ -2107,13 +2107,13 @@ describe("approve round-trip", () => {
       const { context: next, outIndex } = await approve(contract, ctx, approval);
       const state = next.callContext.currentQueryContext.state;
 
-      const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalApproveMap);
+      const typedIndex = toSignBidirectionalEventIndex(ledger(state).Approve_requests);
       const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_APPROVE_REQUESTS_PATH);
       expect(typedIndex.size).toBe(1);
       expect(rawLedger.requestsIndex).toEqual(typedIndex);
       const [idHex, record] = first(typedIndex.entries(), "indexed approve request");
 
-      // The notification names THIS vault and the bidirectionalApproveMap.
+      // The notification names THIS vault and the Approve_requests.
       const notificationEvent = first(
         decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
         "signet notification event",
@@ -2167,20 +2167,20 @@ describe("approve round-trip", () => {
       const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
       expect(entry).toEqual({
         action: Action.approve,
-        useNextVaultAccountNonce: true,
-        evmNonce: 0n,
+        useNextContractAccountNonce: true,
+        nonce: 0n,
         inIndex: APPROVE_INDEX,
         commitment: pureCircuits.ownershipCommitment(APPROVE_INDEX, SECRET_KEY),
         argsHash: expect.any(Uint8Array) as Uint8Array,
       });
       expect(lastSeen).toBe(EVM_START_HEIGHT);
-      expect(ledger(state).approveArgsMap.lookup(APPROVE_INDEX)).toEqual({
+      expect(ledger(state).Approve_args.lookup(APPROVE_INDEX)).toEqual({
         request: { erc20Address, spender },
         gas: DEFAULT_APPROVE_GAS,
       });
       expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
       expect(ledger(state).inputRequestBuffer.isEmpty()).toBe(true);
-      expect(ledger(state).vaultAccountNonce).toBe(1n);
+      expect(ledger(state).contractAccountNonce).toBe(1n);
     },
   );
 
@@ -2208,7 +2208,7 @@ describe("approve round-trip", () => {
     const sent = (await contract.circuits.sendApprove(flushed, outIndex)).context;
 
     const record = first(
-      toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalApproveMap).values(),
+      toSignBidirectionalEventIndex(ledgerOf(sent).Approve_requests).values(),
       "approve request",
     );
     expect(record.txParams.to).toEqual(otherErc20);
@@ -2225,9 +2225,9 @@ describe("approve round-trip", () => {
     const state = ledgerOf(flushed);
     const approveIndex = flushedRequestIndex(state, Action.approve, APPROVE_INDEX);
     const withdrawIndex = flushedRequestIndex(state, Action.withdraw, VALID_WITHDRAW.inIndex);
-    expect(state.outputRequestBuffer.lookup(approveIndex).entry.evmNonce).toBe(0n);
-    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.evmNonce).toBe(1n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.outputRequestBuffer.lookup(approveIndex).entry.nonce).toBe(0n);
+    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.nonce).toBe(1n);
+    expect(state.contractAccountNonce).toBe(2n);
   });
 });
 
@@ -2267,7 +2267,7 @@ describe("approve validation", () => {
   );
 
   it.each(APPROVALS)(
-    "$name rejects an index the flush freed while its args stay in approveArgsMap",
+    "$name rejects an index the flush freed while its args stay in Approve_args",
     async ({ start }) => {
       const { contract, ctx } = await deployInitialised();
       const queued = (await start(contract, ctx)).context;
@@ -2288,7 +2288,7 @@ describe("sendApprove", () => {
     const sent = (
       await contract.circuits.sendApprove(strangerContext("sendApprove", flushed), outIndex)
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalApproveMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Approve_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "approve request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -2340,7 +2340,7 @@ describe("sendApprove", () => {
 const approveRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next } = await approve(contract, ctx, ROUTER_APPROVAL);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalApproveMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Approve_requests);
   const idHex = first(index.keys(), "approve request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -2403,8 +2403,8 @@ describe("completeApprove settle", () => {
 
       expect(shieldedMintsSince(attested, next)).toEqual([]);
       const state = ledgerOf(next);
-      expect(state.bidirectionalApproveMap.isEmpty()).toBe(true);
-      expect(state.approveArgsMap.isEmpty()).toBe(true);
+      expect(state.Approve_requests.isEmpty()).toBe(true);
+      expect(state.Approve_args.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -2513,7 +2513,7 @@ describe("completeApprove settle", () => {
     const { context: withdrawn } = await withdraw(contract, ctx, VALID_WITHDRAW);
     const withdrawId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(withdrawn).bidirectionalWithdrawMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(withdrawn).Withdraw_requests).keys(),
         "withdraw request id",
       ),
     );
@@ -2616,13 +2616,13 @@ describe("replace nonce round-trip", () => {
     });
     const state = next.callContext.currentQueryContext.state;
 
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalReplaceNonceMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).ReplaceNonce_requests);
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_REPLACE_NONCE_REQUESTS_PATH);
     expect(typedIndex.size).toBe(1);
     expect(rawLedger.requestsIndex).toEqual(typedIndex);
     const [idHex, record] = first(typedIndex.entries(), "indexed replacement request");
 
-    // The notification names THIS vault and the bidirectionalReplaceNonceMap. The
+    // The notification names THIS vault and the ReplaceNonce_requests. The
     // context's events also hold the replaced withdrawal's notification, sent first.
     const notificationEvents = decodeSignetLogEvents(next.events, SIGNET_ADDRESS);
     expect(notificationEvents).toHaveLength(2);
@@ -2669,14 +2669,14 @@ describe("replace nonce round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.replaceNonce,
-      useNextVaultAccountNonce: false,
-      evmNonce: 0n,
+      useNextContractAccountNonce: false,
+      nonce: 0n,
       inIndex: VALID_REPLACE_NONCE.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_REPLACE_NONCE.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).replaceNonceArgsMap.lookup(VALID_REPLACE_NONCE.inIndex)).toEqual({
+    expect(ledger(state).ReplaceNonce_args.lookup(VALID_REPLACE_NONCE.inIndex)).toEqual({
       gas: REPLACEMENT_GAS,
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
@@ -2693,9 +2693,9 @@ describe("replace nonce round-trip", () => {
     const state = ledgerOf(replaced);
     const nonceOf = (map: Parameters<typeof toSignBidirectionalEventIndex>[0]) =>
       first(toSignBidirectionalEventIndex(map).values(), "recorded request").txParams.nonce;
-    expect(nonceOf(state.bidirectionalWithdrawMap)).toBe(0n);
-    expect(nonceOf(state.bidirectionalReplaceNonceMap)).toBe(0n);
-    expect(state.vaultAccountNonce).toBe(1n);
+    expect(nonceOf(state.Withdraw_requests)).toBe(0n);
+    expect(nonceOf(state.ReplaceNonce_requests)).toBe(0n);
+    expect(state.contractAccountNonce).toBe(1n);
   });
 
   it("a withdrawal flushed beside a replacement still takes the next vault nonce", async () => {
@@ -2719,9 +2719,9 @@ describe("replace nonce round-trip", () => {
 
     const state = ledgerOf(flushed);
     const withdrawIndex = flushedRequestIndex(state, Action.withdraw, second.inIndex);
-    expect(state.outputRequestBuffer.lookup(replacementIndex).entry.evmNonce).toBe(0n);
-    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.evmNonce).toBe(1n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.outputRequestBuffer.lookup(replacementIndex).entry.nonce).toBe(0n);
+    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.nonce).toBe(1n);
+    expect(state.contractAccountNonce).toBe(2n);
   });
 
   it("a second replacement of the same nonce cannot be flushed while the first is open", async () => {
@@ -2795,7 +2795,7 @@ describe("replace nonce validation", () => {
       queueReplaceNonce(contract, stranger, { ...VALID_REPLACE_NONCE, requestId: withdrawId }),
     ).rejects.toThrow(/Not the deployer/);
     expect(ledgerOf(ctx).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledgerOf(ctx).replaceNonceArgsMap.isEmpty()).toBe(true);
+    expect(ledgerOf(ctx).ReplaceNonce_args.isEmpty()).toBe(true);
   });
 
   it("rejects before initialise", async () => {
@@ -2827,7 +2827,7 @@ describe("replace nonce validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in replaceNonceArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in ReplaceNonce_args", async () => {
     const { contract, ctx, requestId: withdrawId } = await withdrawRequested();
     const replacement = { ...VALID_REPLACE_NONCE, requestId: withdrawId };
     const queued = (await queueReplaceNonce(contract, ctx, replacement)).context;
@@ -2854,7 +2854,7 @@ describe("sendReplaceNonce", () => {
         outIndex,
       )
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalReplaceNonceMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).ReplaceNonce_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "replacement request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -2930,7 +2930,7 @@ const replaceNonceRequested = async () => {
     ...VALID_REPLACE_NONCE,
     requestId: withdrawId,
   });
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalReplaceNonceMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).ReplaceNonce_requests);
   const idHex = first(index.keys(), "replacement request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -2976,8 +2976,8 @@ describe("completeReplaceNonce settle", () => {
 
       expect(shieldedMintsSince(attested, next)).toEqual([]);
       const state = ledgerOf(next);
-      expect(state.bidirectionalReplaceNonceMap.isEmpty()).toBe(true);
-      expect(state.replaceNonceArgsMap.isEmpty()).toBe(true);
+      expect(state.ReplaceNonce_requests.isEmpty()).toBe(true);
+      expect(state.ReplaceNonce_args.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.member(requestId)).toBe(false);
       // The replaced withdrawal stays open until its own attestation settles it.
@@ -3068,7 +3068,7 @@ describe("completeReplaceNonce settle", () => {
     ).context;
     const replacementId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(replaced).bidirectionalReplaceNonceMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(replaced).ReplaceNonce_requests).keys(),
         "replacement request id",
       ),
     );
@@ -3119,7 +3119,7 @@ describe("completeReplaceNonce settle", () => {
     ).context;
     const replacementId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(replaced).bidirectionalReplaceNonceMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(replaced).ReplaceNonce_requests).keys(),
         "replacement request id",
       ),
     );
@@ -3246,13 +3246,13 @@ describe("swap round-trip", () => {
     const { context: next, outIndex } = await swap(contract, ctx, VALID_SWAP);
     const state = next.callContext.currentQueryContext.state;
 
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalSwapMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).Swap_requests);
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_SWAP_REQUESTS_PATH);
     expect(typedIndex.size).toBe(1);
     expect(rawLedger.requestsIndex).toEqual(typedIndex);
     const [idHex, record] = first(typedIndex.entries(), "indexed swap request");
 
-    // The notification names THIS vault and the bidirectionalSwapMap.
+    // The notification names THIS vault and the Swap_requests.
     const notificationEvent = first(
       decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
       "signet notification event",
@@ -3311,21 +3311,21 @@ describe("swap round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.swap,
-      useNextVaultAccountNonce: true,
-      evmNonce: 0n,
+      useNextContractAccountNonce: true,
+      nonce: 0n,
       inIndex: VALID_SWAP.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_SWAP.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).swapArgsMap.lookup(VALID_SWAP.inIndex)).toEqual({
+    expect(ledger(state).Swap_args.lookup(VALID_SWAP.inIndex)).toEqual({
       request: VALID_SWAP.swap,
       gas: DEFAULT_SWAP_GAS,
       fee: TOKEN_FEES.swap,
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
     expect(ledger(state).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledger(state).vaultAccountNonce).toBe(1n);
+    expect(ledger(state).contractAccountNonce).toBe(1n);
   });
 
   it("start burns the surrendered coin, principal plus fee, and mints the fee to the recipient", async () => {
@@ -3379,10 +3379,10 @@ describe("swap round-trip", () => {
 
     const state = ledgerOf(flushed);
     const nonceOf = (action: Action, inIndex: bigint) =>
-      state.outputRequestBuffer.lookup(flushedRequestIndex(state, action, inIndex)).entry.evmNonce;
+      state.outputRequestBuffer.lookup(flushedRequestIndex(state, action, inIndex)).entry.nonce;
     expect(nonceOf(Action.withdraw, VALID_WITHDRAW.inIndex)).toBe(0n);
     expect(nonceOf(Action.swap, VALID_SWAP.inIndex)).toBe(1n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.contractAccountNonce).toBe(2n);
   });
 });
 
@@ -3474,7 +3474,7 @@ describe("swap validation", () => {
     const allowed = (await contract.circuits.addAllowedToken(ctx, UNLISTED_ERC20, TOKEN_FEES))
       .context;
     const queued = (await queueSwap(contract, allowed, unlisted)).context;
-    expect(ledgerOf(queued).swapArgsMap.member(unlisted.inIndex)).toBe(true);
+    expect(ledgerOf(queued).Swap_args.member(unlisted.inIndex)).toBe(true);
   });
 
   it("rejects an index the input buffer holds", async () => {
@@ -3491,7 +3491,7 @@ describe("swap validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in swapArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in Swap_args", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueSwap(contract, ctx, VALID_SWAP)).context;
     const flushed = await flush(contract, queued, [VALID_SWAP.inIndex], []);
@@ -3509,7 +3509,7 @@ describe("sendSwap", () => {
 
     const sent = (await contract.circuits.sendSwap(strangerContext("sendSwap", flushed), outIndex))
       .context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalSwapMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Swap_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "swap request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -3573,7 +3573,7 @@ describe("sendSwap", () => {
 const swapRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next } = await swap(contract, ctx, VALID_SWAP);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalSwapMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Swap_requests);
   const idHex = first(index.keys(), "swap request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -3730,8 +3730,8 @@ describe("completeSwap settle", () => {
       expect(new Map(shieldedMintsSince(attested, next))).toEqual(new Map(mints));
       expect(coinsMinted(attested, next)).toEqual(coins);
       const state = ledgerOf(next);
-      expect(state.bidirectionalSwapMap.isEmpty()).toBe(true);
-      expect(state.swapArgsMap.isEmpty()).toBe(true);
+      expect(state.Swap_requests.isEmpty()).toBe(true);
+      expect(state.Swap_args.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -3893,6 +3893,7 @@ describe("completeSwap settle", () => {
 
   it("queueAttestation rejects before initialise", async () => {
     const { contract, ctx } = await deployContract();
+    // Before initialise the response key is the identity point, which verifies nothing.
     await expect(
       contract.circuits.queueAttestation(
         ctx,
@@ -3904,7 +3905,7 @@ describe("completeSwap settle", () => {
           ATTESTED_HEIGHT,
         ),
       ),
-    ).rejects.toThrow(/Not initialised/);
+    ).rejects.toThrow(/Invalid attestation signature/);
   });
 
   it("rejects before initialise", async () => {
@@ -3952,7 +3953,7 @@ describe("completeSwap settle", () => {
     const swapped = (await swap(contract, ctx, VALID_SWAP)).context;
     const swapId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(swapped).bidirectionalSwapMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(swapped).Swap_requests).keys(),
         "swap request id",
       ),
     );
@@ -4074,13 +4075,13 @@ describe("supply round-trip", () => {
     const { context: next, outIndex } = await supply(contract, ctx, VALID_SUPPLY);
     const state = next.callContext.currentQueryContext.state;
 
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalSupplyMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).Supply_requests);
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_SUPPLY_REQUESTS_PATH);
     expect(typedIndex.size).toBe(1);
     expect(rawLedger.requestsIndex).toEqual(typedIndex);
     const [idHex, record] = first(typedIndex.entries(), "indexed supply request");
 
-    // The notification names THIS vault and the bidirectionalSupplyMap.
+    // The notification names THIS vault and the Supply_requests.
     const notificationEvent = first(
       decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
       "signet notification event",
@@ -4132,21 +4133,21 @@ describe("supply round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.supply,
-      useNextVaultAccountNonce: true,
-      evmNonce: 0n,
+      useNextContractAccountNonce: true,
+      nonce: 0n,
       inIndex: VALID_SUPPLY.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_SUPPLY.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).supplyArgsMap.lookup(VALID_SUPPLY.inIndex)).toEqual({
+    expect(ledger(state).Supply_args.lookup(VALID_SUPPLY.inIndex)).toEqual({
       request: VALID_SUPPLY.supply,
       gas: DEFAULT_SUPPLY_GAS,
       fee: STATA_UNDERLYING_FEES.supply,
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
     expect(ledger(state).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledger(state).vaultAccountNonce).toBe(1n);
+    expect(ledger(state).contractAccountNonce).toBe(1n);
   });
 
   it("start burns the surrendered underlying coin, principal plus fee, and mints the fee to the recipient", async () => {
@@ -4201,9 +4202,9 @@ describe("supply round-trip", () => {
     const state = ledgerOf(flushed);
     const withdrawIndex = flushedRequestIndex(state, Action.withdraw, VALID_WITHDRAW.inIndex);
     const supplyIndex = flushedRequestIndex(state, Action.supply, VALID_SUPPLY.inIndex);
-    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.evmNonce).toBe(0n);
-    expect(state.outputRequestBuffer.lookup(supplyIndex).entry.evmNonce).toBe(1n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.outputRequestBuffer.lookup(withdrawIndex).entry.nonce).toBe(0n);
+    expect(state.outputRequestBuffer.lookup(supplyIndex).entry.nonce).toBe(1n);
+    expect(state.contractAccountNonce).toBe(2n);
   });
 });
 
@@ -4275,7 +4276,7 @@ describe("supply validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in supplyArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in Supply_args", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueSupply(contract, ctx, VALID_SUPPLY)).context;
     const flushed = await flush(contract, queued, [VALID_SUPPLY.inIndex], []);
@@ -4296,7 +4297,7 @@ describe("sendSupply", () => {
     const sent = (
       await contract.circuits.sendSupply(strangerContext("sendSupply", flushed), outIndex)
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalSupplyMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Supply_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "supply request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -4360,7 +4361,7 @@ describe("sendSupply", () => {
 const supplyRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next } = await supply(contract, ctx, VALID_SUPPLY);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalSupplyMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Supply_requests);
   const idHex = first(index.keys(), "supply request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -4395,6 +4396,7 @@ describe("queueAttestation", () => {
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployContract();
+    // Before initialise the response key is the identity point, which verifies nothing.
     await expect(
       contract.circuits.queueAttestation(
         ctx,
@@ -4406,7 +4408,7 @@ describe("queueAttestation", () => {
           ATTESTED_HEIGHT,
         ),
       ),
-    ).rejects.toThrow(/Not initialised/);
+    ).rejects.toThrow(/Invalid attestation signature/);
   });
 
   it("records the verified attestation under its request id, and the flush moves it", async () => {
@@ -4530,8 +4532,8 @@ describe("completeSupply settle", () => {
       expect(shieldedMintsSince(attested, next)).toEqual(mints);
       expect(coinsMinted(attested, next)).toEqual(coins);
       const state = ledgerOf(next);
-      expect(state.bidirectionalSupplyMap.isEmpty()).toBe(true);
-      expect(state.supplyArgsMap.isEmpty()).toBe(true);
+      expect(state.Supply_requests.isEmpty()).toBe(true);
+      expect(state.Supply_args.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -4655,7 +4657,7 @@ describe("completeSupply settle", () => {
     const supplied = (await supply(contract, ctx, VALID_SUPPLY)).context;
     const supplyId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(supplied).bidirectionalSupplyMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(supplied).Supply_requests).keys(),
         "supply request id",
       ),
     );
@@ -4761,13 +4763,13 @@ describe("redeem round-trip", () => {
     const { context: next, outIndex } = await redeem(contract, ctx, VALID_REDEEM);
     const state = next.callContext.currentQueryContext.state;
 
-    const typedIndex = toSignBidirectionalEventIndex(ledger(state).bidirectionalRedeemMap);
+    const typedIndex = toSignBidirectionalEventIndex(ledger(state).Redeem_requests);
     const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_REDEEM_REQUESTS_PATH);
     expect(typedIndex.size).toBe(1);
     expect(rawLedger.requestsIndex).toEqual(typedIndex);
     const [idHex, record] = first(typedIndex.entries(), "indexed redeem request");
 
-    // The notification names THIS vault and the bidirectionalRedeemMap.
+    // The notification names THIS vault and the Redeem_requests.
     const notificationEvent = first(
       decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
       "signet notification event",
@@ -4820,21 +4822,21 @@ describe("redeem round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.redeem,
-      useNextVaultAccountNonce: true,
-      evmNonce: 0n,
+      useNextContractAccountNonce: true,
+      nonce: 0n,
       inIndex: VALID_REDEEM.inIndex,
       commitment: pureCircuits.ownershipCommitment(VALID_REDEEM.inIndex, SECRET_KEY),
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(lastSeen).toBe(EVM_START_HEIGHT);
-    expect(ledger(state).redeemArgsMap.lookup(VALID_REDEEM.inIndex)).toEqual({
+    expect(ledger(state).Redeem_args.lookup(VALID_REDEEM.inIndex)).toEqual({
       request: VALID_REDEEM.redeem,
       gas: DEFAULT_REDEEM_GAS,
       fee: STATA_TOKEN_FEES.redeem,
     });
     expect(ledger(state).evictionMap.lookup(requestIdBytes(idHex))).toEqual(outIndex);
     expect(ledger(state).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledger(state).vaultAccountNonce).toBe(1n);
+    expect(ledger(state).contractAccountNonce).toBe(1n);
   });
 
   it("start burns the surrendered wrapper coin, principal plus fee, and mints the fee to the recipient", async () => {
@@ -4889,13 +4891,13 @@ describe("redeem round-trip", () => {
     const state = ledgerOf(flushed);
     const supplyIndex = flushedRequestIndex(state, Action.supply, VALID_SUPPLY.inIndex);
     const redeemIndex = flushedRequestIndex(state, Action.redeem, VALID_REDEEM.inIndex);
-    expect(state.outputRequestBuffer.lookup(supplyIndex).entry.evmNonce).toBe(0n);
-    expect(state.outputRequestBuffer.lookup(redeemIndex).entry.evmNonce).toBe(1n);
-    expect(state.vaultAccountNonce).toBe(2n);
+    expect(state.outputRequestBuffer.lookup(supplyIndex).entry.nonce).toBe(0n);
+    expect(state.outputRequestBuffer.lookup(redeemIndex).entry.nonce).toBe(1n);
+    expect(state.contractAccountNonce).toBe(2n);
 
     const sent = (await contract.circuits.sendRedeem(flushed, redeemIndex)).context;
     const record = first(
-      toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalRedeemMap).values(),
+      toSignBidirectionalEventIndex(ledgerOf(sent).Redeem_requests).values(),
       "redeem request",
     );
     expect(record.txParams.nonce).toBe(1n);
@@ -4970,7 +4972,7 @@ describe("redeem validation", () => {
     ).rejects.toThrow(/Index already in use/);
   });
 
-  it("rejects an index the flush freed while its args stay in redeemArgsMap", async () => {
+  it("rejects an index the flush freed while its args stay in Redeem_args", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueRedeem(contract, ctx, VALID_REDEEM)).context;
     const flushed = await flush(contract, queued, [VALID_REDEEM.inIndex], []);
@@ -4991,7 +4993,7 @@ describe("sendRedeem", () => {
     const sent = (
       await contract.circuits.sendRedeem(strangerContext("sendRedeem", flushed), outIndex)
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalRedeemMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Redeem_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "redeem request");
     expect(record.path).toEqual(asciiPadded("vault", 32));
@@ -5051,7 +5053,7 @@ describe("sendRedeem", () => {
 const redeemRequested = async () => {
   const { contract, ctx } = await deployInitialised();
   const { context: next } = await redeem(contract, ctx, VALID_REDEEM);
-  const index = toSignBidirectionalEventIndex(ledgerOf(next).bidirectionalRedeemMap);
+  const index = toSignBidirectionalEventIndex(ledgerOf(next).Redeem_requests);
   const idHex = first(index.keys(), "redeem request id");
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
@@ -5152,8 +5154,8 @@ describe("completeRedeem settle", () => {
       expect(shieldedMintsSince(attested, next)).toEqual(mints);
       expect(coinsMinted(attested, next)).toEqual(coins);
       const state = ledgerOf(next);
-      expect(state.bidirectionalRedeemMap.isEmpty()).toBe(true);
-      expect(state.redeemArgsMap.isEmpty()).toBe(true);
+      expect(state.Redeem_requests.isEmpty()).toBe(true);
+      expect(state.Redeem_args.isEmpty()).toBe(true);
       expect(state.outputRequestBuffer.isEmpty()).toBe(true);
       expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
       expect(state.evictionMap.isEmpty()).toBe(true);
@@ -5277,7 +5279,7 @@ describe("completeRedeem settle", () => {
     const redeemed = (await redeem(contract, ctx, VALID_REDEEM)).context;
     const redeemId = requestIdBytes(
       first(
-        toSignBidirectionalEventIndex(ledgerOf(redeemed).bidirectionalRedeemMap).keys(),
+        toSignBidirectionalEventIndex(ledgerOf(redeemed).Redeem_requests).keys(),
         "redeem request id",
       ),
     );
@@ -5396,28 +5398,28 @@ const REPLACEABLE_REQUEST_CASES: ReplaceableRequestCase[] = [
   {
     action: Action.withdraw,
     requested: withdrawRequested,
-    map: (state) => state.bidirectionalWithdrawMap,
+    map: (state) => state.Withdraw_requests,
   },
   {
     action: Action.approve,
     requested: approveRequested,
-    map: (state) => state.bidirectionalApproveMap,
+    map: (state) => state.Approve_requests,
   },
-  { action: Action.swap, requested: swapRequested, map: (state) => state.bidirectionalSwapMap },
+  { action: Action.swap, requested: swapRequested, map: (state) => state.Swap_requests },
   {
     action: Action.supply,
     requested: supplyRequested,
-    map: (state) => state.bidirectionalSupplyMap,
+    map: (state) => state.Supply_requests,
   },
   {
     action: Action.redeem,
     requested: redeemRequested,
-    map: (state) => state.bidirectionalRedeemMap,
+    map: (state) => state.Redeem_requests,
   },
   {
     action: Action.replaceNonce,
     requested: replaceNonceRequested,
-    map: (state) => state.bidirectionalReplaceNonceMap,
+    map: (state) => state.ReplaceNonce_requests,
   },
 ];
 
@@ -5444,8 +5446,8 @@ describe("replace nonce: the requests it can replace", () => {
 
       const entry = ledgerOf(queued).inputRequestBuffer.lookup(inIndex);
       expect(entry.action).toBe(Action.replaceNonce);
-      expect(entry.useNextVaultAccountNonce).toBe(false);
-      expect(entry.evmNonce).toBe(sentNonce);
+      expect(entry.useNextContractAccountNonce).toBe(false);
+      expect(entry.nonce).toBe(sentNonce);
     },
   );
 
@@ -5463,9 +5465,7 @@ describe("replace nonce: the requests it can replace", () => {
 
 /** The request id of the sent withdrawal whose transaction carries `nonce`. */
 const sentWithdrawId = (ctx: CircuitContext<VaultPrivateState>, nonce: bigint): Uint8Array => {
-  for (const [idHex, record] of toSignBidirectionalEventIndex(
-    ledgerOf(ctx).bidirectionalWithdrawMap,
-  )) {
+  for (const [idHex, record] of toSignBidirectionalEventIndex(ledgerOf(ctx).Withdraw_requests)) {
     if (record.txParams.nonce === nonce) return requestIdBytes(idHex);
   }
   throw new Error(`no sent withdrawal carries nonce ${String(nonce)}`);
@@ -5504,7 +5504,7 @@ const busyVault = async () => {
 
 /**
  * The flush that moves all of the busy vault's traffic, so it raises globalLastSeen,
- * advances vaultAccountNonce and moves a caller-signed request.
+ * advances contractAccountNonce and moves a caller-signed request.
  */
 const busyFlushSlots = (attestedId: Uint8Array): FlushSlot[] =>
   flushSlots([BUSY_QUEUED_DEPOSIT.inIndex, BUSY_QUEUED_WITHDRAW.inIndex], [attestedId]);
@@ -6209,8 +6209,8 @@ describe("contention: user circuits never conflict, only flushes do", () => {
         busyFlushSlots(attestedId),
       );
       expect(ledgerOf(concurrentFlush.context).globalLastSeen).toBe(BUSY_HEIGHT);
-      expect(ledgerOf(concurrentFlush.context).vaultAccountNonce).toBe(
-        ledgerOf(shared).vaultAccountNonce + 1n,
+      expect(ledgerOf(concurrentFlush.context).contractAccountNonce).toBe(
+        ledgerOf(shared).contractAccountNonce + 1n,
       );
 
       expect(replay(stateOf(concurrentFlush.context), user, true)).toBe("applied");
@@ -6251,8 +6251,8 @@ describe("contention: user circuits never conflict, only flushes do", () => {
         flushSlots([BUSY_QUEUED_WITHDRAW.inIndex], []),
       );
       const actionFlush = await contract.circuits.flushQueue(shared, flushSlots([inIndex], []));
-      expect(ledgerOf(nonceFlush.context).vaultAccountNonce).toBe(
-        ledgerOf(shared).vaultAccountNonce + 1n,
+      expect(ledgerOf(nonceFlush.context).contractAccountNonce).toBe(
+        ledgerOf(shared).contractAccountNonce + 1n,
       );
       expect(replay(stateOf(shared), actionFlush)).toBe("applied");
       expect(replay(stateOf(nonceFlush.context), actionFlush, true)).toMatch(outcome);
@@ -6492,7 +6492,7 @@ describe("setTokenFees", () => {
         coin: vaultCoin(AMOUNT + REPRICED_FEES.withdraw),
       })
     ).context;
-    expect(ledgerOf(queued).withdrawArgsMap.lookup(VALID_WITHDRAW.inIndex).fee).toBe(
+    expect(ledgerOf(queued).Withdraw_args.lookup(VALID_WITHDRAW.inIndex).fee).toBe(
       REPRICED_FEES.withdraw,
     );
     expect(feeOutputOf(zswapState(queued)).coinInfo.value).toBe(REPRICED_FEES.withdraw);
@@ -6502,7 +6502,7 @@ describe("setTokenFees", () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueWithdraw(contract, ctx, VALID_WITHDRAW)).context;
     const repriced = (await contract.circuits.setTokenFees(queued, ERC20, REPRICED_FEES)).context;
-    expect(ledgerOf(repriced).withdrawArgsMap.lookup(VALID_WITHDRAW.inIndex).fee).toBe(
+    expect(ledgerOf(repriced).Withdraw_args.lookup(VALID_WITHDRAW.inIndex).fee).toBe(
       TOKEN_FEES.withdraw,
     );
   });
@@ -6590,7 +6590,7 @@ describe("fee arithmetic at start", () => {
     expect(burnOutputOf(zswap).coinInfo.value).toBe(AMOUNT);
     expect(() => feeOutputOf(zswap)).toThrow(/expected at least one fee output/);
     expect(shieldedMintsSince(ctx, queued)).toEqual([]);
-    expect(ledgerOf(queued).withdrawArgsMap.lookup(VALID_WITHDRAW.inIndex).fee).toBe(0n);
+    expect(ledgerOf(queued).Withdraw_args.lookup(VALID_WITHDRAW.inIndex).fee).toBe(0n);
   });
 
   it("a fee of one base unit is taken from the coin and minted to the recipient", async () => {
@@ -6604,7 +6604,7 @@ describe("fee arithmetic at start", () => {
     expect(burnOutputOf(zswap).coinInfo.value).toBe(AMOUNT + 1n);
     expect(feeOutputOf(zswap).coinInfo.value).toBe(1n);
     expect(shieldedMintsSince(priced, queued)).toEqual([[VAULT_TOKEN_MINT_KEY, 1n]]);
-    expect(ledgerOf(queued).withdrawArgsMap.lookup(VALID_WITHDRAW.inIndex).fee).toBe(1n);
+    expect(ledgerOf(queued).Withdraw_args.lookup(VALID_WITHDRAW.inIndex).fee).toBe(1n);
   });
 
   it("a zero fee still refuses a coin carrying one", async () => {
@@ -6620,9 +6620,9 @@ describe("fee arithmetic at start", () => {
     const supplyQueued = (await queueSupply(contract, swapQueued, VALID_SUPPLY)).context;
     const redeemQueued = (await queueRedeem(contract, supplyQueued, VALID_REDEEM)).context;
     const state = ledgerOf(redeemQueued);
-    expect(state.swapArgsMap.lookup(VALID_SWAP.inIndex).fee).toBe(TOKEN_FEES.swap);
-    expect(state.supplyArgsMap.lookup(VALID_SUPPLY.inIndex).fee).toBe(STATA_UNDERLYING_FEES.supply);
-    expect(state.redeemArgsMap.lookup(VALID_REDEEM.inIndex).fee).toBe(STATA_TOKEN_FEES.redeem);
+    expect(state.Swap_args.lookup(VALID_SWAP.inIndex).fee).toBe(TOKEN_FEES.swap);
+    expect(state.Supply_args.lookup(VALID_SUPPLY.inIndex).fee).toBe(STATA_UNDERLYING_FEES.supply);
+    expect(state.Redeem_args.lookup(VALID_REDEEM.inIndex).fee).toBe(STATA_TOKEN_FEES.redeem);
     expect(new Map(shieldedMintsSince(ctx, redeemQueued))).toEqual(
       new Map([
         [VAULT_TOKEN_MINT_KEY, TOKEN_FEES.swap],
@@ -6805,7 +6805,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const next = (await withdraw(contract, configured, VALID_WITHDRAW)).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalWithdrawMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).Withdraw_requests)).toEqual({
       maxFeePerGas: NEW_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: NEW_WITHDRAW_GAS_LIMIT,
@@ -6825,7 +6825,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendWithdraw(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalWithdrawMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).Withdraw_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: DEFAULT_WITHDRAW_GAS_LIMIT,
@@ -6840,7 +6840,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
       const next = (await approve(contract, configured, approval)).context;
 
-      expect(envelopeOf(ledgerOf(next).bidirectionalApproveMap)).toEqual({
+      expect(envelopeOf(ledgerOf(next).Approve_requests)).toEqual({
         maxFeePerGas: NEW_MAX_FEE_PER_GAS,
         maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
         gasLimit: NEW_APPROVE_GAS_LIMIT,
@@ -6857,7 +6857,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendApprove(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalApproveMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).Approve_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: DEFAULT_APPROVE_GAS_LIMIT,
@@ -6872,7 +6872,7 @@ describe("gas parameters reach the constructed transaction", () => {
       await replaceNonce(contract, configured, { ...VALID_REPLACE_NONCE, requestId: withdrawId })
     ).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalReplaceNonceMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).ReplaceNonce_requests)).toEqual({
       maxFeePerGas: NEW_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: 21_000n,
@@ -6890,7 +6890,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendReplaceNonce(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalReplaceNonceMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).ReplaceNonce_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: 21_000n,
@@ -6903,7 +6903,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const next = (await swap(contract, configured, VALID_SWAP)).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalSwapMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).Swap_requests)).toEqual({
       maxFeePerGas: NEW_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: NEW_SWAP_GAS_LIMIT,
@@ -6919,7 +6919,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendSwap(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalSwapMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).Swap_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: DEFAULT_SWAP_GAS_LIMIT,
@@ -6932,7 +6932,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const next = (await supply(contract, configured, VALID_SUPPLY)).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalSupplyMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).Supply_requests)).toEqual({
       maxFeePerGas: NEW_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: NEW_SUPPLY_GAS_LIMIT,
@@ -6948,7 +6948,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendSupply(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalSupplyMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).Supply_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: DEFAULT_SUPPLY_GAS_LIMIT,
@@ -6961,7 +6961,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const next = (await redeem(contract, configured, VALID_REDEEM)).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalRedeemMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).Redeem_requests)).toEqual({
       maxFeePerGas: NEW_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: NEW_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: NEW_REDEEM_GAS_LIMIT,
@@ -6977,7 +6977,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const sent = (await contract.circuits.sendRedeem(reconfigured, outIndex)).context;
 
-    expect(envelopeOf(ledgerOf(sent).bidirectionalRedeemMap)).toEqual({
+    expect(envelopeOf(ledgerOf(sent).Redeem_requests)).toEqual({
       maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       maxPriorityFeePerGas: DEFAULT_MAX_PRIORITY_FEE_PER_GAS,
       gasLimit: DEFAULT_REDEEM_GAS_LIMIT,
@@ -6990,7 +6990,7 @@ describe("gas parameters reach the constructed transaction", () => {
 
     const next = (await deposit(contract, configured, VALID_DEPOSIT)).context;
 
-    expect(envelopeOf(ledgerOf(next).bidirectionalDepositMap)).toEqual({
+    expect(envelopeOf(ledgerOf(next).Deposit_requests)).toEqual({
       maxFeePerGas: VALID_DEPOSIT.maxFeePerGas,
       maxPriorityFeePerGas: VALID_DEPOSIT.maxPriorityFeePerGas,
       gasLimit: VALID_DEPOSIT.gasLimit,
@@ -7121,7 +7121,7 @@ describe("attested block heights", () => {
     const sent = (
       await contract.circuits.sendDeposit(strangerContext("sendDeposit", flushed), outIndex)
     ).context;
-    const index = toSignBidirectionalEventIndex(ledgerOf(sent).bidirectionalDepositMap);
+    const index = toSignBidirectionalEventIndex(ledgerOf(sent).Deposit_requests);
     expect(index.size).toBe(1);
     const record = first(index.values(), "deposit request");
     expect(record.path).toEqual(DEPLOYER_COMMITMENT);
@@ -7222,34 +7222,6 @@ describe("before initialise", () => {
         contract.circuits.flushQueue(ctx, flushSlots([], [])),
     },
     {
-      name: "queueAttestation over an empty output",
-      call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
-        contract.circuits.queueAttestation(
-          ctx,
-          respond(
-            MPC_RESPONSE_SECRET,
-            UNKNOWN_KEY,
-            OutputKind.failed,
-            OUTPUT_EMPTY,
-            ATTESTED_HEIGHT,
-          ),
-        ),
-    },
-    {
-      name: "queueAttestation over a 1-byte output",
-      call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
-        contract.circuits.queueAttestation(
-          ctx,
-          respond(
-            MPC_RESPONSE_SECRET,
-            UNKNOWN_KEY,
-            OutputKind.executed,
-            OUTPUT_SUCCESS,
-            ATTESTED_HEIGHT,
-          ),
-        ),
-    },
-    {
       name: "sendDeposit",
       call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
         contract.circuits.sendDeposit(ctx, UNKNOWN_KEY),
@@ -7288,6 +7260,41 @@ describe("before initialise", () => {
   ])("$name refuses an uninitialised vault", async ({ call }) => {
     const { contract, ctx } = await deployContract();
     await expect(call(contract, ctx)).rejects.toThrow(/Not initialised/);
+  });
+
+  // Before initialise the response key is the identity point, which verifies nothing.
+  it.each([
+    {
+      name: "queueAttestation over an empty output",
+      call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
+        contract.circuits.queueAttestation(
+          ctx,
+          respond(
+            MPC_RESPONSE_SECRET,
+            UNKNOWN_KEY,
+            OutputKind.failed,
+            OUTPUT_EMPTY,
+            ATTESTED_HEIGHT,
+          ),
+        ),
+    },
+    {
+      name: "queueAttestation over a 1-byte output",
+      call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
+        contract.circuits.queueAttestation(
+          ctx,
+          respond(
+            MPC_RESPONSE_SECRET,
+            UNKNOWN_KEY,
+            OutputKind.executed,
+            OUTPUT_SUCCESS,
+            ATTESTED_HEIGHT,
+          ),
+        ),
+    },
+  ])("$name refuses an uninitialised vault", async ({ call }) => {
+    const { contract, ctx } = await deployContract();
+    await expect(call(contract, ctx)).rejects.toThrow(/Invalid attestation signature/);
   });
 });
 
@@ -7371,7 +7378,7 @@ interface EventMissingCase {
 const EVENT_MISSING_CASES: EventMissingCase[] = [
   {
     name: "completeDeposit",
-    eventMap: "bidirectionalDepositMap",
+    eventMap: "Deposit_requests",
     requested: depositRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeDeposit(
@@ -7384,41 +7391,41 @@ const EVENT_MISSING_CASES: EventMissingCase[] = [
   },
   {
     name: "completeWithdraw",
-    eventMap: "bidirectionalWithdrawMap",
+    eventMap: "Withdraw_requests",
     requested: withdrawRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeWithdraw(ctx, requestId, OUTPUT_IGNORED, MINT_NONCE),
   },
   {
     name: "completeApprove",
-    eventMap: "bidirectionalApproveMap",
+    eventMap: "Approve_requests",
     requested: approveRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeApprove(ctx, requestId, OUTPUT_IGNORED),
   },
   {
     name: "completeReplaceNonce",
-    eventMap: "bidirectionalReplaceNonceMap",
+    eventMap: "ReplaceNonce_requests",
     requested: replaceNonceRequested,
     complete: (contract, ctx, requestId) => contract.circuits.completeReplaceNonce(ctx, requestId),
   },
   {
     name: "completeSwap",
-    eventMap: "bidirectionalSwapMap",
+    eventMap: "Swap_requests",
     requested: swapRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeSwap(ctx, requestId, OUTPUT_SWAP_IGNORED, MINT_NONCE, CHANGE_NONCE),
   },
   {
     name: "completeSupply",
-    eventMap: "bidirectionalSupplyMap",
+    eventMap: "Supply_requests",
     requested: supplyRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeSupply(ctx, requestId, OUTPUT_SUPPLY_IGNORED, MINT_NONCE),
   },
   {
     name: "completeRedeem",
-    eventMap: "bidirectionalRedeemMap",
+    eventMap: "Redeem_requests",
     requested: redeemRequested,
     complete: (contract, ctx, requestId) =>
       contract.circuits.completeRedeem(ctx, requestId, OUTPUT_REDEEM_IGNORED, MINT_NONCE),

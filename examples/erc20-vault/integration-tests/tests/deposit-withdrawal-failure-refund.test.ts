@@ -368,7 +368,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).bidirectionalWithdrawMap.member(requestIndex);
+          ).Withdraw_requests.member(requestIndex);
 
         // Rerun against a kept contract address: if a prior run already settled
         // this request the entry is gone and completeWithdraw would reject with

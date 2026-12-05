@@ -460,7 +460,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
-        return ledger.bidirectionalDepositMap.member(requestIndex);
+        return ledger.Deposit_requests.member(requestIndex);
       };
 
       // Rerun against a kept contract address: if a prior run already claimed
@@ -558,7 +558,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       // suite's funds cycle.
       const vaultNonceBefore = (
         await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress)
-      ).vaultAccountNonce;
+      ).contractAccountNonce;
 
       // The fee recipient's balance of the vault token before the start, so the
       // fee coin shows as a delta.
@@ -767,7 +767,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       const isRequestOnLedger = async () =>
         (
           await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress)
-        ).bidirectionalWithdrawMap.member(requestIndex);
+        ).Withdraw_requests.member(requestIndex);
 
       // Rerun against a kept contract address: if a prior run already settled
       // this request the entry is gone and completeWithdraw would reject with

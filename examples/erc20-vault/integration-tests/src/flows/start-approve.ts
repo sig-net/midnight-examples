@@ -1,7 +1,7 @@
 // `startApproveRouter` or `startApproveStata`, then `sendApprove`: queue the vault's
 // approval of a contract-fixed spender, flush it, which assigns it the vault account's
 // next EVM nonce, and record its SignBidirectionalEvent in the vault's
-// bidirectionalApproveMap. It asks the MPC to sign an EVM `approve(spender,
+// Approve_requests. It asks the MPC to sign an EVM `approve(spender,
 // unlimitedAllowance())` on the ERC20, sent from the VAULT's derived address (path
 // "vault"). The request id is recomputed off-chain with the library's TS twin of the
 // request-id circuit and asserted against the ledger map index before it is returned.
@@ -78,8 +78,8 @@ async function flushAndSendApprove(
     requestIds: [],
   });
   const outIndex = flushedRequestIndex(flushed, Action.approve, inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
-  const { gas } = flushed.approveArgsMap.lookup(inIndex);
+  const { nonce: evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const { gas } = flushed.Approve_args.lookup(inIndex);
   console.log(`vault EVM nonce: ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's
@@ -129,7 +129,7 @@ async function flushAndSendApprove(
   const result = await context.vault.callTx.sendApprove(outIndex);
   console.log(`approval sent in tx ${result.public.txId}`);
 
-  // The bidirectionalApproveMap index is the request id, a hash of the event's seven
+  // The Approve_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -137,7 +137,7 @@ async function flushAndSendApprove(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalApproveMap);
+  const index = toSignBidirectionalEventIndex(after.Approve_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's approve map ` +

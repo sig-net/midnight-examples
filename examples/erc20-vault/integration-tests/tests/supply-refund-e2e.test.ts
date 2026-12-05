@@ -366,7 +366,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).bidirectionalSupplyMap.member(requestIdBytes(supplyRequestId));
+          ).Supply_requests.member(requestIdBytes(supplyRequestId));
 
         // Rerun against a kept contract address: if a prior run already settled
         // this request the entry is gone and completeSupply would reject with

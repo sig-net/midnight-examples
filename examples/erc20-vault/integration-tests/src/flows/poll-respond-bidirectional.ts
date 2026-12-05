@@ -29,7 +29,7 @@ export interface PollRespondBidirectionalOptions {
   readonly timeoutMs: number;
   /**
    * The resolved ledger-tree path of the map holding the request. Defaults to
-   * VAULT_DEPOSIT_REQUESTS_PATH (the bidirectionalDepositMap).
+   * VAULT_DEPOSIT_REQUESTS_PATH (the Deposit_requests).
    */
   readonly requestsPath?: readonly number[];
 }

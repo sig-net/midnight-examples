@@ -180,7 +180,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
-        requestOnLedger = ledger.bidirectionalDepositMap.member(requestIdBytes(requestId));
+        requestOnLedger = ledger.Deposit_requests.member(requestIdBytes(requestId));
 
         banner([
           `Arrange deposit ${requestId} complete — attested, UNCLAIMED, on the ledger: ${String(requestOnLedger)}.`,
@@ -224,7 +224,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.vaultContractAddress,
         );
         expect(
-          ledger.bidirectionalDepositMap.member(requestIdBytes(depositRequestId)),
+          ledger.Deposit_requests.member(requestIdBytes(depositRequestId)),
           "the rejected claim must not consume the request",
         ).toBe(true);
 
@@ -254,7 +254,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.vaultContractAddress,
         );
         expect(
-          ledger.bidirectionalDepositMap.member(requestIdBytes(depositRequestId)),
+          ledger.Deposit_requests.member(requestIdBytes(depositRequestId)),
           "the rightful claim must consume the request from the ledger",
         ).toBe(false);
 

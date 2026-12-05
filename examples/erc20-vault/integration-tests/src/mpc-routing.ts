@@ -16,7 +16,7 @@ import { pureCircuits as vaultCircuits } from "@sig-net/midnight-examples-erc20-
 import { schemaJson } from "./schema-json.ts";
 
 /** The ABI output schema of the vault's ERC20 transfer and approve requests, as JSON text. */
-export const ERC20_TRANSFER_OUTPUT_SCHEMA = schemaJson(vaultCircuits.vaultOutputSchema());
+export const ERC20_TRANSFER_OUTPUT_SCHEMA = schemaJson(vaultCircuits.erc20BoolOutputSchema());
 
 /** The empty ABI output schema of a nonce replacement (a plain transfer returns nothing), as JSON text. */
 export const REPLACE_NONCE_OUTPUT_SCHEMA = schemaJson(vaultCircuits.replaceNonceOutputSchema());
@@ -52,7 +52,7 @@ export const TRANSFER_RESULT_MPC_ROUTING: VaultMpcRouting = {
   executionDest: pureCircuits.ethereumCaip2Id(),
   signatureDest: MPCDestination.unused,
   params: new Uint8Array(MPC_PARAMS_BYTES),
-  outputDeserializationSchema: vaultCircuits.vaultOutputSchema(),
+  outputDeserializationSchema: vaultCircuits.erc20BoolOutputSchema(),
   respondSerializationSchema: new Uint8Array(0),
 };
 

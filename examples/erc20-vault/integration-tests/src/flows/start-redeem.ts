@@ -2,7 +2,7 @@
 // stataToken wrapper worth the shares plus the redeem fee (the contract burns it and
 // mints the fee to the fee recipient), flush the queued redeem, which assigns
 // it the vault account's next EVM nonce, and record its SignBidirectionalEvent in the
-// vault's bidirectionalRedeemMap. It asks the MPC to sign an EVM `redeem(shares,
+// vault's Redeem_requests. It asks the MPC to sign an EVM `redeem(shares,
 // vault, vault)` on the wrapper, sent from the VAULT's derived address (path
 // "vault"). The request id is recomputed off-chain with the library's TS twin of the
 // request-id circuit and asserted against the ledger map index before it is returned.
@@ -128,8 +128,8 @@ export async function startRedeem(
     requestIds: [],
   });
   const outIndex = flushedRequestIndex(flushed, Action.redeem, inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
-  const { gas } = flushed.redeemArgsMap.lookup(inIndex);
+  const { nonce: evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const { gas } = flushed.Redeem_args.lookup(inIndex);
   console.log(`vault EVM nonce: ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's
@@ -181,7 +181,7 @@ export async function startRedeem(
   const result = await context.vault.callTx.sendRedeem(outIndex);
   console.log(`redeem sent in tx ${result.public.txId}`);
 
-  // The bidirectionalRedeemMap index is the request id, a hash of the event's seven
+  // The Redeem_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -189,7 +189,7 @@ export async function startRedeem(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalRedeemMap);
+  const index = toSignBidirectionalEventIndex(after.Redeem_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's redeem map ` +

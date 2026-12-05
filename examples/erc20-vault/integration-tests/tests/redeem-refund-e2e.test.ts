@@ -390,9 +390,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const context = await session.vaultContext();
         const state = await vaultLedger(context);
         const isRequestOnLedger = async () =>
-          (await vaultLedger(context)).bidirectionalRedeemMap.member(
-            requestIdBytes(redeemRequestId),
-          );
+          (await vaultLedger(context)).Redeem_requests.member(requestIdBytes(redeemRequestId));
 
         // Rerun against a kept contract address: if a prior run already settled
         // this request the entry is gone and completeRedeem would reject with
@@ -410,7 +408,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const { entry } = state.outputRequestBuffer.lookup(
           state.evictionMap.lookup(requestIdBytes(redeemRequestId)),
         );
-        const surrendered = state.redeemArgsMap.lookup(entry.inIndex).request.shares;
+        const surrendered = state.Redeem_args.lookup(entry.inIndex).request.shares;
 
         const color = vaultTokenType(
           `0x${bytesToHex(state.stataToken)}`,

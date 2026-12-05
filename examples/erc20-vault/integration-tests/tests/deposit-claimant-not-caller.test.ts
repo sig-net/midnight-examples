@@ -227,7 +227,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.vaultContractAddress,
         );
         expect(
-          ledger.bidirectionalDepositMap.member(requestIdBytes(requestId)),
+          ledger.Deposit_requests.member(requestIdBytes(requestId)),
           "claim must consume the request from the ledger",
         ).toBe(false);
 

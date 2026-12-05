@@ -2,7 +2,7 @@
 // amount plus the withdraw fee (the contract burns it and mints the fee to the fee
 // recipient), flush the queued withdrawal, which assigns it the vault account's
 // next EVM nonce, and record its SignBidirectionalEvent in the vault's
-// bidirectionalWithdrawMap. It asks the MPC to sign an EVM `transfer(destination,
+// Withdraw_requests. It asks the MPC to sign an EVM `transfer(destination,
 // amount)` on the ERC20, sent from the VAULT's derived address (path "vault"). The
 // request id is recomputed off-chain with the library's TS twin of the request-id
 // circuit and asserted against the ledger map index before it is returned. The settle
@@ -131,8 +131,8 @@ export async function startWithdraw(
     requestIds: [],
   });
   const outIndex = flushedRequestIndex(flushed, Action.withdraw, inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
-  const { gas } = flushed.withdrawArgsMap.lookup(inIndex);
+  const { nonce: evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const { gas } = flushed.Withdraw_args.lookup(inIndex);
   console.log(`vault EVM nonce: ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's
@@ -180,7 +180,7 @@ export async function startWithdraw(
   const result = await context.vault.callTx.sendWithdraw(outIndex);
   console.log(`withdraw sent in tx ${result.public.txId}`);
 
-  // The bidirectionalWithdrawMap index is the request id, a hash of the event's seven
+  // The Withdraw_requests index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
   // the recomputed id on the ledger proves both sides agree on those fields, not on the
   // output schema, signatureDest or params.
@@ -188,7 +188,7 @@ export async function startWithdraw(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalWithdrawMap);
+  const index = toSignBidirectionalEventIndex(after.Withdraw_requests);
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's withdraw map ` +

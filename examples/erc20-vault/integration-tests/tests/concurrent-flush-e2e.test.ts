@@ -320,7 +320,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).bidirectionalDepositMap.member(requestIdBytes(depositRequestId));
+          ).Deposit_requests.member(requestIdBytes(depositRequestId));
 
         if (!(await isRequestOpen())) {
           logSkip("settleDeposit", `deposit ${depositRequestId} already settled`);
@@ -402,7 +402,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           context.vaultContractAddress,
         );
         expect(
-          state.bidirectionalDepositMap.member(requestIdBytes(canaryRequestId)),
+          state.Deposit_requests.member(requestIdBytes(canaryRequestId)),
           "completeDeposit must consume the canary request",
         ).toBe(false);
       },

@@ -139,7 +139,7 @@ export async function runDepositRoundTrip(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  const open = ledger.bidirectionalDepositMap.member(requestIdBytes(requestId));
+  const open = ledger.Deposit_requests.member(requestIdBytes(requestId));
 
   let claimed = false;
   if (opts.skipClaim) {
