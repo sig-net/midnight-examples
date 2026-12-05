@@ -27,7 +27,7 @@ export interface PollSignatureResponseOptions {
   readonly expectedSigner: string;
   /**
    * The resolved ledger-tree path of the request map. Defaults to
-   * VAULT_DEPOSIT_REQUESTS_PATH (the bidirectionalDepositMap).
+   * VAULT_DEPOSIT_REQUESTS_PATH (the Deposit_requests).
    */
   readonly requestsPath?: readonly number[];
 }
@@ -83,7 +83,7 @@ export async function pollSignatureResponse(
   }, options.timeoutMs);
   try {
     while (!giveUp.signal.aborted) {
-      const { verified, verdicts } = await reader.getVerifiedSignatureRespondedEvent(
+      const { verified, verdicts } = await reader.getSignatureResponseVerdicts(
         options.requestId,
         options.expectedSigner,
       );
