@@ -7,7 +7,9 @@ import {
   calculateRequestId,
   evmAddressAbiWord,
   hexToBytes,
+  newInputIndex,
   numericAbiWord,
+  queuedRequestIndex,
   type RequestIdHex,
   requestIdHex,
   type SignBidirectionalEvent,
@@ -18,8 +20,7 @@ import {
 } from "@sig-net/midnight";
 import {
   evmAddressBytes,
-  newInputIndex,
-  queuedRequestIndex,
+  pureCircuits,
   readVaultLedger,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { getErc20Balance } from "@sig-net/midnight-examples-test-harness";
@@ -180,6 +181,7 @@ export async function startDeposit(
   const outIndex = queuedRequestIndex(
     await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress),
     inIndex,
+    pureCircuits,
   );
   // Only the flush removes an entry from the input buffer. An identical open request
   // holds outIndex already, so outputRequestBuffer membership would not show this one moved.

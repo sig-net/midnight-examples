@@ -47,10 +47,12 @@ import {
   ZswapChainState,
 } from "@midnight-ntwrk/midnight-js-protocol/v9";
 import {
-  bytesToHex,
+  flushSlots,
   hexToBytes,
   OutputKind,
+  queuedRequestIndex,
   respondBidirectionalEventToCircuitInput,
+  type SignetFlushItems,
 } from "@sig-net/midnight";
 import { attestRespondBidirectional, secp256k1PublicKeyOf } from "@sig-net/midnight/testing";
 import * as SignetSigner from "@sig-net/midnight-signer/managed/contract/index.js";
@@ -59,13 +61,12 @@ import { describe, expect, it } from "vitest";
 import {
   Contract,
   createVaultPrivateState,
-  type FlushItems,
+  FLUSH_WIDTH,
+  FlushChannel,
   flushPending,
-  flushSlots,
   flushUntil,
   ledger,
   pureCircuits,
-  queuedRequestIndex,
   type VaultCompiledContract,
   type VaultLedgerState,
   type VaultPrivateState,
@@ -216,13 +217,18 @@ const sendDeposits = async (
     const outIndex = queuedRequestIndex(
       ledger(next.callContext.currentQueryContext.state),
       deposit.inIndex,
+      pureCircuits,
     );
-    next = (await contract.circuits.flushQueue(next, flushSlots([deposit.inIndex], []))).context;
+    next = (
+      await contract.circuits.flushQueue(
+        next,
+        flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [deposit.inIndex], requestIds: [] }),
+      )
+    ).context;
     next = (await contract.circuits.sendDeposit(next, outIndex)).context;
-    for (const [requestId, index] of ledger(next.callContext.currentQueryContext.state)
-      .evictionMap) {
-      if (bytesToHex(index) === bytesToHex(outIndex)) requestIds.push(requestId);
-    }
+    requestIds.push(
+      ledger(next.callContext.currentQueryContext.state).sentRequestIds.lookup(outIndex),
+    );
   }
   return { ctx: next, requestIds };
 };
@@ -691,7 +697,7 @@ const AWAITED_VAULT: VaultArrangement = {
   attested: [{ inIndex: 101n, evmNonce: 101n }],
   queued: [AWAITED],
 };
-const AWAITED_FIRST: FlushItems = { inIndexes: [AWAITED.inIndex], requestIds: [] };
+const AWAITED_FIRST: SignetFlushItems = { inIndexes: [AWAITED.inIndex], requestIds: [] };
 const awaitedMoved = (state: VaultLedgerState): boolean =>
   !state.inputRequestBuffer.member(AWAITED.inIndex);
 
@@ -699,7 +705,12 @@ describe("flushPending: a flush that loses its race", () => {
   it("throws a TxFailedError with status FailFallible", async () => {
     const { contract, ctx, attestedIds, serve } = await arrangeVault(AWAITED_VAULT);
     const competitor = serve(
-      (await contract.circuits.flushQueue(ctx, flushSlots([], attestedIds))).context,
+      (
+        await contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: attestedIds }),
+        )
+      ).context,
     );
     const chain = fakeChain(serve(ctx), [{ kind: LandingKind.RunsAfterCompetitor, competitor }]);
 
@@ -715,7 +726,12 @@ describe("flushPending: a flush that lands between the ledger read and the build
   it("fails the build on flushQueue's assert and submits nothing", async () => {
     const { contract, ctx, serve } = await arrangeVault(AWAITED_VAULT);
     const competitor = serve(
-      (await contract.circuits.flushQueue(ctx, flushSlots([AWAITED.inIndex], []))).context,
+      (
+        await contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [AWAITED.inIndex], requestIds: [] }),
+        )
+      ).context,
     );
     const chain = fakeChain(serve(ctx), [], [competitor]);
 
@@ -800,7 +816,12 @@ describe("flushUntil", () => {
     // Another flusher folds the attestation first: the awaited flush, which carries the
     // attestation too, then reads a height and a record that have changed.
     const competitor = serve(
-      (await contract.circuits.flushQueue(ctx, flushSlots([], attestedIds))).context,
+      (
+        await contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: attestedIds }),
+        )
+      ).context,
     );
     const chain = fakeChain(serve(ctx), [{ kind: LandingKind.RunsAfterCompetitor, competitor }]);
 
@@ -822,7 +843,12 @@ describe("flushUntil", () => {
     // Another flusher folds the attestation after flushPending chose it with the awaited
     // request: the build's attestation slot then names a record that is gone.
     const competitor = serve(
-      (await contract.circuits.flushQueue(ctx, flushSlots([], attestedIds))).context,
+      (
+        await contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: attestedIds }),
+        )
+      ).context,
     );
     const chain = fakeChain(serve(ctx), [], [competitor]);
 
@@ -842,7 +868,12 @@ describe("flushUntil", () => {
   it("returns without another flush when the flush that won the race moved the awaited item", async () => {
     const { contract, ctx, serve } = await arrangeVault(AWAITED_VAULT);
     const competitor = serve(
-      (await contract.circuits.flushQueue(ctx, flushSlots([AWAITED.inIndex], []))).context,
+      (
+        await contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [AWAITED.inIndex], requestIds: [] }),
+        )
+      ).context,
     );
     const chain = fakeChain(serve(ctx), [{ kind: LandingKind.RunsAfterCompetitor, competitor }]);
 

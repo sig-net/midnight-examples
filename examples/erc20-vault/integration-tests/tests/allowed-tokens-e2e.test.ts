@@ -12,10 +12,9 @@
 //
 // Run AFTER tests/happy-day-e2e.test.ts (FILE_ORDER): initialise, and the
 // allowing of the ERC20s the suites move, live there.
-import { bytesToHex, hexToBytes } from "@sig-net/midnight";
+import { bytesToHex, hexToBytes, newInputIndex } from "@sig-net/midnight";
 import {
   evmAddressBytes,
-  newInputIndex,
   readVaultLedger,
   type TokenFees,
 } from "@sig-net/midnight-examples-erc20-vault-contract";

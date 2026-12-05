@@ -173,7 +173,7 @@ import "@sig-net/midnight/src/SignetRequestQueue"<Action>;
 export {
   mpcResponseKey, mpcKeyVersion, globalLastSeen, contractAccountNonce,
   inputRequestBuffer, outputRequestBuffer, inputAttestationBuffer, outputAttestationBuffer,
-  evictionMap, ownershipCommitment, requestIndex, queueAttestation, erc20BoolOutputSchema,
+  evictionMap, sentRequestIds, ownershipCommitment, requestIndex, queueAttestation, erc20BoolOutputSchema,
   RequestBufferEntry, OutputRequestEntry, AttestationRecord, FlushChannel, FlushSlot,
   EvmType2GasParams
 };
@@ -383,9 +383,9 @@ export circuit startReplaceNonce(inIndex: Uint<64>, requestId: RequestId, action
 // Permissionless: the entry and its args fix every byte of the EVM transaction.
 export circuit sendReplaceNonce(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = ReplaceNonce_flushed(outIndex, Action.replaceNonce);
+  const args = ReplaceNonce_flushedArgs(outIndex, Action.replaceNonce);
   ReplaceNonce_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, flushed[1].gas, vaultEvmAddress,
+    outIndex, Action.replaceNonce, pad(32, "vault"), evmChainId, args.gas, vaultEvmAddress,
     0, none<EvmCalldata<2>>(), replaceNonceOutputSchema()
   );
 }
@@ -461,10 +461,9 @@ export circuit startApproveStata(inIndex: Uint<64>): [] {
 // Permissionless: the entry and its args fix every byte of the EVM transaction.
 export circuit sendApprove(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Approve_flushed(outIndex, Action.approve);
-  const args = flushed[1];
+  const args = Approve_flushedArgs(outIndex, Action.approve);
   Approve_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, args.gas, args.request.erc20Address, 0,
+    outIndex, Action.approve, pad(32, "vault"), evmChainId, args.gas, args.request.erc20Address, 0,
     some<EvmCalldata<2>>(erc20ApproveCalldata(args.request.spender, unlimitedAllowance())),
     erc20BoolOutputSchema()
   );
@@ -530,10 +529,9 @@ export circuit startDeposit(
 // pinned recipient stops a client having the MPC sign a transfer to themselves.
 export circuit sendDeposit(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Deposit_flushed(outIndex, Action.deposit);
-  const args = flushed[1];
+  const args = Deposit_flushedArgs(outIndex, Action.deposit);
   Deposit_sendRequest(
-    outIndex, flushed[0], args.path, evmChainId, args.gas, args.request.erc20Address, 0,
+    outIndex, Action.deposit, args.path, evmChainId, args.gas, args.request.erc20Address, 0,
     some<EvmCalldata<2>>(erc20TransferCalldata(vaultEvmAddress, args.request.amount)),
     erc20BoolOutputSchema()
   );
@@ -629,10 +627,9 @@ export circuit startWithdraw(
 // Permissionless: the entry and its args fix every byte of the EVM transaction.
 export circuit sendWithdraw(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Withdraw_flushed(outIndex, Action.withdraw);
-  const args = flushed[1];
+  const args = Withdraw_flushedArgs(outIndex, Action.withdraw);
   Withdraw_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, args.gas, args.request.erc20Address, 0,
+    outIndex, Action.withdraw, pad(32, "vault"), evmChainId, args.gas, args.request.erc20Address, 0,
     some<EvmCalldata<2>>(erc20TransferCalldata(args.request.destEvmAddress, args.request.amount)),
     erc20BoolOutputSchema()
   );
@@ -745,8 +742,7 @@ export circuit startSwap(
 // the vault's own account.
 export circuit sendSwap(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Swap_flushed(outIndex, Action.swap);
-  const args = flushed[1];
+  const args = Swap_flushedArgs(outIndex, Action.swap);
   const calldata = EvmCalldata<7> {
     // exactOutputSingle((address,address,uint24,address,uint256,uint256,uint160))
     selector: Bytes [0x50, 0x23, 0xb4, 0xdf],
@@ -762,7 +758,7 @@ export circuit sendSwap(outIndex: Bytes<32>): [] {
     ]
   };
   Swap_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, args.gas, uniswapRouter, 0,
+    outIndex, Action.swap, pad(32, "vault"), evmChainId, args.gas, uniswapRouter, 0,
     some<EvmCalldata<7>>(calldata), swapOutputSchema()
   );
 }
@@ -882,8 +878,7 @@ export circuit startSupply(
 // pinned receiver keeps the shares in the vault account, which backs the minted coins.
 export circuit sendSupply(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Supply_flushed(outIndex, Action.supply);
-  const args = flushed[1];
+  const args = Supply_flushedArgs(outIndex, Action.supply);
   const calldata = EvmCalldata<2> {
     selector: Bytes [0x6e, 0x55, 0x3f, 0x65], // deposit(uint256,address)
     noWords: 2 as Uint<16>,
@@ -893,7 +888,7 @@ export circuit sendSupply(outIndex: Bytes<32>): [] {
     ]
   };
   Supply_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, args.gas, stataToken, 0,
+    outIndex, Action.supply, pad(32, "vault"), evmChainId, args.gas, stataToken, 0,
     some<EvmCalldata<2>>(calldata), supplyOutputSchema()
   );
 }
@@ -1001,8 +996,7 @@ export circuit startRedeem(
 // account, which backs the minted coins.
 export circuit sendRedeem(outIndex: Bytes<32>): [] {
   requireInitialised();
-  const flushed = Redeem_flushed(outIndex, Action.redeem);
-  const args = flushed[1];
+  const args = Redeem_flushedArgs(outIndex, Action.redeem);
   const calldata = EvmCalldata<3> {
     selector: Bytes [0xba, 0x08, 0x76, 0x52], // redeem(uint256,address,address)
     noWords: 3 as Uint<16>,
@@ -1013,7 +1007,7 @@ export circuit sendRedeem(outIndex: Bytes<32>): [] {
     ]
   };
   Redeem_sendRequest(
-    outIndex, flushed[0], pad(32, "vault"), evmChainId, args.gas, stataToken, 0,
+    outIndex, Action.redeem, pad(32, "vault"), evmChainId, args.gas, stataToken, 0,
     some<EvmCalldata<3>>(calldata), redeemOutputSchema()
   );
 }

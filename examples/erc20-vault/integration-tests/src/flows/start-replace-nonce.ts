@@ -10,6 +10,8 @@
 import {
   calculateRequestId,
   hexToBytes,
+  newInputIndex,
+  queuedRequestIndex,
   requestIdBytes,
   type RequestIdHex,
   requestIdHex,
@@ -21,8 +23,7 @@ import {
 } from "@sig-net/midnight";
 import {
   Action,
-  newInputIndex,
-  queuedRequestIndex,
+  pureCircuits,
   readVaultLedger,
   VAULT_PATH_BYTES,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
@@ -89,6 +90,7 @@ export async function startReplaceNonce(
   const outIndex = queuedRequestIndex(
     await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress),
     inIndex,
+    pureCircuits,
   );
   // Only the flush removes an entry from the input buffer. An identical open request
   // holds outIndex already, so outputRequestBuffer membership would not show this one moved.

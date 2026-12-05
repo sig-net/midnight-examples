@@ -34,12 +34,15 @@ import {
   decodeSignBidirectionalNotification,
   decodeSignetLogEvents,
   evmAddressAbiWord,
+  flushedRequestIndex,
+  flushSlots,
   hexToBytes,
   MPCDestination,
   MPCSignatureAlgorithm,
   numericAbiWord,
   OutputKind,
   pureCircuits as signetCircuits,
+  queuedRequestIndex,
   readSignetRequestsLedgerFromState,
   requestIdBytes,
   requestIdHex,
@@ -72,12 +75,9 @@ import {
   createVaultPrivateState,
   FLUSH_WIDTH,
   FlushChannel,
-  flushedRequestIndex,
   type FlushSlot,
-  flushSlots,
   ledger,
   pureCircuits,
-  queuedRequestIndex,
   VAULT_APPROVE_REQUESTS_PATH,
   VAULT_DEPOSIT_REQUESTS_PATH,
   VAULT_REDEEM_REQUESTS_PATH,
@@ -371,7 +371,12 @@ const flush = async (
   inIndexes: readonly bigint[],
   requestIds: readonly Uint8Array[],
 ): Promise<CircuitContext<VaultPrivateState>> =>
-  (await contract.circuits.flushQueue(ctx, flushSlots(inIndexes, requestIds))).context;
+  (
+    await contract.circuits.flushQueue(
+      ctx,
+      flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes, requestIds }),
+    )
+  ).context;
 
 /** Queue a deposit: startDeposit with its args in circuit order. */
 const queueDeposit = (
@@ -398,7 +403,7 @@ const deposit = async (
   args: DepositCallArgs,
 ) => {
   const queued = (await queueDeposit(contract, ctx, args)).context;
-  const outIndex = queuedRequestIndex(ledgerOf(queued), args.inIndex);
+  const outIndex = queuedRequestIndex(ledgerOf(queued), args.inIndex, pureCircuits);
   const flushed = await flush(contract, queued, [args.inIndex], []);
   const sent = await contract.circuits.sendDeposit(flushed, outIndex);
   return { context: sent.context, outIndex };
@@ -867,7 +872,7 @@ describe("deposit validation", () => {
   it("sendDeposit rejects a queued deposit's index before the flush moves it", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex);
+    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex, pureCircuits);
     await expect(contract.circuits.sendDeposit(queued, outIndex)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -879,7 +884,7 @@ describe("deposit validation", () => {
     const repeat = { ...VALID_DEPOSIT, inIndex: 2n };
 
     const queued = (await queueDeposit(contract, afterFirst, repeat)).context;
-    expect(queuedRequestIndex(ledgerOf(queued), repeat.inIndex)).toEqual(outIndex);
+    expect(queuedRequestIndex(ledgerOf(queued), repeat.inIndex, pureCircuits)).toEqual(outIndex);
 
     await expect(flush(contract, queued, [repeat.inIndex], [])).rejects.toThrow(
       /Identical request open/,
@@ -1564,7 +1569,7 @@ describe("vault nonces", () => {
     const { contract, ctx } = await deployInitialised();
     const ownNonce = { ...VALID_DEPOSIT, evmNonce: 5n };
     const queued = (await queueDeposit(contract, ctx, ownNonce)).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), ownNonce.inIndex);
+    const outIndex = queuedRequestIndex(ledgerOf(queued), ownNonce.inIndex, pureCircuits);
 
     const flushed = await flush(contract, queued, [ownNonce.inIndex], []);
 
@@ -1591,9 +1596,9 @@ describe("vault nonces", () => {
   it("queuedRequestIndex refuses a vault-signed request, whose key waits on its flush", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueWithdraw(contract, ctx, VALID_WITHDRAW)).context;
-    expect(() => queuedRequestIndex(ledgerOf(queued), VALID_WITHDRAW.inIndex)).toThrow(
-      /vault-signed/,
-    );
+    expect(() =>
+      queuedRequestIndex(ledgerOf(queued), VALID_WITHDRAW.inIndex, pureCircuits),
+    ).toThrow(/takes the contract account's nonce at its flush/);
   });
 });
 
@@ -1732,7 +1737,11 @@ describe("sendWithdraw", () => {
   it("rejects a flushed deposit's index, and sendDeposit rejects a flushed withdrawal's", async () => {
     const { contract, ctx } = await deployInitialised();
     const queuedDeposit = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
-    const depositIndex = queuedRequestIndex(ledgerOf(queuedDeposit), VALID_DEPOSIT.inIndex);
+    const depositIndex = queuedRequestIndex(
+      ledgerOf(queuedDeposit),
+      VALID_DEPOSIT.inIndex,
+      pureCircuits,
+    );
     const queuedBoth = (await queueWithdraw(contract, queuedDeposit, VALID_WITHDRAW)).context;
     const flushed = await flush(
       contract,
@@ -2598,7 +2607,7 @@ const replaceNonce = async (
   args: ReplaceNonceCallArgs,
 ) => {
   const queued = (await queueReplaceNonce(contract, ctx, args)).context;
-  const outIndex = queuedRequestIndex(ledgerOf(queued), args.inIndex);
+  const outIndex = queuedRequestIndex(ledgerOf(queued), args.inIndex, pureCircuits);
   const flushed = await flush(contract, queued, [args.inIndex], []);
   const sent = await contract.circuits.sendReplaceNonce(flushed, outIndex);
   return { context: sent.context, outIndex };
@@ -2706,6 +2715,7 @@ describe("replace nonce round-trip", () => {
     const replacementIndex = queuedRequestIndex(
       ledgerOf(queuedReplacement),
       VALID_REPLACE_NONCE.inIndex,
+      pureCircuits,
     );
     const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
     const queuedBoth = (await queueWithdraw(contract, queuedReplacement, second)).context;
@@ -2730,7 +2740,9 @@ describe("replace nonce round-trip", () => {
     const { context: sent, outIndex } = await replaceNonce(contract, ctx, replacement);
     const repeat = { ...replacement, inIndex: VALID_REPLACE_NONCE.inIndex + 1n };
     const queuedRepeat = (await queueReplaceNonce(contract, sent, repeat)).context;
-    expect(queuedRequestIndex(ledgerOf(queuedRepeat), repeat.inIndex)).toEqual(outIndex);
+    expect(queuedRequestIndex(ledgerOf(queuedRepeat), repeat.inIndex, pureCircuits)).toEqual(
+      outIndex,
+    );
 
     await expect(flush(contract, queuedRepeat, [repeat.inIndex], [])).rejects.toThrow(
       /Identical request open/,
@@ -2845,7 +2857,11 @@ describe("sendReplaceNonce", () => {
     const queued = (
       await queueReplaceNonce(contract, ctx, { ...VALID_REPLACE_NONCE, requestId: withdrawId })
     ).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_REPLACE_NONCE.inIndex);
+    const outIndex = queuedRequestIndex(
+      ledgerOf(queued),
+      VALID_REPLACE_NONCE.inIndex,
+      pureCircuits,
+    );
     const flushed = await flush(contract, queued, [VALID_REPLACE_NONCE.inIndex], []);
 
     const sent = (
@@ -2866,7 +2882,11 @@ describe("sendReplaceNonce", () => {
     const queued = (
       await queueReplaceNonce(contract, ctx, { ...VALID_REPLACE_NONCE, requestId: withdrawId })
     ).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_REPLACE_NONCE.inIndex);
+    const outIndex = queuedRequestIndex(
+      ledgerOf(queued),
+      VALID_REPLACE_NONCE.inIndex,
+      pureCircuits,
+    );
     await expect(contract.circuits.sendReplaceNonce(queued, outIndex)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -2898,6 +2918,7 @@ describe("sendReplaceNonce", () => {
     const replacementIndex = queuedRequestIndex(
       ledgerOf(queuedReplacement),
       VALID_REPLACE_NONCE.inIndex,
+      pureCircuits,
     );
     const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
     const queuedBoth = (await queueWithdraw(contract, queuedReplacement, second)).context;
@@ -5366,19 +5387,9 @@ const replay = (
 const READ_CONFLICT = /^REJECTED: mismatch between expected /;
 const APPLIED = /^applied$/;
 
-/** The request id the send of the request under `outIndex` recorded in evictionMap. */
-const sentRequestId = (
-  ctx: CircuitContext<VaultPrivateState>,
-  outIndex: Uint8Array,
-): Uint8Array => {
-  const outIndexHex = bytesToHex(outIndex);
-  for (const [requestId, index] of ledgerOf(ctx).evictionMap) {
-    if (bytesToHex(index) === outIndexHex) {
-      return requestId;
-    }
-  }
-  throw new Error(`no send recorded the request under ${outIndexHex}`);
-};
+/** The request id sent from the flushed entry under `outIndex`. */
+const sentRequestId = (ctx: CircuitContext<VaultPrivateState>, outIndex: Uint8Array): Uint8Array =>
+  ledgerOf(ctx).sentRequestIds.lookup(outIndex);
 
 /** One vault-signed action: how a test sends one, and the map its event lands in. */
 interface ReplaceableRequestCase {
@@ -5507,7 +5518,10 @@ const busyVault = async () => {
  * advances contractAccountNonce and moves a caller-signed request.
  */
 const busyFlushSlots = (attestedId: Uint8Array): FlushSlot[] =>
-  flushSlots([BUSY_QUEUED_DEPOSIT.inIndex, BUSY_QUEUED_WITHDRAW.inIndex], [attestedId]);
+  flushSlots(FLUSH_WIDTH, FlushChannel, {
+    inIndexes: [BUSY_QUEUED_DEPOSIT.inIndex, BUSY_QUEUED_WITHDRAW.inIndex],
+    requestIds: [attestedId],
+  });
 
 /** A user circuit, run on the busy vault once the request it acts on is arranged. */
 interface UserCircuitCase {
@@ -5595,7 +5609,7 @@ const USER_CIRCUIT_CASES: UserCircuitCase[] = [
     name: "sendDeposit",
     run: async (contract, ctx) => {
       const queued = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
-      const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex);
+      const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex, pureCircuits);
       const shared = await flush(contract, queued, [VALID_DEPOSIT.inIndex], []);
       return { shared, user: await contract.circuits.sendDeposit(shared, outIndex) };
     },
@@ -5636,7 +5650,11 @@ const USER_CIRCUIT_CASES: UserCircuitCase[] = [
           requestId: sentRequestId(withdrawn, withdrawIndex),
         })
       ).context;
-      const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_REPLACE_NONCE.inIndex);
+      const outIndex = queuedRequestIndex(
+        ledgerOf(queued),
+        VALID_REPLACE_NONCE.inIndex,
+        pureCircuits,
+      );
       const shared = await flush(contract, queued, [VALID_REPLACE_NONCE.inIndex], []);
       return { shared, user: await contract.circuits.sendReplaceNonce(shared, outIndex) };
     },
@@ -5993,32 +6011,60 @@ interface FlushPairCase {
 const FLUSH_PAIR_CASES: FlushPairCase[] = [
   {
     name: "two flushes carrying the same caller-signed request conflict",
-    first: () => flushSlots([BUSY_QUEUED_DEPOSIT.inIndex], []),
-    second: () => flushSlots([BUSY_QUEUED_DEPOSIT.inIndex], []),
+    first: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_DEPOSIT.inIndex],
+        requestIds: [],
+      }),
+    second: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_DEPOSIT.inIndex],
+        requestIds: [],
+      }),
     outcome: READ_CONFLICT,
   },
   {
     name: "two flushes carrying the same vault-signed request conflict",
-    first: () => flushSlots([BUSY_QUEUED_WITHDRAW.inIndex], []),
-    second: () => flushSlots([BUSY_QUEUED_WITHDRAW.inIndex], []),
+    first: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_WITHDRAW.inIndex],
+        requestIds: [],
+      }),
+    second: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_WITHDRAW.inIndex],
+        requestIds: [],
+      }),
     outcome: READ_CONFLICT,
   },
   {
     name: "two flushes carrying the same attestation conflict",
-    first: (attestedId) => flushSlots([], [attestedId]),
-    second: (attestedId) => flushSlots([], [attestedId]),
+    first: (attestedId) =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [attestedId] }),
+    second: (attestedId) =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [attestedId] }),
     outcome: READ_CONFLICT,
   },
   {
     name: "a request-only flush conflicts after a height-raising flush",
-    first: (attestedId) => flushSlots([], [attestedId]),
-    second: () => flushSlots([BUSY_QUEUED_DEPOSIT.inIndex], []),
+    first: (attestedId) =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [attestedId] }),
+    second: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_DEPOSIT.inIndex],
+        requestIds: [],
+      }),
     outcome: READ_CONFLICT,
   },
   {
     name: "an attestation-only flush applies after a request-only flush",
-    first: () => flushSlots([BUSY_QUEUED_DEPOSIT.inIndex, BUSY_QUEUED_WITHDRAW.inIndex], []),
-    second: (attestedId) => flushSlots([], [attestedId]),
+    first: () =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [BUSY_QUEUED_DEPOSIT.inIndex, BUSY_QUEUED_WITHDRAW.inIndex],
+        requestIds: [],
+      }),
+    second: (attestedId) =>
+      flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [attestedId] }),
     outcome: APPLIED,
   },
 ];
@@ -6248,9 +6294,15 @@ describe("contention: user circuits never conflict, only flushes do", () => {
       const shared = (await queue(contract, ctx)).context;
       const nonceFlush = await contract.circuits.flushQueue(
         shared,
-        flushSlots([BUSY_QUEUED_WITHDRAW.inIndex], []),
+        flushSlots(FLUSH_WIDTH, FlushChannel, {
+          inIndexes: [BUSY_QUEUED_WITHDRAW.inIndex],
+          requestIds: [],
+        }),
       );
-      const actionFlush = await contract.circuits.flushQueue(shared, flushSlots([inIndex], []));
+      const actionFlush = await contract.circuits.flushQueue(
+        shared,
+        flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [inIndex], requestIds: [] }),
+      );
       expect(ledgerOf(nonceFlush.context).contractAccountNonce).toBe(
         ledgerOf(shared).contractAccountNonce + 1n,
       );
@@ -6264,12 +6316,15 @@ describe("flushQueue", () => {
   it.each([
     {
       name: "a request slot naming an index nothing is queued under",
-      slots: flushSlots([999n], []),
+      slots: flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [999n], requestIds: [] }),
       error: /Request not queued/,
     },
     {
       name: "an attestation slot naming a request id with no queued attestation",
-      slots: flushSlots([], [bytes(32, 0x5a)]),
+      slots: flushSlots(FLUSH_WIDTH, FlushChannel, {
+        inIndexes: [],
+        requestIds: [bytes(32, 0x5a)],
+      }),
       error: /Attestation not queued/,
     },
   ])("$name fails the flush", async ({ slots, error }) => {
@@ -6305,8 +6360,8 @@ describe("flushQueue", () => {
     const twin = { ...VALID_DEPOSIT, inIndex: VALID_DEPOSIT.inIndex + 1n };
     const queuedFirst = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
     const queuedBoth = (await queueDeposit(contract, queuedFirst, twin)).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queuedBoth), VALID_DEPOSIT.inIndex);
-    expect(queuedRequestIndex(ledgerOf(queuedBoth), twin.inIndex)).toEqual(outIndex);
+    const outIndex = queuedRequestIndex(ledgerOf(queuedBoth), VALID_DEPOSIT.inIndex, pureCircuits);
+    expect(queuedRequestIndex(ledgerOf(queuedBoth), twin.inIndex, pureCircuits)).toEqual(outIndex);
 
     await expect(
       flush(contract, queuedBoth, [VALID_DEPOSIT.inIndex, twin.inIndex], []),
@@ -6381,16 +6436,16 @@ describe("flushQueue", () => {
       requestIds: Array.from({ length: 5 }, (_, i) => bytes(32, i)),
     },
   ])("flushSlots refuses $name, one item over the flush width", ({ inIndexes, requestIds }) => {
-    expect(() => flushSlots(inIndexes, requestIds)).toThrow(
+    expect(() => flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes, requestIds })).toThrow(
       "a flush takes at most 10 items; got 11",
     );
   });
 
   it("flushSlots fills the whole width with items when given exactly FLUSH_WIDTH", () => {
-    const slots = flushSlots(
-      Array.from({ length: 6 }, (_, i) => BigInt(i)),
-      Array.from({ length: 4 }, (_, i) => bytes(32, i)),
-    );
+    const slots = flushSlots(FLUSH_WIDTH, FlushChannel, {
+      inIndexes: Array.from({ length: 6 }, (_, i) => BigInt(i)),
+      requestIds: Array.from({ length: 4 }, (_, i) => bytes(32, i)),
+    });
     expect(slots).toHaveLength(FLUSH_WIDTH);
     expect(slots.filter(({ channel }) => channel === FlushChannel.empty)).toHaveLength(0);
   });
@@ -6884,7 +6939,11 @@ describe("gas parameters reach the constructed transaction", () => {
     const queued = (
       await queueReplaceNonce(contract, ctx, { ...VALID_REPLACE_NONCE, requestId: withdrawId })
     ).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_REPLACE_NONCE.inIndex);
+    const outIndex = queuedRequestIndex(
+      ledgerOf(queued),
+      VALID_REPLACE_NONCE.inIndex,
+      pureCircuits,
+    );
     const flushed = await flush(contract, queued, [VALID_REPLACE_NONCE.inIndex], []);
     const reconfigured = (await setGasParams(contract, flushed, NEW_GAS_PARAMS)).context;
 
@@ -7085,7 +7144,12 @@ describe("attested block heights", () => {
         channel === FlushChannel.request
           ? { channel, inIndex: repeat.inIndex, requestId: new Uint8Array(32) }
           : { channel, inIndex: 0n, requestId };
-      const slots = [...order.map(slotFor), ...flushSlots([], []).slice(order.length)];
+      const slots = [
+        ...order.map(slotFor),
+        ...flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [] }).slice(
+          order.length,
+        ),
+      ];
       await expect(contract.circuits.flushQueue(queuedBoth, slots)).rejects.toThrow(
         /Identical request open/,
       );
@@ -7102,7 +7166,7 @@ describe("attested block heights", () => {
           CALLER_RECIPIENT,
         )
       ).context;
-      const outIndex = queuedRequestIndex(ledgerOf(settled), repeat.inIndex);
+      const outIndex = queuedRequestIndex(ledgerOf(settled), repeat.inIndex, pureCircuits);
       const flushed = await flush(contract, settled, [repeat.inIndex], []);
       expect(ledgerOf(flushed).outputRequestBuffer.lookup(outIndex).lastSeen).toBe(settledAt);
       const resent = (await contract.circuits.sendDeposit(flushed, outIndex)).context;
@@ -7115,7 +7179,7 @@ describe("attested block heights", () => {
   it("sendDeposit is permissionless: a stranger sends the depositor's request as queued", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueDeposit(contract, ctx, VALID_DEPOSIT)).context;
-    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex);
+    const outIndex = queuedRequestIndex(ledgerOf(queued), VALID_DEPOSIT.inIndex, pureCircuits);
     const flushed = await flush(contract, queued, [VALID_DEPOSIT.inIndex], []);
 
     const sent = (
@@ -7219,7 +7283,10 @@ describe("before initialise", () => {
     {
       name: "flushQueue",
       call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
-        contract.circuits.flushQueue(ctx, flushSlots([], [])),
+        contract.circuits.flushQueue(
+          ctx,
+          flushSlots(FLUSH_WIDTH, FlushChannel, { inIndexes: [], requestIds: [] }),
+        ),
     },
     {
       name: "sendDeposit",
@@ -7301,8 +7368,8 @@ describe("before initialise", () => {
 // ---- Hand-built ledgers ----
 
 // Some guards hold invariants no sequence of circuit calls breaks: a send records the
-// event and the evictionMap entry while the output entry is open, and a complete removes
-// all three together. These helpers build the broken ledger by hand, so each such guard
+// event and the evictionMap and sentRequestIds entries while the output entry is open,
+// and a complete removes all four together. These helpers build the broken ledger by hand, so each such guard
 // is seen firing.
 
 /** The value of the vault ledger field `name` in `ctx`'s state. */

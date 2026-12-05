@@ -11,7 +11,9 @@ import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/c
 import {
   calculateRequestId,
   evmAddressAbiWord,
+  flushedRequestIndex,
   hexToBytes,
+  newInputIndex,
   numericAbiWord,
   type RequestIdHex,
   requestIdHex,
@@ -25,8 +27,6 @@ import {
   Action,
   evmAddressBytes,
   feeRecipientEncryptionMapping,
-  flushedRequestIndex,
-  newInputIndex,
   readVaultLedger,
   VAULT_PATH_BYTES,
   VAULT_PRIVATE_STATE_ID,

@@ -1,5 +1,5 @@
+import type { SignetFlushItems } from "@sig-net/midnight";
 import {
-  type FlushItems,
   flushUntil as flushUntilOn,
   type VaultLedgerState,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
@@ -19,7 +19,7 @@ import type { VaultContext } from "../vault-context.ts";
 export function flushUntil(
   context: VaultContext,
   flushed: (state: VaultLedgerState) => boolean,
-  first: FlushItems,
+  first: SignetFlushItems,
 ): Promise<VaultLedgerState> {
   return flushUntilOn(
     context.providers,

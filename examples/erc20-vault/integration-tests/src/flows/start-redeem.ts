@@ -12,7 +12,9 @@ import {
   bytesToHex,
   calculateRequestId,
   evmAddressAbiWord,
+  flushedRequestIndex,
   hexToBytes,
+  newInputIndex,
   numericAbiWord,
   type RequestIdHex,
   requestIdHex,
@@ -25,8 +27,6 @@ import {
 import {
   Action,
   feeRecipientEncryptionMapping,
-  flushedRequestIndex,
-  newInputIndex,
   readVaultLedger,
   VAULT_PATH_BYTES,
   VAULT_PRIVATE_STATE_ID,
