@@ -118,14 +118,14 @@ const DEPLOYER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY);
 const OTHER_COMMITMENT = pureCircuits.userCommitment(OTHER_SECRET_KEY);
 
 // The "MPC" of these tests: its response key (secp256k1, derived per client
-// contract from the contract address + the fixed path "midnight response
-// key") is pinned by the one-shot initialise circuit right after deploy,
-// exactly as a real deployment pins the off-chain-derived key (the key
-// depends on the contract's own address, so it cannot be a constructor arg).
+// contract from the contract address alone) is pinned by the one-shot
+// initialise circuit right after deploy, exactly as a real deployment pins the
+// off-chain-derived key (the key depends on the contract's own address, so it
+// cannot be a constructor arg).
 const MPC_RESPONSE_SECRET = bytes(32, 0x42);
 const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 const EVM_START_HEIGHT = 100n;
-const MPC_KEY_VERSION = 1n;
+const MPC_KEY_VERSION = 2n;
 const ATTESTED_HEIGHT = 101n;
 
 // The signet signer (callee) the vault seals + cross-contract-calls. A valid
@@ -483,7 +483,8 @@ describe("initialise", () => {
 
   it.each([
     { name: "the legacy key version 0", keyVersion: 0n },
-    { name: "key version 2, beyond the latest the MPC supports", keyVersion: 2n },
+    { name: "key version 1, which predates bidirectional keys", keyVersion: 1n },
+    { name: "key version 3, beyond the latest the MPC serves", keyVersion: 3n },
   ])("rejects $name", async ({ keyVersion }) => {
     const { contract, ctx } = await deployContract();
     await expect(
@@ -502,7 +503,7 @@ describe("initialise", () => {
         { bytes: FEE_RECIPIENT_CPK },
         FEE_RECIPIENT_EPK,
       ),
-    ).rejects.toThrow(/keyVersion must be 1/);
+    ).rejects.toThrow(/keyVersion must be 2/);
   });
 
   it("is one-shot", async () => {
