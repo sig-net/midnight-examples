@@ -113,7 +113,7 @@ As illustrated, the flow comprises 9 steps:
   - [`poll-signature-response.ts`](../../integration-tests/src/flows/poll-signature-response.ts)
     polls the responder's emitted signature events through the SDK's
     [`SignetRequestResponseReader`](https://github.com/sig-net/midnight-integration/blob/v0.26.0-rc.16/packages/signet-midnight/src/signet-request-response-reader.ts),
-    asking `getVerifiedSignatureRespondedEvent` for a post whose signature
+    asking `getSignatureResponseVerdicts` for a post whose signature
     recovers to the expected signer: for a withdrawal, the vault's own
     account, `evmVaultAddress`.
 - **5.** broadcast the transfer to the EVM chain
