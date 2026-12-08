@@ -98,6 +98,7 @@ describe("resolveVaultGasParams", () => {
       env: {
         VAULT_GAS_LIMIT_SWAP: "18446744073709551615",
         VAULT_MAX_FEE_PER_GAS: "340282366920938463463374607431768211455",
+        VAULT_TRON_FEE_LIMIT_WITHDRAW: "9223372036854775807",
         VAULT_TRON_FEE_LIMIT_SWAP: "9223372036854775807",
         VAULT_TRON_FEE_LIMIT_REDEEM: "9223372036854775807",
       },
@@ -105,7 +106,12 @@ describe("resolveVaultGasParams", () => {
         ...CURRENT,
         maxFeePerGas: 2n ** 128n - 1n,
         gasLimits: { ...CURRENT.gasLimits, swap: 2n ** 64n - 1n },
-        tronFeeLimits: { ...CURRENT.tronFeeLimits, swap: 2n ** 63n - 1n, redeem: 2n ** 63n - 1n },
+        tronFeeLimits: {
+          ...CURRENT.tronFeeLimits,
+          withdraw: 2n ** 63n - 1n,
+          swap: 2n ** 63n - 1n,
+          redeem: 2n ** 63n - 1n,
+        },
       },
     },
   ])("$name", ({ env, expected }) => {

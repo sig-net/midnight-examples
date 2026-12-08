@@ -65,15 +65,11 @@ export async function printVaultState(
   console.log(`Tron last seen:    ${String(state.tronLastSeen)}`);
   console.log(`Tron USDT:         0x${bytesToHex(state.tronUsdtAddress)}`);
   console.log(`SunSwap router:    0x${bytesToHex(state.sunswapRouter)}`);
-  console.log(
-    `Tron fee limits:   approve ${String(state.vaultTronFeeLimits.approve)}, ` +
-      `swap ${String(state.vaultTronFeeLimits.swap)}`,
-  );
-  console.log(`vault EVM nonce:   ${String(state.vaultAccountNonce)}`);
   const tronFeeLimits = state.vaultTronFeeLimits;
   console.log(
     `Tron fee limits:   withdraw ${String(tronFeeLimits.withdraw)}, approve ${String(tronFeeLimits.approve)}, ` +
-      `supply ${String(tronFeeLimits.supply)}, redeem ${String(tronFeeLimits.redeem)} sun`,
+      `swap ${String(tronFeeLimits.swap)}, supply ${String(tronFeeLimits.supply)}, ` +
+      `redeem ${String(tronFeeLimits.redeem)} sun`,
   );
   console.log(`fee recipient:     coin ${bytesToHex(state.feeRecipientCoinPublicKey.bytes)}`);
   console.log(`                   enc  ${bytesToHex(state.feeRecipientEncryptionPublicKey)}`);

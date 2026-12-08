@@ -1093,7 +1093,7 @@ yarn set-tron-token-fees:erc20-vault
 # reset the gas settings of the transactions the vault's own accounts sign:
 # each of VAULT_MAX_FEE_PER_GAS, VAULT_MAX_PRIORITY_FEE_PER_GAS (wei),
 # VAULT_GAS_LIMIT_WITHDRAW / _APPROVE / _SWAP / _SUPPLY / _REDEEM and
-# VAULT_TRON_FEE_LIMIT_WITHDRAW / _APPROVE / _SUPPLY / _REDEEM (sun) replaces
+# VAULT_TRON_FEE_LIMIT_WITHDRAW / _APPROVE / _SWAP / _SUPPLY / _REDEEM (sun) replaces
 # one setting, an unset one keeps the vault's current value, and a vault
 # already at those settings is left alone. Requests in flight keep the gas
 # they started with.

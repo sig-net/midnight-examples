@@ -279,8 +279,11 @@ const deployInitialisedWith = async (sunswapRouter: Uint8Array) => {
       bytes(32, 0xef),
     )
   ).context;
-  next = (await contract.circuits.addAllowedTronToken(next, TRC20, TRON_TOKEN_FEES, UNSHIFTED_FACTOR)).context;
-  next = (await contract.circuits.addAllowedTronToken(next, TRC20_OUT, NO_FEES, UNSHIFTED_FACTOR)).context;
+  next = (
+    await contract.circuits.addAllowedTronToken(next, TRC20, TRON_TOKEN_FEES, UNSHIFTED_FACTOR)
+  ).context;
+  next = (await contract.circuits.addAllowedTronToken(next, TRC20_OUT, NO_FEES, UNSHIFTED_FACTOR))
+    .context;
   return { contract, ctx: next };
 };
 
@@ -392,50 +395,73 @@ describe("initialise", () => {
 const setTronFeeLimits = (
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
+  withdraw: bigint,
   approve: bigint,
   swap: bigint,
 ) =>
   contract.circuits.setGasParams(ctx, 1n, 1n, 1n, 1n, 1n, 1n, 1n, {
     ...DEFAULT_TRON_FEE_LIMITS,
+    withdraw,
     approve,
     swap,
   });
-describe("setGasParams: the Tron approve and swap fee limits", () => {
-  it("stores both fee limits", async () => {
+describe("setGasParams: the Tron withdraw, approve and swap fee limits", () => {
+  it("stores the three fee limits", async () => {
     const { contract, ctx } = await deployInitialised();
-    const next = (await setTronFeeLimits(contract, ctx, 5n, INT64_MAX)).context;
-    expect(ledgerOf(next).vaultTronFeeLimits).toEqual({ approve: 5n, swap: INT64_MAX });
+    const next = (await setTronFeeLimits(contract, ctx, 4n, 5n, INT64_MAX)).context;
+    expect(ledgerOf(next).vaultTronFeeLimits).toEqual({
+      ...DEFAULT_TRON_FEE_LIMITS,
+      withdraw: 4n,
+      approve: 5n,
+      swap: INT64_MAX,
+    });
   });
 
   it.each([
     {
+      name: "a zero withdraw limit",
+      withdraw: 0n,
+      approve: 1n,
+      swap: 1n,
+      throws: /Tron fee limit must be positive/,
+    },
+    {
       name: "a zero approve limit",
+      withdraw: 1n,
       approve: 0n,
       swap: 1n,
       throws: /Tron fee limit must be positive/,
     },
-    { name: "a zero swap limit", approve: 1n, swap: 0n, throws: /Tron fee limit must be positive/ },
+    {
+      name: "a zero swap limit",
+      withdraw: 1n,
+      approve: 1n,
+      swap: 0n,
+      throws: /Tron fee limit must be positive/,
+    },
     {
       name: "an approve limit above int64",
+      withdraw: 1n,
       approve: INT64_MAX + 1n,
       swap: 1n,
       throws: /Tron fee limit exceeds int64/,
     },
     {
       name: "a swap limit above int64",
+      withdraw: 1n,
       approve: 1n,
       swap: INT64_MAX + 1n,
       throws: /Tron fee limit exceeds int64/,
     },
-  ])("rejects $name", async ({ approve, swap, throws }) => {
+  ])("rejects $name", async ({ withdraw, approve, swap, throws }) => {
     const { contract, ctx } = await deployInitialised();
-    await expect(setTronFeeLimits(contract, ctx, approve, swap)).rejects.toThrow(throws);
+    await expect(setTronFeeLimits(contract, ctx, withdraw, approve, swap)).rejects.toThrow(throws);
   });
 
   it("a request keeps the fee limit it was started with, and the next one takes the new limit", async () => {
     const { contract, ctx } = await deployInitialised();
     const queued = (await queueTronSwap(contract, ctx, VALID_TRON_SWAP)).context;
-    const reset = (await setTronFeeLimits(contract, queued, 5n, 6n)).context;
+    const reset = (await setTronFeeLimits(contract, queued, 4n, 5n, 6n)).context;
     const later = { ...VALID_TRON_SWAP, inIndex: 3n, tronTx: VALID_TRON_TX };
     const both = (await queueTronSwap(contract, reset, later)).context;
     expect(ledgerOf(both).tronSwapArgsMap.lookup(VALID_TRON_SWAP.inIndex).tx.feeLimit).toBe(
