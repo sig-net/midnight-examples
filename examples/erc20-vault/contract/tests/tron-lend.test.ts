@@ -112,6 +112,7 @@ const MINT_NONCE = bytes(32, 0x2e);
 const DEFAULT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
   withdraw: 100_000_000n,
   approve: 50_000_000n,
+  swap: 300_000_000n,
   supply: 150_000_000n,
   redeem: 150_000_000n,
 };
@@ -119,8 +120,9 @@ const DEFAULT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
 const DISTINCT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
   withdraw: 42_000_000n,
   approve: 43_000_000n,
-  supply: 44_000_000n,
-  redeem: 45_000_000n,
+  swap: 44_000_000n,
+  supply: 45_000_000n,
+  redeem: 46_000_000n,
 };
 
 // Every context runs in a block at NOW unless a test moves it (see `atBlockTime`).
@@ -250,6 +252,7 @@ const deployInitialised = async () => {
       EVM_START_HEIGHT,
       TRON_START_HEIGHT,
       TRON_USDT,
+      bytes(20, 0), // no SunSwap router: these tests never swap
       NO_FEES,
       NO_FEES,
       { bytes: FEE_RECIPIENT_CPK },
@@ -587,6 +590,7 @@ describe("startTronApprove", () => {
       argsHash: expect.any(Uint8Array) as Uint8Array,
     });
     expect(state.tronApproveArgsMap.lookup(APPROVE_INDEX)).toEqual({
+      request: { tokenAddress: TRON_USDT, spender: SHARE_TOKEN },
       tx: { ...TRON_WINDOW, feeLimit: DEFAULT_TRON_FEE_LIMITS.approve },
     });
   });
@@ -745,7 +749,7 @@ describe("sendTronApprove", () => {
       expect(decodeSignBidirectionalNotification(post.event)).toEqual({
         version: 1,
         callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
-        requestsPath: [3, 8],
+        requestsPath: [3, 5],
       });
     },
   );

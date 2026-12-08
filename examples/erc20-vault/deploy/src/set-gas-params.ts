@@ -34,10 +34,11 @@ export const VAULT_MAX_FEE_PER_GAS_VARIABLE = "VAULT_MAX_FEE_PER_GAS";
 /** The variable naming the max priority fee per gas, in wei. */
 export const VAULT_MAX_PRIORITY_FEE_PER_GAS_VARIABLE = "VAULT_MAX_PRIORITY_FEE_PER_GAS";
 
-/** The variable naming each kind's Tron fee limit, in sun. */
+/** The variable naming each kind’s Tron fee limit, in sun. */
 export const VAULT_TRON_FEE_LIMIT_VARIABLES: Readonly<Record<keyof VaultTronFeeLimits, string>> = {
   withdraw: "VAULT_TRON_FEE_LIMIT_WITHDRAW",
   approve: "VAULT_TRON_FEE_LIMIT_APPROVE",
+  swap: "VAULT_TRON_FEE_LIMIT_SWAP",
   supply: "VAULT_TRON_FEE_LIMIT_SUPPLY",
   redeem: "VAULT_TRON_FEE_LIMIT_REDEEM",
 };
@@ -123,6 +124,7 @@ export function resolveVaultGasParams(
     tronFeeLimits: {
       withdraw: tronLimit("withdraw"),
       approve: tronLimit("approve"),
+      swap: tronLimit("swap"),
       supply: tronLimit("supply"),
       redeem: tronLimit("redeem"),
     },
@@ -152,7 +154,8 @@ export function formatVaultGasParams(params: VaultGasParams): string {
     `withdraw ${String(withdraw)}, approve ${String(approve)}, swap ${String(swap)}, ` +
     `supply ${String(supply)}, redeem ${String(redeem)}, Tron fee limits ` +
     `withdraw ${String(tron.withdraw)}, approve ${String(tron.approve)}, ` +
-    `supply ${String(tron.supply)}, redeem ${String(tron.redeem)} sun`
+    `swap ${String(tron.swap)}, supply ${String(tron.supply)}, ` +
+    `redeem ${String(tron.redeem)} sun`
   );
 }
 

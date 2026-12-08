@@ -112,8 +112,9 @@ const DEFAULT_TRON_FEE_LIMIT = 100_000_000n;
 const DISTINCT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
   withdraw: 42_000_000n,
   approve: 43_000_000n,
-  supply: 44_000_000n,
-  redeem: 45_000_000n,
+  swap: 44_000_000n,
+  supply: 45_000_000n,
+  redeem: 46_000_000n,
 };
 
 // Every context runs in a block at NOW unless a test moves it (see `atBlockTime`).
@@ -250,6 +251,7 @@ const deployInitialised = async () => {
       EVM_START_HEIGHT,
       TRON_START_HEIGHT,
       TRON_USDT,
+      bytes(20, 0),
       NO_FEES,
       NO_FEES,
       { bytes: FEE_RECIPIENT_CPK },
@@ -1532,6 +1534,7 @@ describe("setGasParams: the Tron fee limits", () => {
     const limits: VaultTronFeeLimits = {
       withdraw: INT64_MAX,
       approve: INT64_MAX,
+      swap: INT64_MAX,
       supply: INT64_MAX,
       redeem: INT64_MAX,
     };
