@@ -16,7 +16,7 @@ import * as contextModule from "../src/vault-context.ts";
 
 const REQUEST = parseRequestIdHex("ab".repeat(32));
 const CONTEXT = {
-  signetContractAddress: "cd".repeat(32),
+  signerContractAddress: "cd".repeat(32),
   respondOutputSource: OutputSource.EVMNode,
 } as contextModule.VaultContext;
 
@@ -47,10 +47,10 @@ describe("signature timeout diagnostics", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const query = vi
-      .fn<SignetRequestResponseReader["getVerifiedSignatureRespondedEvent"]>()
+      .fn<SignetRequestResponseReader["getSignatureResponseVerdicts"]>()
       .mockResolvedValue({ verdicts });
     const reader = {
-      getVerifiedSignatureRespondedEvent: query,
+      getSignatureResponseVerdicts: query,
     } as Partial<SignetRequestResponseReader> as SignetRequestResponseReader;
     vi.spyOn(contextModule, "createResponseReader").mockReturnValue(reader);
     await Promise.all([

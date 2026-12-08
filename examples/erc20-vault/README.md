@@ -29,7 +29,7 @@ action.
 |---|---|
 | [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM height attestations must exceed. |
 | `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own account signs. A request keeps the values it was started with. |
-| `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Allow only [supported tokens](#supported-tokens). |
+| `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Check a token against [Whitelisting](#whitelisting) before you allow it. |
 | `setFeeRecipient` | The deployer moves the wallet every fee coin is minted to: its coin public key and the encryption public key clients encrypt the coin's ciphertext to. `initialise` names the first one. |
 | [`flushQueue`](docs/contention-handling.md#the-flush) | The only writer of `globalLastSeen` after `initialise` and of `vaultAccountNonce`: moves up to 10 queued requests and attestations into the output buffers, assigning each vault-signed request the vault account's next EVM nonce. Anyone may submit it. |
 | [`queueAttestation`](docs/contention-handling.md#why-the-queue-needs-no-output) | Verify an MPC attestation's signature over the output width and hash it carries, and queue it for the flush, whatever the output's width. Anyone may submit one. |
@@ -65,7 +65,7 @@ anatomy: its exported circuits, its witness and its exported ledger fields.
 
 The edges it draws are the dashed key derivations (see
 [Derived keys and accounts](#derived-keys-and-accounts)) plus the three
-standing responsibilities of the dApp/relayer: picking up the singleton's
+standing responsibilities of the dApp/relayer: picking up the responder's
 `SignatureRespondedEvent`s and `RespondBidirectionalEvent`s, and broadcasting
 the MPC-signed transactions. Every other runtime interaction between these
 actors belongs to a specific MPC flow, and each flow's own walkthrough page
@@ -74,10 +74,10 @@ draws and describes its steps (see [The flows](#the-flows)).
 - **Sig Network Distributed MPC**: signs requested transactions with keys
   derived for the requesting contract, and attests their execution outcomes.
   It never broadcasts them.
-- **Midnight Blockchain (source chain)** hosts two contracts: the
-  **Sig Network Singleton Contract**, which the vault notifies of each request
-  and through which the MPC posts its responses as contract events, and the
-  **ERC20 Vault Contract**, this example's contract, whose exported circuits
+- **Midnight Blockchain (source chain)** hosts three contracts: the
+  **Sig Network Signer Contract**, which the vault notifies of each
+  request, the **Sig Network Responder Contract**, through which the MPC posts
+  its responses as contract events, and the **ERC20 Vault Contract**, this example's contract, whose exported circuits
   appear on the map and are listed in
   [The vault's circuits](#the-vaults-circuits).
 - **EVM Blockchain (target chain)** hosts what the vault transacts with:
@@ -89,7 +89,7 @@ draws and describes its steps (see [The flows](#the-flows)).
   token contracts: an approval started with `startApproveRouter` lets the
   Uniswap router spend an ERC20, and one started with `startApproveStata`
   lets the stataToken wrapper pull the underlying token during a supply.
-- **Vault dApp/Relayer**: the off-chain client. It polls the singleton's
+- **Vault dApp/Relayer**: the off-chain client. It polls the responder's
   emitted events for the MPC's signature, assembles and broadcasts the
   MPC-signed transaction to the EVM chain, then polls for the MPC's
   attestation and hands the attested output back for settling. The MPC never
@@ -117,13 +117,17 @@ the integration repository for the full detail.
 ## Supported tokens
 
 Midnight's mint API takes a `Uint<64>`, so one vault coin holds at most
-`2^64 - 1` base units. Every `start*` circuit rejects an input at or above
-`2^64`, but the attested output of a supply or redeem is not known at start. If
-it reaches `2^64`, the settle circuit can never succeed, and the funds stay
-locked. So the vault supports only ERC20s whose total supply, in base units,
-stays below `2^64` (~1.8 × 10^19), the stata pair included. 6-decimal USDC and
-8-decimal WBTC are well inside the limit. An 18-decimal token such as WETH or
-DAI is not: there, `2^64` base units is ~18.4 tokens.
+`2^64 - 1` base units. For an 18-decimal token such as WETH or DAI, that is
+~18.4 tokens. 6-decimal USDC and 8-decimal WBTC are well inside the limit.
+
+Every `start*` circuit rejects an input at or above `2^64`. So any allowed
+token can have 18 decimals: one deposit, withdraw or swap of it moves at most
+~18.4 tokens, and a larger amount is rejected before anything runs.
+
+The attested output of a supply or redeem is not known at start. If it reaches
+`2^64`, the settle circuit can never succeed, and the funds stay locked. So the
+stata pair must stay below `2^64` in total supply, in base units (see
+[Choosing the Supply and Redeem Pair](#choosing-the-supply-and-redeem-pair)).
 
 This limit is temporary. We are working to support 18-decimal tokens. Progress
 is tracked in [#100](https://github.com/sig-net/midnight-examples/issues/100).
@@ -161,23 +165,29 @@ the same steps and are described in
 
 ## Derived keys and accounts
 
-Every key the MPC signs with is scoped by the requesting contract:
+Every key the MPC signs with is derived for the requesting contract under a
+purpose, which the derivation names: `bidirectional` for the accounts it signs
+requested transactions from, each with a path, and `attestation` for the
+response key, which takes no path:
 
-`derivedSigningKey = f(mpcRootKey[keyVersion], caip2ChainId, vaultContractAddress, path)`
+`requestSigningKey = f(mpcRootKey, keyVersion, "bidirectional", caip2ChainId, vaultContractAddress, path)`
+
+`responseKey = f(mpcRootKey, keyVersion, "attestation", caip2ChainId, vaultContractAddress)`
 
 `caip2ChainId` is the fixed `midnight:mainnet` for every Midnight network. The
-path is 32 opaque bytes of the client contract's choosing. There are no
-format requirements, except that the reserved value
-`pad(32, "midnight response key")` is refused, and the contract address is
-always part of the derivation, so no contract can ever reach another
-contract's derived keys. Within one contract, distinct paths yield disjoint
-accounts. The vault uses exactly three derivations:
+path is 32 opaque bytes of the client contract's choosing, with no format
+requirements: any 32 bytes are a valid path. The contract address is always
+part of the derivation, so no contract can ever reach another contract's
+derived keys, and the two purposes give disjoint keys from the same MPC root
+key. Within one contract, distinct paths yield disjoint accounts. The vault
+works at MPC key version 2 only, the first whose derivation names the purpose.
+It uses exactly three derivations:
 
 | Account / key | Path | What it does |
 |---|---|---|
 | The user's deposit account (EVM) | `userCommitment(callerSecretKey)`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
 | The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. |
-| The MPC RESPONSE key (secp256k1, not an account) | The fixed literal `"midnight response key"` | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
+| The MPC RESPONSE key (secp256k1, not an account) | None: the response key is the contract's key of the `attestation` purpose, which takes no path | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
 
 The identity secret behind the first row is the user's OWN random value, held
 by the application itself and never by a wallet: a Lace wallet cannot expose
@@ -195,10 +205,11 @@ Derivation happens off-chain with the `@sig-net/midnight` helpers:
 accounts and `deriveMidnightResponseKey(mpcSecp256k1PublicKey, vaultContractAddress)`
 for the response key (the setup pipeline derives all three and prints them).
 The actor map renders both helpers as one abstract `keyDerivation(...)` note per
-derived value: a note reading `keyDerivation(v2.0.0, MPC_ROOT_PUBLIC_KEY,
+derived value: a note reading `keyDerivation(2:<purpose>, MPC_ROOT_PUBLIC_KEY,
 MIDNIGHT_VAULT_CONTRACT_ADDRESS, <path>)` is `deriveEvmAddress` for the two EVM
-accounts and `deriveMidnightResponseKey` for the response key, with `v2.0.0`
-the SDK's epsilon derivation version. `MPC_ROOT_PUBLIC_KEY` is the MPC root
+accounts, with the purpose `bidirectional`, and `deriveMidnightResponseKey`
+for the response key, with the purpose `attestation` and no path line, `2`
+being the MPC key version. `MPC_ROOT_PUBLIC_KEY` is the MPC root
 public key (`mpcRootKey` above, the helpers' `mpcSecp256k1PublicKey`), and
 `MIDNIGHT_VAULT_CONTRACT_ADDRESS` is the vault's contract address. The flow
 diagrams name the same two inputs in their footnote.
@@ -242,18 +253,18 @@ The contract package's dependency list is the minimal integration surface:
 ```jsonc
 // contract/package.json
 "dependencies": {
-  "@midnight-ntwrk/compact-runtime": "0.18.0-rc.1",
-  "@midnight-ntwrk/midnight-js": "5.0.0-beta.6",
-  "@midnight-ntwrk/midnight-js-protocol": "5.0.0-beta.6",
-  "@sig-net/midnight": "0.25.0",
-  "@sig-net/midnight-contract": "0.25.0"
+  "@midnight-ntwrk/compact-runtime": "0.21.0",
+  "@midnight-ntwrk/midnight-js": "5.0.0",
+  "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
+  "@sig-net/midnight": "0.26.0",
+  "@sig-net/midnight-signer": "0.26.0"
 }
 ```
 
 `@sig-net/midnight` is the client-agnostic protocol library: the Compact
 module the contract imports, plus the TypeScript twins, state readers and
-derivation helpers used off-chain. `@sig-net/midnight-contract` supplies the
-Signet singleton's compiled artefacts, which the vault's cross-contract calls
+derivation helpers used off-chain. `@sig-net/midnight-signer` supplies the
+Signet signer's compiled artefacts, which the vault's cross-contract calls
 link against. The Midnight packages are what the generated module, the
 provider types and the vault's flush helpers
 ([`contract/src/vault-queue.ts`](contract/src/vault-queue.ts)) import.
@@ -267,14 +278,14 @@ import "@sig-net/midnight/src/Signet";
 ```
 
 The compile script resolves that import through `node_modules` with
-`COMPACT_PATH`, passes the mandatory `--feature-zkir-v3` flag, and links the
-Signet singleton's managed artefacts in as `src/managed/SignetSigner` for the
+`COMPACT_PATH` and links the
+Signet signer's managed artefacts in as `src/managed/SignetSigner` for the
 cross-contract call:
 
 ```sh
-COMPACT_PATH=../../../node_modules compact compile --feature-zkir-v3 \
+COMPACT_PATH=../../../node_modules compact compile \
   src/erc20-vault.compact src/managed/erc20-vault
-ln -sfn ../../../../../node_modules/@sig-net/midnight-contract/dist/managed \
+ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed \
   src/managed/SignetSigner
 ```
 
@@ -284,16 +295,16 @@ generating proving keys.
 
 ### Setup step 3: declare the ledger state
 
-The vault declares the protocol-required fields (the Signet singleton
+The vault declares the protocol-required fields (the Signet signer
 reference, the response key and, per action, the event map the MPC reads the
 requests from) plus its own state:
 
 ```compact
 // ==== Configuration ====
-// The Signet singleton the send circuits cross-contract call to notify the MPC.
+// The Signet signer the send circuits cross-contract call to notify the MPC.
 sealed ledger signetSigner: SignetSigner;
 
-// Verifies every attestation (the Signet singleton emits MPC posts unverified).
+// Verifies every attestation (the signet responder emits MPC posts unverified).
 export ledger mpcResponseKey: Secp256k1Point;
 
 // ... then the vault's own configuration: the gas settings, initialised,
@@ -301,9 +312,9 @@ export ledger mpcResponseKey: Secp256k1Point;
 //     commitment, the pinned EVM contracts, allowedTokens (each token's
 //     per-action fees) and the fee recipient's keys ...
 
-constructor(deployerCommitment: Bytes<32>, signetContract: SignetSigner) {
+constructor(deployerCommitment: Bytes<32>, initialSignetSigner: SignetSigner) {
   deployer = disclose(deployerCommitment);
-  signetSigner = disclose(signetContract);
+  signetSigner = disclose(initialSignetSigner);
 }
 
 // ==== Request queue ====
@@ -360,7 +371,7 @@ nonce replacement: its settle verifies at width 0 and closes the request on
 every verdict.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.25.1/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.26.0/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -404,7 +415,7 @@ import { deriveVaultEvmAddress } from "@sig-net/midnight-examples-erc20-vault-co
 // The vault's own EVM account: the path pad(32, "vault"), rendered as VAULT_PATH_HEX.
 const vaultEvmAddress = deriveVaultEvmAddress(mpcSecp256k1PublicKey, vaultContractAddress);
 
-// The vault's response key: path fixed to "midnight response key" by the protocol.
+// The vault's response key: derived from the contract address alone, with no path.
 const mpcResponseKey = deriveMidnightResponseKey(mpcSecp256k1PublicKey, vaultContractAddress);
 ```
 
@@ -430,7 +441,7 @@ export circuit initialise(
   feeRecipientEncryptionKey: Bytes<32>
 ): [] {
   assert(!initialised, "Already initialised");
-  assert(responseKeyVersion >= 1, "keyVersion must be >= 1");
+  assert(responseKeyVersion == 2, "keyVersion must be 2");
   requireDeployer();
   // ... the chain id and the pinned addresses must be nonzero ...
   initialised = true;
@@ -502,7 +513,7 @@ the deposit round trip, from funding the deposit account through
 
 | Package | What it is |
 |---|---|
-| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the vault's flush helpers and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-contract`) plus the three Midnight packages the generated module, the provider types and the flush helpers import (`@midnight-ntwrk/compact-runtime`, `@midnight-ntwrk/midnight-js`, `@midnight-ntwrk/midnight-js-protocol`). |
+| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the vault's flush helpers and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-signer`) plus the three Midnight packages the generated module, the provider types and the flush helpers import (`@midnight-ntwrk/compact-runtime`, `@midnight-ntwrk/midnight-js`, `@midnight-ntwrk/midnight-js-protocol`). |
 | [`deploy/`](deploy/) | Deploying and post-deploy initialisation: the split base-deploy-plus-maintenance-adds, the deployer-gated `initialise`, and the configuration those resolve, as typed functions taking an environment map plus thin CLI entrypoints over them, so a hand-run deploy and the e2e setup execute identical code. Also the Node half of the vault's client surface those flows and the integration tests share: the compiled-contract binding over the contract package's compiler output, and the midnight-js provider set built around a wallet. Everything here needs Node, which is why it is not in the contract package. |
 | [`integration-tests/`](integration-tests/) | The executable documentation: typed in-process flow functions (`src/flows/`) driving every runtime step above, the setup pipeline that deploys the whole stack, and the e2e specs. The EVM leg runs against a Sepolia fork, so the flows use real USDC (and Aave's USDC for the lending flows) dealt to the derived accounts with anvil cheatcodes, and swaps buy real EURC. |
 
@@ -527,7 +538,7 @@ contracts.
 corepack enable
 yarn install
 cp .env.example .env                # then set SEPOLIA_FORK_RPC_URL to an archive Sepolia RPC
-compact update 0.33.0-rc.2          # Exact version required.
+compact update 0.36.0               # Exact version required.
 yarn compile:erc20-vault            # no zk keys: the first e2e run generates them itself (~10 min)
 docker compose up -d                # node, indexer, proof server, anvil forking
                                     # Sepolia (NOT the fakenet responder: it is
@@ -574,6 +585,55 @@ you using this [skill](../../.claude/skills/e2e/SKILL.md). It knows the whole
 operational runbook (rerun vs redeploy modes, the fakenet responder hand-off,
 failure recovery) and will drive it for you.
 
+### The wallet sync cache
+
+A wallet opened fresh scans the whole chain, which takes several minutes per
+wallet on a deployed network. Every wallet the e2e suite and the deploy
+scripts open (the root and role wallets of the setup, each spec's session
+wallets, the deployer of every deploy script) keeps a cache file of its synced
+state, restores from it on the next run, and only catches up from where it
+left off. A restored wallet on preprod is synced in seconds.
+
+- **Location.** The cache files live in the repository root, one per wallet,
+  named `.wallet-cache-<networkId>-<label>-<fingerprint>.json`. The label is
+  the wallet's role (`root`, `deployer`, `user`, `bearer`, `mpc responder`,
+  `stranger`, `false claimer`, `recipient`) and the fingerprint comes from the
+  wallet's unshielded address, so two seeds used under one label keep separate
+  files. `.wallet-cache-*` is gitignored.
+- **Setting a path.** A wallet's cache path can be set with an environment
+  variable named after its label: upper case, every run of other characters
+  as `_`, then `_WALLET_CACHE_PATH` (`DEPLOYER_WALLET_CACHE_PATH`,
+  `USER_WALLET_CACHE_PATH`, `MPC_RESPONDER_WALLET_CACHE_PATH`). A relative
+  path resolves against the repository root.
+- **Integrity.** Every file carries a SHA-256 digest over all of its other
+  fields, every wallet snapshot included, and is refused when the digest is
+  missing or does not match, so a truncated, partly written or hand-edited
+  file is never trusted. A missing, empty or unknown field is refused too.
+- **Validation.** Beyond its digest, a cache is used only when it was written
+  for the same network (by the file and by each wallet snapshot), the same
+  seed (its addresses, the public keys inside every wallet snapshot and the
+  owner of every unshielded UTXO) and the same DUST history setting, when its
+  unshielded UTXOs agree with its transaction history, when it sits on the
+  same chain (the indexer still reports its genesis block and the last block
+  it recorded, which a wiped local stack or a reset network does not, and no
+  wallet's sync cursor is past the chain's newest transaction or ledger
+  event), and when the wallet SDK can restore every part of it.
+- **A refusal.** An invalid cache at the default location is deleted and the
+  wallet syncs from scratch, logging the reason on one line. An invalid cache
+  at a path set through the variable stops the run with an error naming the
+  variable, the path and the reason, and keeps the file: delete it or unset
+  the variable. An indexer that cannot be reached is an error, never a reason
+  to delete a cache.
+- **Writing.** A running wallet rewrites its cache every ten seconds when its
+  state changed, once when its first sync completes and when it stops, each
+  time through a temporary file renamed into place, so an interrupted run
+  resumes from at most ten seconds back.
+- **Contents.** The file holds no seed and no secret key, only the wallet
+  SDK's serialised state and the wallet's public addresses. It does reveal the
+  wallet's balances and transaction history, so it is written readable by its
+  owner only and is never committed. Delete the files to force every wallet to
+  sync from scratch.
+
 ### Running against the real Sepolia network
 
 By default the EVM leg runs on the local anvil chain from `docker-compose.yaml`,
@@ -614,13 +674,13 @@ What does NOT happen automatically on a real chain, by design:
 ### Running against the real MPC on a deployed network
 
 Point the Midnight side at a deployed network the SDK publishes values for
-(today only stagenet) and drop the fakenet: the real Signature Network MPC
-listens to the signet singleton the SDK publishes for that network, and signs
+(Preview) and drop the fakenet: the real Signature Network MPC
+listens to the signet signer the SDK publishes for that network, and signs
 and attests the requests it admits from any vault sealed to it. The minimal
-`.env`, with stagenet as the example network, is:
+`.env`, with Preview as the example network, is:
 
 ```sh
-NETWORK_ID=stagenet        # any deployed network the SDK publishes values for
+NETWORK_ID=preview         # any deployed network the SDK publishes values for
 ROOT_SEED=                 # funded via the network's faucet (the first run prints the address and URL)
 MAINTENANCE_SIGNING_KEY=   # 32 bytes of hex, required on any deployed network
 EVM_RPC_URL=               # a REAL Sepolia RPC; must serve debug_traceTransaction unless mpc-cache below
@@ -632,9 +692,9 @@ EVM_RPC_URL=               # a REAL Sepolia RPC; must serve debug_traceTransacti
 
 What differs from the local loop:
 
-- **No signet deploy.** The setup takes the singleton address the SDK
-  publishes for the network (a set `MIDNIGHT_SIGNET_CONTRACT_ADDRESS` must
-  agree with it).
+- **No signet deploy.** The setup takes the signet signer address the SDK
+  publishes for the network (a set `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` must
+  agree with it), and the responder address it publishes beside it.
 - **No `MPC_ROOT_KEY`.** The MPC root public key the SDK publishes for the
   network names the real MPC, every derived account starts from it, and the
   fakenet hand-off steps skip on their own. A set `MPC_SECP256K1_PUBKEY` must
@@ -734,7 +794,7 @@ network needs is exercised on every local e2e run.
 # local, against the docker stack
 yarn deploy:erc20-vault
 
-# a remote network (stagenet): deploy, run the deployer-gated initialise,
+# a remote network (Preview): deploy, run the deployer-gated initialise,
 # then allow the ERC20s EVM_ALLOWED_TOKENS lists
 yarn deploy-initialise:erc20-vault
 
@@ -753,6 +813,13 @@ yarn add-allowed-tokens:erc20-vault
 # token prices (see design proposal 001's residual risk)
 yarn set-token-fees:erc20-vault
 
+# reset the gas settings of the transactions the vault's own EVM account signs:
+# each of VAULT_MAX_FEE_PER_GAS, VAULT_MAX_PRIORITY_FEE_PER_GAS (wei) and
+# VAULT_GAS_LIMIT_WITHDRAW / _APPROVE / _SWAP / _SUPPLY / _REDEEM replaces one
+# setting, an unset one keeps the vault's current value, and a vault already at
+# those settings is left alone. Requests in flight keep the gas they started with.
+yarn set-gas-params:erc20-vault
+
 # install the circuits a split deploy left missing (recovers a run that died
 # after its base deploy landed, named by MIDNIGHT_VAULT_CONTRACT_ADDRESS, and
 # is a no-op on a vault with every circuit). It does not initialise: run
@@ -761,7 +828,7 @@ yarn set-token-fees:erc20-vault
 yarn resume-deploy:erc20-vault
 ```
 
-All six read the repo-root `.env` overlaid with the real environment, the same
+All seven read the repo-root `.env` overlaid with the real environment, the same
 way the e2e setup does, so one set of variables drives every path. They refuse to
 run when that `.env` names a different `NETWORK_ID` than the run targets and
 still supplies a network-scoped value (a signet address, an MPC key): those are
@@ -773,13 +840,13 @@ On a deployed network a deploy needs four variables, plus
 not itself 32 bytes of hex:
 
 ```sh
-NETWORK_ID=stagenet        # any deployed network the SDK publishes values for
+NETWORK_ID=preview         # any deployed network the SDK publishes values for
 DEPLOYER_SEED=             # pays the fees, funded via the network's faucet
 MAINTENANCE_SIGNING_KEY=   # 32 bytes of hex, kept (see below)
 EVM_RPC_URL=               # the EVM chain the vault operates on
 ```
 
-Everything else is derived: the signet singleton and the MPC root public key
+Everything else is derived: the signet signer and the MPC root public key
 are the ones `@sig-net/midnight` publishes for the network, and the chain id is
 read from `EVM_RPC_URL`. The fees come from two variables. `VAULT_TOKEN_FEES`
 is a JSON object mapping an ERC20 address to its `withdraw`, `swap`, `supply`
@@ -793,11 +860,12 @@ defaults each to 1000). `VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY` with
 `VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY` name the wallet the fee coins are
 minted to, the deployer wallet's own shielded keys when unset. Reprice a token
 afterwards through the map and `yarn set-token-fees:erc20-vault`, and move the
-recipient with the deployer's `setFeeRecipient` circuit. `MIDNIGHT_SIGNET_CONTRACT_ADDRESS`,
+recipient with the deployer's `setFeeRecipient` circuit. `MIDNIGHT_SIGNER_CONTRACT_ADDRESS`,
 `MPC_SECP256K1_PUBKEY` and `EVM_CHAIN_ID` remain as overrides, and a set value
 must agree with the published one or with what the chain reports. The local
-stack publishes nothing, so there the e2e setup deploys a singleton and mints a
-fakenet key and hands both over through those same variables.
+stack publishes nothing, so there the e2e setup deploys a signet signer and a
+responder and mints a fakenet key, and hands them over through those same
+variables and `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS`.
 
 `BASE_DEPLOY_CIRCUITS` names the circuit that goes in the base transaction.
 `buildDeployTransactionDeferring` returns the contract address plus the deferred
@@ -914,6 +982,124 @@ re-posts the missing responses), then rerun with the resume var as above.
 using this [skill](../../.claude/skills/e2e/SKILL.md). It will handle the
 proof server restarts and resume vars between failures for you.
 
+# Vault Operator Guidelines
+
+The operator is the vault's deployer. [The vault's circuits](#the-vaults-circuits)
+lists every deployer-only circuit. This section covers the two duties that need
+ongoing care: fee setting and token whitelisting. The operator's choices decide
+three things:
+
+- that an attacker cannot drain the vault's EVM account by making it pay more
+  gas than the fees collect
+- that each vault coin stays backed by one base unit of its ERC20 on the vault's
+  EVM account
+- that a deposit or a settlement does not leave funds locked
+
+The vault is a reference implementation. The limitations below apply to its
+code as written. A vault built from it can support more tokens if it changes
+that code.
+
+## Fee Setting
+
+The vault's EVM account signs each withdraw, swap, supply and redeem
+transaction and pays its gas in ETH. `setGasParams` sets the EIP-1559 fields
+of those transactions: `maxFeePerGas`, `maxPriorityFeePerGas`, and a gas limit
+for each action. One transaction costs the vault at most its gas limit times
+`maxFeePerGas`.
+
+The operator must keep enough ETH in the vault's EVM account to pay this gas.
+The fees do not refill it: they go to the fee recipient, a wallet that the
+operator sets with `setFeeRecipient`.
+
+The user pays for this with a fee in the token itself. `setTokenFees` sets a
+flat fee for each action, in the token's base units, and the vault mints it to
+the fee recipient as a vault coin. A request keeps the fee and the gas settings
+it was started with.
+
+Each fee must stay above the action's worst-case gas cost, converted to the
+token. The fee is fixed, but the gas price, the ETH price and the token price
+change. So compute each fee again on a schedule, and after each `setGasParams`
+change:
+
+```sh
+# reprice the fees VAULT_TOKEN_FEES names
+yarn set-token-fees:erc20-vault
+```
+
+[Residual Risk](docs/design-proposals/001-take-fees-on-vault-operations/README.md#residual-risk)
+in design proposal 001 explains how a fee drifts below the cost.
+
+## Whitelisting
+
+Every user action works only with allowed tokens: deposit and swap check the
+token directly, and withdraw, swap, supply and redeem look up its fees, which
+fails for a token that is not allowed. So the operator must allow each token
+that users can use in the vault:
+
+```sh
+# allow every ERC20 EVM_ALLOWED_TOKENS lists that the vault does not allow yet
+yarn add-allowed-tokens:erc20-vault
+```
+
+**WARNING:** Make sure that a token obeys every limitation below before you
+allow it. No circuit removes a token, so an allowed token stays allowed for
+the life of the vault.
+
+### Limitations
+
+Consider these warnings when whitelisting assets.
+
+#### Do not allow fee-on-transfer ERC20s
+
+A fee-on-transfer token keeps part of each transfer, so the receiver gets less
+than the amount sent. The vault mints the amount that the request names. It
+does not check the amount that its EVM account receives.
+
+For example, a token keeps 5% of each transfer. A user deposits 10,000 tokens,
+the vault's EVM account receives 9,500, and the vault mints 10,000 vault coins.
+The vault now holds less than the vault coins it issued, so the last users to
+withdraw cannot get all their tokens back.
+
+To support such a token, a vault can store the token's transfer fee in its
+`allowedTokens` entry, next to its fees, and mint the amount requested minus
+that fee. If the token changes its fee, the operator must update the entry
+before the next deposit.
+
+#### Allow only ERC20s that return a bool
+
+The vault calls `transfer` and `approve` on the token. Its requests declare a
+`bool` output schema for these calls, and the vault mints or refunds on the
+decoded value. Some tokens, such as USDT on Ethereum, declare these functions
+with no return value. The return data then does not match the declared schema,
+and the MPC attests a request only when the two match (see
+[Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.25.1/README.md#output-recovery-and-serialisation)).
+So with this vault as written, allow only tokens whose `transfer` and `approve`
+return a `bool`. If the operator allows a token with no return value without
+the handling below, its transfers run on Ethereum but never get an attestation.
+The vault then cannot mint or refund, and the funds stay locked.
+
+To support a token with no return value, a vault can mark the token in its
+`allowedTokens` entry and declare an empty output schema for its requests. The
+MPC then attests `executed` with an empty output, or `failed` if the call
+reverted, and the vault settles on the attested kind.
+
+## Choosing the Supply and Redeem Pair
+
+Supply and redeem use one pair of tokens: the `stataUnderlying` and `stataToken`
+that the operator passes to `initialise`. Supply deposits the first into Aave
+and gets back the second. Redeem does the opposite. This pair is fixed for the
+life of the vault.
+
+Choose a pair whose total supply, in base units, stays below `2^64`. The amount
+that a supply or redeem gets back is known only after it runs on Ethereum. If
+that amount reaches `2^64`, the request can never settle, and its funds stay
+locked. 6-decimal tokens such as USDC are inside the limit, but 18-decimal
+tokens such as WETH and DAI are not.
+
+Deposit, withdraw and swap do not have this limit. Their amounts are known at
+start, and the vault rejects any amount at or above `2^64` before it sends the
+request.
+
 # Releasing to npm
 
 One package publishes to npm, and it is the whole published surface of the
@@ -1003,7 +1189,7 @@ manifest, and writes:
 public/keys/<circuit>.prover, <circuit>.verifier    the vault's 29 circuits
 public/zkir/<circuit>.bzkir
 public/compiler/contract-manifest.json, contract-info.json
-public/signet/{keys,zkir,compiler}/...              the signet callee, copied from @sig-net/midnight-contract
+public/signet/{keys,zkir,compiler}/...              the signet callee, copied from @sig-net/midnight-signer
 ```
 
 A rerun verifies what is there and skips a tree that already matches.

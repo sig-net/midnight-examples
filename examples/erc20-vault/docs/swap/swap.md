@@ -98,7 +98,7 @@ As illustrated, the flow comprises 9 steps:
     in-circuit.
   - The record goes into `bidirectionalSwapMap` under its request id, signed
     for the vault's own account (path `pad(32, "vault")`) at the assigned
-    nonce and the gas the start copied, and the singleton's
+    nonce and the gas the start copied, and the signet signer's
     `signBidirectional(...)` call carries the map's path
     ([`VAULT_SWAP_REQUESTS_PATH`](../../contract/src/index.ts)).
 - **4.** poll for the MPC's signature
@@ -182,7 +182,7 @@ pipeline checks for the router with `uniswapAvailable` before any spec runs
 and fails the run on an EVM chain without it.
 
 The two polling steps (4 and 6) each build a `SignetRequestResponseReader` over
-the vault and singleton pair through
+the vault and responder pair through
 [`createResponseReader`](../../integration-tests/src/vault-context.ts). The
 swap-specific piece is the path: a swap passes
 [`VAULT_SWAP_REQUESTS_PATH`](../../contract/src/index.ts) so the reader reads
@@ -196,10 +196,11 @@ vault's account derives from
 `deriveMidnightResponseKey` derives the response key: they are the concrete
 functions behind the abstract `keyDerivation(...)` notes on the
 [actor map](../../README.md#the-actors), and the diagram above names only
-their inputs, in its footnote. The response key does not use any request's
-derivation path: the MPC derives it for this contract under a
-reserved path that no request may name ("midnight response key" in the SDK),
-and `queueAttestation` verifies the MPC's attestation against it.
+their inputs, in its footnote. The response key takes no derivation path: the
+MPC derives it for this contract under the
+[`attestation`](https://github.com/sig-net/midnight-integration/blob/v0.26.0/README.md#response-key)
+purpose, which shares no key with a request's, and `queueAttestation`
+verifies the MPC's attestation against it.
 
 ---
 

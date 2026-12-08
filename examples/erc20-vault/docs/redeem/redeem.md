@@ -90,7 +90,7 @@ As illustrated, the flow comprises 9 steps:
     whose width is part of the redeem map's ledger type.
   - The record goes into `bidirectionalRedeemMap` under its request id, signed
     for the vault's own account (path `pad(32, "vault")`) at the assigned
-    nonce and the gas the start copied, and the singleton's
+    nonce and the gas the start copied, and the signet signer's
     `signBidirectional(...)` call carries the map's path
     ([`VAULT_REDEEM_REQUESTS_PATH`](../../contract/src/index.ts)).
 - **4.** poll for the MPC's signature
@@ -156,7 +156,7 @@ integration tests take it from the `VAULT_USER_SECRET_KEY` environment
 variable, falling back to the `USER_SEED` bytes when it is unset.
 
 The two polling steps (4 and 6) each build a `SignetRequestResponseReader` over
-the vault and singleton pair through
+the vault and responder pair through
 [`createResponseReader`](../../integration-tests/src/vault-context.ts),
 pointed at the redeem map's ledger-tree path. The expected signer is the
 vault's own account, whose derivation path is the contract-fixed
@@ -168,10 +168,11 @@ same rendering, so the vault's account derives from
 `deriveMidnightResponseKey` derives the response key: they are the concrete
 functions behind the abstract `keyDerivation(...)` notes on the
 [actor map](../../README.md#the-actors), and the diagram above names only
-their inputs, in its footnote. The response key does not use any request's
-derivation path: the MPC derives it for this contract under a
-reserved path that no request may name ("midnight response key" in the SDK),
-and `queueAttestation` verifies the MPC's attestation against it.
+their inputs, in its footnote. The response key takes no derivation path: the
+MPC derives it for this contract under the
+[`attestation`](https://github.com/sig-net/midnight-integration/blob/v0.26.0/README.md#response-key)
+purpose, which shares no key with a request's, and `queueAttestation`
+verifies the MPC's attestation against it.
 
 The flow needs the wrapper to exist on the chain the vault is pinned to, which
 means Sepolia or a fork of it. The setup pipeline probes for the wrapper's code
