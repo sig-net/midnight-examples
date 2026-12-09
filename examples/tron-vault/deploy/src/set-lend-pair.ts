@@ -12,7 +12,8 @@ import {
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
-import { resolveTokenFactors, tokenAddressHex, type TokenListings } from "./vault-targets.ts";
+import { tokenAddressHex } from "./token-address.ts";
+import { resolveTokenFactors, type TokenListings } from "./vault-targets.ts";
 
 /** The pair and minimum `setLendPair` records. */
 export interface LendPair {

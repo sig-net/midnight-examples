@@ -2,7 +2,7 @@
 // height and the USDT address `initialise` seals, and the TRC-20s `addAllowedToken` lists with
 // their fees and factors.
 
-import { bytesToHex, tronAddressFromBase58 } from "@sig-net/midnight";
+import { bytesToHex } from "@sig-net/midnight";
 import {
   envOrUndefined,
   getNetworkId,
@@ -12,6 +12,7 @@ import {
 import { addressBytes, type TokenFees } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { resolveTokenFeesFor } from "./fee-config.ts";
+import { tokenAddressBytes, tokenAddressHex } from "./token-address.ts";
 
 /**
  * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: an attestation at
@@ -82,22 +83,6 @@ function stripTrailingSlashes(url: string): string {
     stripped = stripped.slice(0, -1);
   }
   return stripped;
-}
-
-/**
- * Normalise a TRC-20 address to the form the vault keys it by.
- *
- * @param entry - A TRC-20 as a base58 Tron address or 20-byte hex (0x optional, any case).
- * @returns Its 20-byte form as lowercased 0x hex.
- * @throws {Error} If the entry is neither form.
- */
-export function tokenAddressHex(entry: string): string {
-  return `0x${bytesToHex(tokenAddressBytes(entry))}`;
-}
-
-function tokenAddressBytes(entry: string): Uint8Array {
-  if (entry.startsWith("T")) return tronAddressFromBase58(entry).slice(1);
-  return addressBytes(/^0x/i.test(entry) ? entry : `0x${entry}`);
 }
 
 /**

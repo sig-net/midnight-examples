@@ -1,7 +1,7 @@
 // The simulator harness the vault's tests share: a vault deployed against a Signet signer
 // the runtime serves for the send circuit's cross-contract call, the fixtures every test
-// initialises it with, the queue steps between a start and a complete, and readers of the
-// coins a call makes.
+// initialises it with and those several test files share, the queue steps between a start
+// and a complete, and readers of the coins a call makes.
 
 import { readFileSync } from "node:fs";
 
@@ -28,12 +28,19 @@ import * as SignetSigner from "@sig-net/midnight-signer/managed/contract/index.j
 import {
   Contract,
   createVaultPrivateState,
+  type DepositRequest,
   type FlushItems,
   flushSlots,
   ledger,
   pureCircuits,
+  type RedeemRequest,
+  type SupplyRequest,
+  type TxFields,
+  type TxWindow,
+  type VaultFeeLimits,
   type VaultLedgerState,
   type VaultPrivateState,
+  type WithdrawRequest,
   witnesses,
 } from "../src/index.ts";
 
@@ -189,6 +196,70 @@ export async function attest(
   return flush(contract, queued, { requestIds: [], attestationIds: [attestation.requestId] });
 }
 
+/** The vault's request actions, each with its own start, send and complete circuit. */
+export enum Action {
+  Deposit = "Deposit",
+  Withdraw = "Withdraw",
+  Approve = "Approve",
+  Supply = "Supply",
+  Redeem = "Redeem",
+}
+
+/**
+ * The vault initialised, its tokens listed and its lend pair set, holding one flushed
+ * request of each action.
+ *
+ * @returns The contract, the context the flush left, and each action's request id.
+ */
+export async function flushedRequestOfEveryAction(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+  requestIds: Record<Action, Uint8Array>;
+}> {
+  const { contract, ctx } = await deployInitialisedVault();
+  let next = (await contract.circuits.addAllowedToken(ctx, TRC20, TOKEN_FEES, UNSHIFTED)).context;
+  next = (await contract.circuits.addAllowedToken(next, PAIR_UNDERLYING, TOKEN_FEES, UNSHIFTED))
+    .context;
+  next = (await contract.circuits.addAllowedToken(next, PAIR_SHARE_TOKEN, TOKEN_FEES, UNSHIFTED))
+    .context;
+  next = (
+    await contract.circuits.setLendPair(next, PAIR_UNDERLYING, PAIR_SHARE_TOKEN, PAIR_MIN_SUPPLY)
+  ).context;
+
+  const deposit = await contract.circuits.startDeposit(next, TRON_TX, DEPOSIT);
+  const withdraw = await contract.circuits.startWithdraw(
+    deposit.context,
+    WITHDRAW,
+    WINDOW,
+    WITHDRAW_COIN,
+  );
+  const approve = await contract.circuits.startApprove(withdraw.context, WINDOW);
+  const supply = await contract.circuits.startSupply(
+    approve.context,
+    PAIR_SUPPLY,
+    WINDOW,
+    PAIR_SUPPLY_COIN,
+  );
+  const redeem = await contract.circuits.startRedeem(
+    supply.context,
+    PAIR_REDEEM,
+    WINDOW,
+    PAIR_REDEEM_COIN,
+  );
+  const requestIds: Record<Action, Uint8Array> = {
+    [Action.Deposit]: deposit.result,
+    [Action.Withdraw]: withdraw.result,
+    [Action.Approve]: approve.result,
+    [Action.Supply]: supply.result,
+    [Action.Redeem]: redeem.result,
+  };
+  const flushed = await flush(contract, redeem.context, {
+    requestIds: Object.values(requestIds),
+    attestationIds: [],
+  });
+  return { contract, ctx: flushed, requestIds };
+}
+
 /**
  * The zswap outputs of the transaction `ctx` belongs to, in the order the calls made them.
  *
@@ -310,6 +381,100 @@ export const FEE_RECIPIENT_COIN_KEY = { bytes: bytes(32, 0xfe) };
 export const FEE_RECIPIENT_ENCRYPTION_KEY = bytes(32, 0xfd);
 /** The fees a test token is listed with, in its coin units. */
 export const TOKEN_FEES = { withdraw: 1_000n, supply: 2_000n, redeem: 3_000n };
+
+/** An unshifted TRC-20 the tests list: its coin unit is its base unit. */
+export const TRC20 = bytes(20, 0x7a);
+/** The colour of a {@link TRC20} coin. */
+export const TRC20_COLOUR = colourOf(pureCircuits.tokenDomainSeparator(TRC20));
+/** The factor of an unshifted token. */
+export const UNSHIFTED = 1n;
+/** The amount a test request moves, in coin units. */
+export const AMOUNT = 1_000_000n;
+/** The largest `Uint<64>`. */
+export const UINT64_MAX = 18446744073709551615n;
+/** The largest `Int<64>`. */
+export const INT64_MAX = 9223372036854775807n;
+/** A Tron height above {@link TRON_START_HEIGHT}, so an attestation at it is viable. */
+export const TRON_ATTESTED_HEIGHT = TRON_START_HEIGHT + 1n;
+/** A request id no start has issued. */
+export const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
+/** Fee limits that differ per action, so a transaction built with another action's limit shows. */
+export const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
+  withdraw: 11_000_000n,
+  approve: 22_000_000n,
+  supply: 33_000_000n,
+  redeem: 44_000_000n,
+};
+/** The Tron reference block and validity window a test transaction is built in. */
+export const WINDOW: TxWindow = {
+  refBlockBytes: Uint8Array.of(0x12, 0x34),
+  refBlockHash: bytes(8, 0x56),
+  timestamp: 1_700_000_000_000n,
+  expiration: 1_700_003_600_000n,
+};
+/** {@link WINDOW} with the fee limit a deposit's transaction names. */
+export const TRON_TX: TxFields = { ...WINDOW, feeLimit: 100_000_000n };
+/** A withdraw's Tron recipient. */
+export const DEST_TRON = bytes(20, 0x77);
+/** A deposit of {@link AMOUNT} of {@link TRC20}. */
+export const DEPOSIT: DepositRequest = { tokenAddress: TRC20, amount: AMOUNT };
+/** A withdraw of {@link AMOUNT} of {@link TRC20} to {@link DEST_TRON}. */
+export const WITHDRAW: WithdrawRequest = {
+  tokenAddress: TRC20,
+  amount: AMOUNT,
+  destAddress: DEST_TRON,
+};
+/** The coin a {@link WITHDRAW} burns: its amount and the withdraw fee of {@link TOKEN_FEES}. */
+export const WITHDRAW_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x0c),
+  color: TRC20_COLOUR,
+  value: AMOUNT + TOKEN_FEES.withdraw,
+};
+
+/** The nonce a complete mints its coin with. */
+export const MINT_NONCE = bytes(32, 0x2e);
+/** An empty output. */
+export const OUTPUT_EMPTY = new Uint8Array(0);
+/** A transfer or approval output of true. */
+export const OUTPUT_TRUE = Uint8Array.of(1);
+/** A transfer or approval output of false. */
+export const OUTPUT_FALSE = Uint8Array.of(0);
+/** A boolean output a caller presents where the complete does not read it. */
+export const OUTPUT_IGNORED_BOOL = new Uint8Array(1);
+/** An amount output a caller presents where the complete does not read it. */
+export const OUTPUT_IGNORED_AMOUNT = new Uint8Array(32);
+/** A deposit's recipient argument that names no wallet, so the caller is minted to. */
+export const CALLER_RECIPIENT = {
+  is_some: false,
+  value: {
+    is_left: true,
+    left: { bytes: new Uint8Array(32) },
+    right: { bytes: new Uint8Array(32) },
+  },
+};
+/** The recipient of a coin minted to the caller, who runs as {@link CPK}. */
+export const CALLER_MINTED = {
+  is_left: true,
+  left: { bytes: hexToBytes(CPK) },
+  right: { bytes: new Uint8Array(32) },
+};
+
+// The lend pair and its requests in the vault flushedRequestOfEveryAction builds.
+const PAIR_UNDERLYING = bytes(20, 0x8a);
+const PAIR_SHARE_TOKEN = bytes(20, 0x9a);
+const PAIR_MIN_SUPPLY = 1n;
+const PAIR_SUPPLY: SupplyRequest = { amount: AMOUNT };
+const PAIR_REDEEM: RedeemRequest = { shares: AMOUNT };
+const PAIR_SUPPLY_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x0d),
+  color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_UNDERLYING)),
+  value: AMOUNT + TOKEN_FEES.supply,
+};
+const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x0e),
+  color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_SHARE_TOKEN)),
+  value: AMOUNT + TOKEN_FEES.redeem,
+};
 
 // The runtime matches the callee's on-chain verifier keys against the module's expected
 // ones, so the served state carries the keys the published signer ships.

@@ -30,27 +30,41 @@ import {
   type VaultPrivateState,
 } from "../src/index.ts";
 import {
+  AMOUNT,
   asCaller,
   attest,
   bytes,
+  CALLER_MINTED,
+  CALLER_RECIPIENT,
   coinsMinted,
   colourOf,
-  CPK,
   deployInitialisedVault,
   deployVault,
+  DEPOSIT,
   FEE_RECIPIENT_COIN_KEY,
   FEE_RECIPIENT_ENCRYPTION_KEY,
   flush,
+  INT64_MAX,
   ledgerOf,
+  MINT_NONCE,
   MPC_KEY_VERSION,
   MPC_RESPONSE_KEY,
   only,
   OTHER_SECRET_KEY,
+  OUTPUT_EMPTY,
+  OUTPUT_FALSE,
+  OUTPUT_TRUE,
   respond,
   SECRET_KEY,
   SIGNET_ADDRESS,
   TOKEN_FEES,
+  TRC20,
+  TRON_ATTESTED_HEIGHT,
   TRON_START_HEIGHT,
+  TRON_TX,
+  UINT64_MAX,
+  UNKNOWN_REQUEST_ID,
+  UNSHIFTED,
   USDT,
   VAULT_ADDRESS,
   VAULT_TRON,
@@ -154,7 +168,7 @@ describe("deposit round trip", () => {
           color: colourOf(pureCircuits.coinColour(SHIFTED_TRC20, SHIFT_12)),
           value: AMOUNT,
         },
-        recipient: CALLER_RECIPIENT_MINTED,
+        recipient: CALLER_MINTED,
       },
     ]);
     const settled = ledgerOf(completed);
@@ -629,7 +643,7 @@ describe("completeDeposit", () => {
     {
       name: "no recipient: mints to the caller",
       recipient: CALLER_RECIPIENT,
-      mintedTo: CALLER_RECIPIENT_MINTED,
+      mintedTo: CALLER_MINTED,
     },
     {
       name: "a named wallet: mints to it",
@@ -960,49 +974,17 @@ describe("deposit of a shifted token", () => {
   });
 });
 
-const TRC20 = bytes(20, 0x7a);
 const UNLISTED_TRC20 = bytes(20, 0x99);
 // Tokens whose coins count 10^12 and 10^6 base units each.
 const SHIFTED_TRC20 = bytes(20, 0x5a);
 const MICRO_SHIFTED_TRC20 = bytes(20, 0x6b);
-const UNSHIFTED = 1n;
 const SHIFT_6 = 10n ** 6n;
 const SHIFT_12 = 10n ** 12n;
-const AMOUNT = 1_000_000n;
-const UINT64_MAX = 18446744073709551615n;
-const INT64_MAX = 9223372036854775807n;
-const TRON_ATTESTED_HEIGHT = TRON_START_HEIGHT + 1n;
 const TRANSFER_SELECTOR = Uint8Array.of(0xa9, 0x05, 0x9c, 0xbb);
-const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
 
-const TRON_TX: TxFields = {
-  refBlockBytes: Uint8Array.of(0x12, 0x34),
-  refBlockHash: bytes(8, 0x56),
-  timestamp: 1_700_000_000_000n,
-  expiration: 1_700_003_600_000n,
-  feeLimit: 100_000_000n,
-};
-const DEPOSIT: DepositRequest = { tokenAddress: TRC20, amount: AMOUNT };
 const OTHER_DEPOSIT: DepositRequest = { tokenAddress: TRC20, amount: AMOUNT + 1n };
 const SHIFTED_DEPOSIT: DepositRequest = { tokenAddress: SHIFTED_TRC20, amount: AMOUNT };
 
-const MINT_NONCE = bytes(32, 0x2e);
-const OUTPUT_EMPTY = new Uint8Array(0);
-const OUTPUT_TRUE = Uint8Array.of(1);
-const OUTPUT_FALSE = Uint8Array.of(0);
-const CALLER_RECIPIENT = {
-  is_some: false,
-  value: {
-    is_left: true,
-    left: { bytes: new Uint8Array(32) },
-    right: { bytes: new Uint8Array(32) },
-  },
-};
-const CALLER_RECIPIENT_MINTED = {
-  is_left: true,
-  left: { bytes: hexToBytes(CPK) },
-  right: { bytes: new Uint8Array(32) },
-};
 const OTHER_WALLET_RECIPIENT = {
   is_some: true,
   value: { is_left: true, left: { bytes: bytes(32, 0x21) }, right: { bytes: new Uint8Array(32) } },
