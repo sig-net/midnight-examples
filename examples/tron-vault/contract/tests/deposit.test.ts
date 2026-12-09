@@ -437,7 +437,7 @@ describe("sendDeposit", () => {
   it("refuses a request id the vault never started", async () => {
     const { contract, ctx } = await deployListedVault();
     await expect(contract.circuits.sendDeposit(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Request not flushed/,
+      /Wrong action/,
     );
   });
 });
