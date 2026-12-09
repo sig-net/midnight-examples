@@ -1,6 +1,7 @@
 // The simulator harness the vault's tests share: a vault deployed against a Signet signer
-// the runtime serves for the send circuit's cross-contract call, and the fixtures every
-// test initialises it with.
+// the runtime serves for the send circuit's cross-contract call, the fixtures every test
+// initialises it with, the queue steps between a start and a complete, and readers of the
+// coins a call makes.
 
 import { readFileSync } from "node:fs";
 
@@ -8,16 +9,27 @@ import {
   type CircuitContext,
   createCircuitContext,
   createConstructorContext,
+  type EncodedShieldedCoinInfo,
+  type EncodedZswapLocalState,
+  rawTokenType,
   sampleContractAddress,
 } from "@midnight-ntwrk/compact-runtime";
 import { ContractOperation, ContractState } from "@midnightntwrk/onchain-runtime-v4";
-import { hexToBytes } from "@sig-net/midnight";
-import { secp256k1PublicKeyOf } from "@sig-net/midnight/testing";
+import {
+  bytesToHex,
+  hexToBytes,
+  type OutputKind,
+  type RespondBidirectionalEvent,
+  respondBidirectionalEventToCircuitInput,
+} from "@sig-net/midnight";
+import { attestRespondBidirectional, secp256k1PublicKeyOf } from "@sig-net/midnight/testing";
 import * as SignetSigner from "@sig-net/midnight-signer/managed/contract/index.js";
 
 import {
   Contract,
   createVaultPrivateState,
+  type FlushItems,
+  flushSlots,
   ledger,
   pureCircuits,
   type VaultLedgerState,
@@ -120,6 +132,144 @@ export const asCaller = (ctx: VaultContext, secretKey: Uint8Array): VaultContext
  */
 export const ledgerOf = (ctx: VaultContext): VaultLedgerState =>
   ledger(ctx.callContext.currentQueryContext.state);
+
+/**
+ * Run `flushQueue` over `items`.
+ *
+ * @param contract - The vault.
+ * @param ctx - The context to flush in.
+ * @param items - The request and attestation ids to move.
+ * @returns The context the flush left.
+ */
+export async function flush(
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  items: FlushItems,
+): Promise<VaultContext> {
+  return (await contract.circuits.flushQueue(ctx, flushSlots(items))).context;
+}
+
+/**
+ * An attestation {@link MPC_RESPONSE_SECRET} signs, in the shape `queueAttestation` takes.
+ *
+ * @param requestId - The request it settles.
+ * @param outputKind - The verdict.
+ * @param serializedOutput - The output it attests.
+ * @param blockHeight - The Tron height it was observed at.
+ * @returns The attestation.
+ */
+export function respond(
+  requestId: Uint8Array,
+  outputKind: OutputKind,
+  serializedOutput: Uint8Array,
+  blockHeight: bigint,
+): RespondBidirectionalEvent {
+  return respondBidirectionalEventToCircuitInput(
+    attestRespondBidirectional(
+      { requestId, blockHeight, outputKind, serializedOutput },
+      MPC_RESPONSE_SECRET,
+    ),
+  );
+}
+
+/**
+ * Queue `attestation` and flush it, so a complete circuit can settle its request.
+ *
+ * @param contract - The vault.
+ * @param ctx - A context in which the request is sent.
+ * @param attestation - The attestation to queue.
+ * @returns The context the flush left.
+ */
+export async function attest(
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  attestation: RespondBidirectionalEvent,
+): Promise<VaultContext> {
+  const queued = (await contract.circuits.queueAttestation(ctx, attestation)).context;
+  return flush(contract, queued, { requestIds: [], attestationIds: [attestation.requestId] });
+}
+
+/**
+ * The zswap outputs of the transaction `ctx` belongs to, in the order the calls made them.
+ *
+ * @param ctx - A context a circuit call returned.
+ * @returns The outputs.
+ * @throws When the context carries no zswap local state.
+ */
+export function zswapOutputs(ctx: VaultContext): EncodedZswapLocalState["outputs"] {
+  const state = ctx.callContext.currentZswapLocalState;
+  if (!state) throw new Error("expected zswap local state on the circuit context");
+  return state.outputs;
+}
+
+/**
+ * The zswap outputs the calls between `before` and `after` made.
+ *
+ * @param before - The context before the calls.
+ * @param after - The context the last call returned.
+ * @returns The outputs `after` holds beyond those of `before`.
+ */
+export function coinsMinted(
+  before: VaultContext,
+  after: VaultContext,
+): EncodedZswapLocalState["outputs"] {
+  return zswapOutputs(after).slice(zswapOutputs(before).length);
+}
+
+/**
+ * The burn and the fee coin a start circuit's `takeFee` leaves among the zswap outputs: the
+ * burn goes to the all-zero burn address, the fee to {@link FEE_RECIPIENT_COIN_KEY}.
+ *
+ * @param ctx - The context the start returned.
+ * @returns The burned coin and the fee coin.
+ * @throws When there is not exactly one of each.
+ */
+export function burnAndFee(ctx: VaultContext): {
+  burn: EncodedShieldedCoinInfo;
+  fee: EncodedShieldedCoinInfo;
+} {
+  const outputs = zswapOutputs(ctx);
+  const burn = only(
+    outputs.filter((o) => o.recipient.is_left && o.recipient.left.bytes.every((b) => b === 0)),
+    "burn output",
+  );
+  const fee = only(
+    outputs.filter(
+      (o) =>
+        o.recipient.is_left &&
+        bytesToHex(o.recipient.left.bytes) === bytesToHex(FEE_RECIPIENT_COIN_KEY.bytes),
+    ),
+    "fee output",
+  );
+  return { burn: burn.coinInfo, fee: fee.coinInfo };
+}
+
+/**
+ * A vault coin's raw token type.
+ *
+ * @param domainSeparator - The domain separator a token's listing stores as its colour.
+ * @returns The colour a coin minted under it carries.
+ */
+export function colourOf(domainSeparator: Uint8Array): Uint8Array {
+  return hexToBytes(rawTokenType(domainSeparator, VAULT_ADDRESS));
+}
+
+/**
+ * The one element of `items`.
+ *
+ * @param items - The items, which must hold exactly one.
+ * @param what - What the item is, for the error.
+ * @returns The element.
+ * @throws When `items` holds none or several.
+ */
+export function only<T>(items: Iterable<T>, what: string): T {
+  const all = [...items];
+  const item = all.at(0);
+  if (all.length !== 1 || item === undefined) {
+    throw new Error(`expected exactly one ${what}; got ${String(all.length)}`);
+  }
+  return item;
+}
 
 /**
  * `length` bytes, each `fill`.

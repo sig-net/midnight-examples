@@ -1,4 +1,3 @@
-import { rawTokenType } from "@midnight-ntwrk/compact-runtime";
 import {
   bytesToHex,
   calculateRequestId,
@@ -15,7 +14,6 @@ import {
   pureCircuits as signetCircuits,
   readSignetRequestsLedgerFromState,
   requestIdHex,
-  type RespondBidirectionalEvent,
   respondBidirectionalEventToCircuitInput,
   TxParamType,
 } from "@sig-net/midnight";
@@ -25,7 +23,6 @@ import { describe, expect, it } from "vitest";
 import {
   type Contract,
   type DepositRequest,
-  type FlushItems,
   flushSlots,
   pureCircuits,
   type TxFields,
@@ -34,17 +31,22 @@ import {
 } from "../src/index.ts";
 import {
   asCaller,
+  attest,
   bytes,
+  coinsMinted,
+  colourOf,
   CPK,
   deployInitialisedVault,
   deployVault,
   FEE_RECIPIENT_COIN_KEY,
   FEE_RECIPIENT_ENCRYPTION_KEY,
+  flush,
   ledgerOf,
   MPC_KEY_VERSION,
   MPC_RESPONSE_KEY,
-  MPC_RESPONSE_SECRET,
+  only,
   OTHER_SECRET_KEY,
+  respond,
   SECRET_KEY,
   SIGNET_ADDRESS,
   TOKEN_FEES,
@@ -1021,14 +1023,6 @@ async function deployListedVault(): Promise<{
   return { contract, ctx: next };
 }
 
-async function flush(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  items: FlushItems,
-): Promise<VaultContext> {
-  return (await contract.circuits.flushQueue(ctx, flushSlots(items))).context;
-}
-
 /** Start, flush and send one deposit, returning the context and its request id. */
 async function sentDeposit(
   contract: Contract<VaultPrivateState>,
@@ -1044,52 +1038,4 @@ async function sentDeposit(
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
   const sent = (await contract.circuits.sendDeposit(flushed, requestId)).context;
   return { context: sent, requestId };
-}
-
-/** An attestation the MPC response key signs, in the shape the circuit takes. */
-function respond(
-  requestId: Uint8Array,
-  outputKind: OutputKind,
-  serializedOutput: Uint8Array,
-  blockHeight: bigint,
-): RespondBidirectionalEvent {
-  return respondBidirectionalEventToCircuitInput(
-    attestRespondBidirectional(
-      { requestId, blockHeight, outputKind, serializedOutput },
-      MPC_RESPONSE_SECRET,
-    ),
-  );
-}
-
-/** Queue the attestation and flush it. */
-async function attest(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  attestation: RespondBidirectionalEvent,
-): Promise<VaultContext> {
-  const queued = (await contract.circuits.queueAttestation(ctx, attestation)).context;
-  return flush(contract, queued, { requestIds: [], attestationIds: [attestation.requestId] });
-}
-
-function coinsMinted(before: VaultContext, after: VaultContext) {
-  const beforeState = before.callContext.currentZswapLocalState;
-  const afterState = after.callContext.currentZswapLocalState;
-  if (!beforeState || !afterState) {
-    throw new Error("expected zswap local state on the circuit context");
-  }
-  return afterState.outputs.slice(beforeState.outputs.length);
-}
-
-/** A vault coin's raw token type, from the domain separator its listing stores. */
-function colourOf(domainSeparator: Uint8Array): Uint8Array {
-  return hexToBytes(rawTokenType(domainSeparator, VAULT_ADDRESS));
-}
-
-function only<T>(items: Iterable<T>, what: string): T {
-  const all = [...items];
-  const item = all.at(0);
-  if (all.length !== 1 || item === undefined) {
-    throw new Error(`expected exactly one ${what}; got ${String(all.length)}`);
-  }
-  return item;
 }
