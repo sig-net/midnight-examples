@@ -1,0 +1,1709 @@
+import type { EncodedShieldedCoinInfo } from "@midnight-ntwrk/compact-runtime";
+import {
+  bytesToHex,
+  calculateRequestId,
+  decodeSignBidirectionalEventNotificationPayload,
+  decodeSignBidirectionalNotification,
+  decodeSignetLogEvents,
+  evmAddressAbiWord,
+  hexToBytes,
+  isTronRequest,
+  MPCDestination,
+  MPCSignatureAlgorithm,
+  numericAbiWord,
+  OutputKind,
+  pureCircuits as signetCircuits,
+  readSignetRequestsLedgerFromState,
+  requestIdHex,
+  serializeRespondOutput,
+  TxParamType,
+} from "@sig-net/midnight";
+import { describe, expect, it } from "vitest";
+
+import {
+  Contract,
+  pureCircuits,
+  type RedeemRequest,
+  type SupplyRequest,
+  type TokenFees,
+  type TxWindow,
+  VAULT_APPROVE_REQUESTS_PATH,
+  VAULT_PATH_BYTES,
+  VAULT_REDEEM_REQUESTS_PATH,
+  VAULT_SUPPLY_REQUESTS_PATH,
+  type VaultFeeLimits,
+  type VaultPrivateState,
+  witnesses,
+} from "../src/index.ts";
+import {
+  asCaller,
+  attest,
+  burnAndFee,
+  bytes,
+  coinsMinted,
+  colourOf,
+  CPK,
+  deployInitialisedVault,
+  deployVault,
+  flush,
+  ledgerOf,
+  MPC_KEY_VERSION,
+  only,
+  OTHER_SECRET_KEY,
+  respond,
+  SECRET_KEY,
+  SIGNET_ADDRESS,
+  TRON_START_HEIGHT,
+  VAULT_ADDRESS,
+  VAULT_TRON,
+  type VaultContext,
+  zswapOutputs,
+} from "./vault-simulator.ts";
+
+describe("setLendPair", () => {
+  it("records the pair and the minimum supply", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const paired = (await contract.circuits.setLendPair(ctx, UNDERLYING, SHARE_TOKEN, MIN_SUPPLY))
+      .context;
+    const state = ledgerOf(paired);
+    expect(state.lendUnderlying).toEqual(UNDERLYING);
+    expect(state.lendShareToken).toEqual(SHARE_TOKEN);
+    expect(state.lendMinSupply).toBe(MIN_SUPPLY);
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployListedVault();
+    await expect(
+      contract.circuits.setLendPair(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        UNDERLYING,
+        SHARE_TOKEN,
+        MIN_SUPPLY,
+      ),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("is one-shot: a second pair is refused, keeping the first", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(
+      contract.circuits.setLendPair(ctx, PLAIN_UNDERLYING, SHARE_TOKEN, 1n),
+    ).rejects.toThrow(/Lend pair already set/);
+    expect(ledgerOf(ctx).lendUnderlying).toEqual(UNDERLYING);
+    expect(ledgerOf(ctx).lendMinSupply).toBe(MIN_SUPPLY);
+  });
+
+  it.each([
+    {
+      name: "a zero underlying",
+      underlying: ZERO_ADDRESS,
+      shareToken: SHARE_TOKEN,
+      minSupply: MIN_SUPPLY,
+      throws: /Underlying cannot be zero/,
+    },
+    {
+      name: "a zero share token",
+      underlying: UNDERLYING,
+      shareToken: ZERO_ADDRESS,
+      minSupply: MIN_SUPPLY,
+      throws: /Share token cannot be zero/,
+    },
+    {
+      name: "an identical underlying and share token",
+      underlying: SHARE_TOKEN,
+      shareToken: SHARE_TOKEN,
+      minSupply: MIN_SUPPLY,
+      throws: /Underlying and share token must differ/,
+    },
+    {
+      name: "an unlisted underlying",
+      underlying: UNLISTED_TOKEN,
+      shareToken: SHARE_TOKEN,
+      minSupply: MIN_SUPPLY,
+      throws: /Token not allowed/,
+    },
+    {
+      name: "an unlisted share token",
+      underlying: UNDERLYING,
+      shareToken: UNLISTED_TOKEN,
+      minSupply: MIN_SUPPLY,
+      throws: /Token not allowed/,
+    },
+    {
+      name: "a zero minimum supply",
+      underlying: UNDERLYING,
+      shareToken: SHARE_TOKEN,
+      minSupply: 0n,
+      throws: /Minimum supply must be positive/,
+    },
+  ])("refuses $name", async ({ underlying, shareToken, minSupply, throws }) => {
+    const { contract, ctx } = await deployListedVault();
+    await expect(
+      contract.circuits.setLendPair(ctx, underlying, shareToken, minSupply),
+    ).rejects.toThrow(throws);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(
+      contract.circuits.setLendPair(ctx, UNDERLYING, SHARE_TOKEN, MIN_SUPPLY),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+describe("approve round trip", () => {
+  it("starts, flushes, sends, attests and completes an approval, minting nothing", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+
+    const { context: started, result: requestId } = await contract.circuits.startApprove(
+      ctx,
+      WINDOW,
+    );
+    const signEvent = ledgerOf(started).bidirectionalApproveMap.lookup(requestId);
+    if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
+    expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
+    expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
+    expect(signEvent.path).toEqual(VAULT_PATH_BYTES);
+    expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(signEvent.algo).toBe(MPCSignatureAlgorithm.ecdsa);
+    expect(signEvent.signatureDest).toBe(MPCDestination.unused);
+    expect(signEvent.executionDest).toEqual(signetCircuits.tronCaip2Id());
+    expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.vaultOutputSchema());
+    expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
+    expect(signEvent.txParams).toEqual({
+      ...WINDOW,
+      feeLimit: DEFAULT_FEE_LIMITS.approve,
+      contractAddress: Uint8Array.of(0x41, ...UNDERLYING),
+      callValue: 0n,
+      calldata: {
+        is_some: true,
+        value: {
+          selector: pureCircuits.approveSelector(),
+          noWords: 2n,
+          words: [
+            evmAddressAbiWord(SHARE_TOKEN),
+            numericAbiWord(pureCircuits.unlimitedAllowance()),
+          ],
+        },
+      },
+    });
+    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+      pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
+    );
+    expect(zswapOutputs(started)).toEqual([]);
+
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
+    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    const rawLedger = readSignetRequestsLedgerFromState(
+      sent.callContext.currentQueryContext.state,
+      VAULT_APPROVE_REQUESTS_PATH,
+    );
+    expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
+    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
+    expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
+    expect(decodeSignBidirectionalNotification(post.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(hexToBytes(VAULT_ADDRESS)),
+      requestsPath: [...VAULT_APPROVE_REQUESTS_PATH],
+    });
+
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    const completed = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
+      .context;
+    expect(coinsMinted(attested, completed)).toEqual([]);
+    const settled = ledgerOf(completed);
+    expect(settled.bidirectionalApproveMap.isEmpty()).toBe(true);
+    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+});
+
+describe("startApprove", () => {
+  it("signs under the approve fee limit setFeeLimits last set", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
+    const { context: started, result: requestId } = await contract.circuits.startApprove(
+      limited,
+      WINDOW,
+    );
+    expect(ledgerOf(started).bidirectionalApproveMap.lookup(requestId).txParams.feeLimit).toBe(
+      DISTINCT_FEE_LIMITS.approve,
+    );
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(
+      contract.circuits.startApprove(asCaller(ctx, OTHER_SECRET_KEY), WINDOW),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("refuses before the pair is set", async () => {
+    const { contract, ctx } = await deployListedVault();
+    await expect(contract.circuits.startApprove(ctx, WINDOW)).rejects.toThrow(/Lend pair not set/);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.startApprove(ctx, WINDOW)).rejects.toThrow(/Not initialised/);
+  });
+
+  it.each([
+    {
+      name: "a timestamp past int64",
+      window: { ...WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
+      throws: /Tron timestamp exceeds int64/,
+    },
+    {
+      name: "an expiration past int64",
+      window: { ...WINDOW, expiration: INT64_MAX + 1n },
+      throws: /Tron expiration exceeds int64/,
+    },
+    {
+      name: "an expiration equal to the timestamp",
+      window: { ...WINDOW, expiration: WINDOW.timestamp },
+      throws: /Tron expiration must follow its timestamp/,
+    },
+  ])("refuses $name", async ({ window, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(contract.circuits.startApprove(ctx, window)).rejects.toThrow(throws);
+  });
+
+  it("refuses an identical approval from start until complete", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, result: requestId } = await contract.circuits.startApprove(
+      ctx,
+      WINDOW,
+    );
+    await expect(contract.circuits.startApprove(started, WINDOW)).rejects.toThrow(
+      /Identical request in flight/,
+    );
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(contract.circuits.startApprove(attested, WINDOW)).rejects.toThrow(
+      /Identical request in flight/,
+    );
+    const settled = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
+      .context;
+    const again = (await contract.circuits.startApprove(settled, WINDOW)).context;
+    expect(ledgerOf(again).bidirectionalApproveMap.size()).toBe(1n);
+  });
+
+  it.each([
+    { name: "timestamp", window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n } },
+    { name: "reference block hash", window: { ...WINDOW, refBlockHash: bytes(8, 0x57) } },
+  ])(
+    "accepts an approval that differs from one in flight only in its $name",
+    async ({ window }) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const first = (await contract.circuits.startApprove(ctx, WINDOW)).context;
+      const second = (await contract.circuits.startApprove(first, window)).context;
+      expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
+    },
+  );
+
+  it("accepts an approval that differs from one in flight only in the fee limit set between", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const first = (await contract.circuits.startApprove(ctx, WINDOW)).context;
+    const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
+    const second = (await contract.circuits.startApprove(limited, WINDOW)).context;
+    expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
+  });
+});
+
+describe("sendApprove", () => {
+  it("is permissionless and refuses a second send", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, result: requestId } = await contract.circuits.startApprove(
+      ctx,
+      WINDOW,
+    );
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (
+      await contract.circuits.sendApprove(asCaller(flushed, OTHER_SECRET_KEY), requestId)
+    ).context;
+    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    await expect(contract.circuits.sendApprove(sent, requestId)).rejects.toThrow(
+      /Request already sent/,
+    );
+  });
+
+  it("refuses a request the flush has not moved", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = await contract.circuits.startApprove(ctx, WINDOW);
+    await expect(contract.circuits.sendApprove(started.context, started.result)).rejects.toThrow(
+      /Request not flushed/,
+    );
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.sendApprove(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
+describe("completeApprove", () => {
+  // An approval surrendered nothing, so every verdict only closes the request.
+  it.each([
+    {
+      name: "an executed approve returning true",
+      outputKind: OutputKind.executed,
+      signedOutput: OUTPUT_TRUE,
+      presentedOutput: OUTPUT_TRUE,
+    },
+    {
+      name: "an executed approve returning false",
+      outputKind: OutputKind.executed,
+      signedOutput: OUTPUT_FALSE,
+      presentedOutput: OUTPUT_FALSE,
+    },
+    {
+      name: "a failed approve",
+      outputKind: OutputKind.failed,
+      signedOutput: OUTPUT_EMPTY,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
+    },
+    {
+      name: "an unviable approve",
+      outputKind: OutputKind.unviable,
+      signedOutput: OUTPUT_EMPTY,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
+    },
+  ])("closes $name, minting nothing", async ({ outputKind, signedOutput, presentedOutput }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentApprove(contract, ctx);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, outputKind, signedOutput, TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (await contract.circuits.completeApprove(attested, requestId, presentedOutput))
+      .context;
+    expect(coinsMinted(attested, settled)).toEqual([]);
+    expect(ledgerOf(settled).bidirectionalApproveMap.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+
+  it("closes an approval whose executed attestation at lastSeen is stale", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentApprove(contract, ctx);
+    const queued = (
+      await contract.circuits.queueAttestation(
+        sent,
+        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_START_HEIGHT),
+      )
+    ).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const attested = await flush(contract, queued, { requestIds: [], attestationIds: [requestId] });
+    const settled = (
+      await contract.circuits.completeApprove(attested, requestId, OUTPUT_IGNORED_BOOL)
+    ).context;
+    expect(coinsMinted(attested, settled)).toEqual([]);
+    expect(ledgerOf(settled).bidirectionalApproveMap.isEmpty()).toBe(true);
+  });
+
+  it("rejects an output other than the attested one", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentApprove(contract, ctx);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeApprove(attested, requestId, OUTPUT_FALSE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects a caller other than the deployer who started it", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentApprove(contract, ctx);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeApprove(
+        asCaller(attested, OTHER_SECRET_KEY),
+        requestId,
+        OUTPUT_IGNORED_BOOL,
+      ),
+    ).rejects.toThrow(/Not the requester/);
+  });
+
+  it("settles once: a second complete for the same request rejects", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentApprove(contract, ctx);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeApprove(attested, requestId, OUTPUT_IGNORED_BOOL)
+    ).context;
+    await expect(
+      contract.circuits.completeApprove(settled, requestId, OUTPUT_IGNORED_BOOL),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(
+      contract.circuits.completeApprove(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED_BOOL),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+describe("supply round trip", () => {
+  it("starts, flushes, sends, attests and completes a supply, minting the floored shares", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+
+    const { context: started, result: requestId } = await contract.circuits.startSupply(
+      ctx,
+      SUPPLY,
+      WINDOW,
+      SUPPLY_COIN,
+    );
+    const signEvent = ledgerOf(started).bidirectionalSupplyMap.lookup(requestId);
+    if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
+    expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
+    expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
+    expect(signEvent.path).toEqual(VAULT_PATH_BYTES);
+    expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(signEvent.executionDest).toEqual(signetCircuits.tronCaip2Id());
+    expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.supplyOutputSchema());
+    expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
+    expect(signEvent.txParams).toEqual({
+      ...WINDOW,
+      feeLimit: DEFAULT_FEE_LIMITS.supply,
+      contractAddress: Uint8Array.of(0x41, ...SHARE_TOKEN),
+      callValue: 0n,
+      calldata: {
+        is_some: true,
+        value: {
+          selector: pureCircuits.depositSelector(),
+          noWords: 2n,
+          words: [numericAbiWord(SUPPLY_AMOUNT * UNDERLYING_FACTOR), evmAddressAbiWord(VAULT_TRON)],
+        },
+      },
+    });
+    expect(ledgerOf(started).supplySettleViews.lookup(requestId)).toEqual({
+      amount: SUPPLY_AMOUNT,
+    });
+    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+      pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
+    );
+
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (await contract.circuits.sendSupply(flushed, requestId)).context;
+    const rawLedger = readSignetRequestsLedgerFromState(
+      sent.callContext.currentQueryContext.state,
+      VAULT_SUPPLY_REQUESTS_PATH,
+    );
+    expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
+    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
+    expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
+    expect(decodeSignBidirectionalNotification(post.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(hexToBytes(VAULT_ADDRESS)),
+      requestsPath: [...VAULT_SUPPLY_REQUESTS_PATH],
+    });
+
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
+    );
+    const completed = (
+      await contract.circuits.completeSupply(
+        attested,
+        requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(attested, completed)).toEqual([
+      {
+        coinInfo: { nonce: MINT_NONCE, color: SHARE_COLOUR, value: SUPPLY_SHARE_UNITS },
+        recipient: CALLER_MINTED,
+      },
+    ]);
+    const settled = ledgerOf(completed);
+    expect(settled.bidirectionalSupplyMap.isEmpty()).toBe(true);
+    expect(settled.supplySettleViews.isEmpty()).toBe(true);
+    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+});
+
+interface SupplyRejectionCase {
+  name: string;
+  supply: SupplyRequest;
+  window: TxWindow;
+  coin: EncodedShieldedCoinInfo;
+  throws: RegExp;
+}
+
+describe("startSupply", () => {
+  const START_REJECTION_CASES: SupplyRejectionCase[] = [
+    {
+      name: "an amount one below the minimum supply",
+      supply: { amount: MIN_SUPPLY - 1n },
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: MIN_SUPPLY - 1n + UNDERLYING_FEES.supply },
+      throws: /Amount below the minimum supply/,
+    },
+    {
+      name: "a zero amount",
+      supply: { amount: 0n },
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: UNDERLYING_FEES.supply },
+      throws: /Amount below the minimum supply/,
+    },
+    {
+      name: "an amount above the Uint<64> maximum",
+      supply: { amount: UINT64_MAX + 1n },
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: UINT64_MAX + 1n + UNDERLYING_FEES.supply },
+      throws: /Amount exceeds Uint<64> max/,
+    },
+    {
+      name: "an expiration equal to the timestamp",
+      supply: SUPPLY,
+      window: { ...WINDOW, expiration: WINDOW.timestamp },
+      coin: SUPPLY_COIN,
+      throws: /Tron expiration must follow its timestamp/,
+    },
+    {
+      name: "a coin of the share token's colour",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, color: SHARE_COLOUR },
+      throws: /Coin is not the vault token for the underlying/,
+    },
+    {
+      name: "a coin of the underlying's colour at another factor",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, color: colourOf(pureCircuits.coinColour(UNDERLYING, 1n)) },
+      throws: /Coin is not the vault token for the underlying/,
+    },
+    {
+      name: "a coin without the fee",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT },
+      throws: /Coin value must equal the supply amount plus fee/,
+    },
+    {
+      name: "a coin carrying the share token's supply fee",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT + SHARE_FEES.supply },
+      throws: /Coin value must equal the supply amount plus fee/,
+    },
+  ];
+
+  it("burns the coin whole and mints the underlying's supply fee in its colour", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const { burn, fee } = burnAndFee(started);
+    expect(burn.color).toEqual(UNDERLYING_COLOUR);
+    expect(burn.value).toBe(SUPPLY_AMOUNT + UNDERLYING_FEES.supply);
+    expect(fee).toEqual({
+      nonce: pureCircuits.feeMintNonce(SUPPLY_COIN.nonce),
+      color: UNDERLYING_COLOUR,
+      value: UNDERLYING_FEES.supply,
+    });
+  });
+
+  it("accepts the minimum supply", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, result: requestId } = await contract.circuits.startSupply(
+      ctx,
+      { amount: MIN_SUPPLY },
+      WINDOW,
+      { ...SUPPLY_COIN, value: MIN_SUPPLY + UNDERLYING_FEES.supply },
+    );
+    expect(ledgerOf(started).supplySettleViews.lookup(requestId).amount).toBe(MIN_SUPPLY);
+  });
+
+  it("takes the supply fee setTokenFees last set on the underlying", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const repriced = (
+      await contract.circuits.setTokenFees(ctx, UNDERLYING, { ...UNDERLYING_FEES, supply: 5n })
+    ).context;
+    await expect(
+      contract.circuits.startSupply(repriced, SUPPLY, WINDOW, SUPPLY_COIN),
+    ).rejects.toThrow(/Coin value must equal the supply amount plus fee/);
+    const started = (
+      await contract.circuits.startSupply(repriced, SUPPLY, WINDOW, {
+        ...SUPPLY_COIN,
+        value: SUPPLY_AMOUNT + 5n,
+      })
+    ).context;
+    expect(burnAndFee(started).fee.value).toBe(5n);
+  });
+
+  it("signs under the supply fee limit setFeeLimits last set", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
+    const { context: started, result: requestId } = await contract.circuits.startSupply(
+      limited,
+      SUPPLY,
+      WINDOW,
+      SUPPLY_COIN,
+    );
+    expect(ledgerOf(started).bidirectionalSupplyMap.lookup(requestId).txParams.feeLimit).toBe(
+      DISTINCT_FEE_LIMITS.supply,
+    );
+  });
+
+  it.each(START_REJECTION_CASES)("rejects $name", async ({ supply, window, coin, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(contract.circuits.startSupply(ctx, supply, window, coin)).rejects.toThrow(throws);
+  });
+
+  it("rejects before the pair is set", async () => {
+    const { contract, ctx } = await deployListedVault();
+    await expect(contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).rejects.toThrow(
+      /Lend pair not set/,
+    );
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+
+  // The copy comes from another caller with a coin the start would refuse on both colour
+  // and value, so the message shows the twin check runs first.
+  it("refuses an identical supply in flight before it looks at the coin", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    await expect(
+      contract.circuits.startSupply(asCaller(started, OTHER_SECRET_KEY), SUPPLY, WINDOW, {
+        ...SUPPLY_COPY_COIN,
+        color: SHARE_COLOUR,
+        value: 1n,
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it("refuses an identical supply after the deployer changed the supply fee", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const repriced = (
+      await contract.circuits.setTokenFees(started, UNDERLYING, {
+        ...UNDERLYING_FEES,
+        supply: UNDERLYING_FEES.supply + 1n,
+      })
+    ).context;
+    await expect(
+      contract.circuits.startSupply(asCaller(repriced, OTHER_SECRET_KEY), SUPPLY, WINDOW, {
+        ...SUPPLY_COPY_COIN,
+        value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n,
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it.each([
+    {
+      name: "amount",
+      supply: { amount: SUPPLY_AMOUNT + 1n },
+      window: WINDOW,
+      coin: { ...SUPPLY_COPY_COIN, value: SUPPLY_AMOUNT + 1n + UNDERLYING_FEES.supply },
+    },
+    {
+      name: "timestamp",
+      supply: SUPPLY,
+      window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n },
+      coin: SUPPLY_COPY_COIN,
+    },
+    {
+      name: "reference block bytes",
+      supply: SUPPLY,
+      window: { ...WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
+      coin: SUPPLY_COPY_COIN,
+    },
+  ])(
+    "accepts a supply that differs from one in flight only in its $name",
+    async ({ supply, window, coin }) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const first = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+      const second = (
+        await contract.circuits.startSupply(asCaller(first, OTHER_SECRET_KEY), supply, window, coin)
+      ).context;
+      expect(ledgerOf(second).bidirectionalSupplyMap.size()).toBe(2n);
+      expect(ledgerOf(second).supplySettleViews.size()).toBe(2n);
+    },
+  );
+
+  it("accepts a supply that differs from one in flight only in the fee limit set between", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const first = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
+    const second = (
+      await contract.circuits.startSupply(
+        asCaller(limited, OTHER_SECRET_KEY),
+        SUPPLY,
+        WINDOW,
+        SUPPLY_COPY_COIN,
+      )
+    ).context;
+    expect(ledgerOf(second).bidirectionalSupplyMap.size()).toBe(2n);
+  });
+
+  // Tron took the transaction once, so the copy's only answer is the original's, at the
+  // height the copy's flush recorded as its lastSeen: stale, queued unviable, refunded.
+  it("accepts an identical supply once the first completed, and refunds it on the stale answer", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const original = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attestation = respond(
+      original.requestId,
+      OutputKind.executed,
+      sharesOutput(SUPPLY_SHARES),
+      TRON_ATTESTED_HEIGHT,
+    );
+    const originalAttested = await attest(contract, original.context, attestation);
+    const originalSettled = (
+      await contract.circuits.completeSupply(
+        originalAttested,
+        original.requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      )
+    ).context;
+
+    const copy = await sentSupply(
+      contract,
+      asCaller(originalSettled, OTHER_SECRET_KEY),
+      SUPPLY,
+      SUPPLY_COPY_COIN,
+    );
+    expect(copy.requestId).toEqual(original.requestId);
+    const queued = (await contract.circuits.queueAttestation(copy.context, attestation)).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(copy.requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const copyAttested = asCaller(
+      await flush(contract, queued, { requestIds: [], attestationIds: [copy.requestId] }),
+      OTHER_SECRET_KEY,
+    );
+    const copySettled = (
+      await contract.circuits.completeSupply(
+        copyAttested,
+        copy.requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(copyAttested, copySettled)).toEqual([
+      {
+        coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+        recipient: CALLER_MINTED,
+      },
+    ]);
+    expect(ledgerOf(copySettled).bidirectionalSupplyMap.isEmpty()).toBe(true);
+    expect(ledgerOf(copySettled).supplySettleViews.isEmpty()).toBe(true);
+  });
+});
+
+describe("sendSupply", () => {
+  it("is permissionless and refuses a second send", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, result: requestId } = await contract.circuits.startSupply(
+      ctx,
+      SUPPLY,
+      WINDOW,
+      SUPPLY_COIN,
+    );
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (
+      await contract.circuits.sendSupply(asCaller(flushed, OTHER_SECRET_KEY), requestId)
+    ).context;
+    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    await expect(contract.circuits.sendSupply(sent, requestId)).rejects.toThrow(
+      /Request already sent/,
+    );
+  });
+
+  it("refuses a request the flush has not moved", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN);
+    await expect(contract.circuits.sendSupply(started.context, started.result)).rejects.toThrow(
+      /Request not flushed/,
+    );
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.sendSupply(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
+describe("completeSupply", () => {
+  // An executed supply mints floor(shares / 10^12) share coin units: the remainder stays in
+  // the vault's Tron account.
+  it.each([
+    {
+      name: "shares with a remainder floor to whole share coin units",
+      shares: SUPPLY_SHARES,
+      minted: SUPPLY_SHARE_UNITS,
+    },
+    {
+      name: "an exact multiple of the factor mints it whole",
+      shares: SUPPLY_SHARE_UNITS * SHARE_FACTOR,
+      minted: SUPPLY_SHARE_UNITS,
+    },
+    {
+      name: "the largest remainder is floored away",
+      shares: (SUPPLY_SHARE_UNITS + 1n) * SHARE_FACTOR - 1n,
+      minted: SUPPLY_SHARE_UNITS,
+    },
+    {
+      name: "the largest coin's shares mint the Uint<64> maximum",
+      shares: UINT64_MAX * SHARE_FACTOR + SHARE_FACTOR - 1n,
+      minted: UINT64_MAX,
+    },
+    {
+      name: "shares under one share coin unit mint a zero coin",
+      shares: SHARE_FACTOR - 1n,
+      minted: 0n,
+    },
+  ])("executed: $name, to the caller", async ({ shares, minted }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(shares), TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeSupply(attested, requestId, sharesOutput(shares), MINT_NONCE)
+    ).context;
+    expect(coinsMinted(attested, settled)).toEqual([
+      {
+        coinInfo: { nonce: MINT_NONCE, color: SHARE_COLOUR, value: minted },
+        recipient: CALLER_MINTED,
+      },
+    ]);
+    expect(ledgerOf(settled).bidirectionalSupplyMap.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).supplySettleViews.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+
+  it.each([OutputKind.failed, OutputKind.unviable])(
+    "re-mints the underlying amount, never the fee, on verdict %s",
+    async (outputKind) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+      const attested = await attest(
+        contract,
+        sent,
+        respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+      );
+      const settled = (
+        await contract.circuits.completeSupply(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      ).context;
+      expect(coinsMinted(attested, settled)).toEqual([
+        {
+          coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+          recipient: CALLER_MINTED,
+        },
+      ]);
+      expect(ledgerOf(settled).bidirectionalSupplyMap.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).supplySettleViews.isEmpty()).toBe(true);
+    },
+  );
+
+  // The flush records TRON_START_HEIGHT as the request's lastSeen: an attestation at or below
+  // it is queued unviable whatever kind the MPC signed, and re-mints the underlying.
+  it.each([
+    {
+      name: "an executed deposit at lastSeen",
+      height: TRON_START_HEIGHT,
+      outputKind: OutputKind.executed,
+      queuedKind: OutputKind.unviable,
+      presentedOutput: OUTPUT_IGNORED,
+      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+    },
+    {
+      name: "an executed deposit below lastSeen",
+      height: TRON_START_HEIGHT - 1n,
+      outputKind: OutputKind.executed,
+      queuedKind: OutputKind.unviable,
+      presentedOutput: OUTPUT_IGNORED,
+      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+    },
+    {
+      name: "a failed deposit at lastSeen",
+      height: TRON_START_HEIGHT,
+      outputKind: OutputKind.failed,
+      queuedKind: OutputKind.unviable,
+      presentedOutput: OUTPUT_IGNORED,
+      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+    },
+    {
+      name: "an executed deposit one block above lastSeen",
+      height: TRON_START_HEIGHT + 1n,
+      outputKind: OutputKind.executed,
+      queuedKind: OutputKind.executed,
+      presentedOutput: sharesOutput(SUPPLY_SHARES),
+      minted: { nonce: MINT_NONCE, color: SHARE_COLOUR, value: SUPPLY_SHARE_UNITS },
+    },
+  ])(
+    "queues $name with its settling kind and settles it",
+    async ({ height, outputKind, queuedKind, presentedOutput, minted }) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+      const queued = (
+        await contract.circuits.queueAttestation(
+          sent,
+          respond(requestId, outputKind, sharesOutput(SUPPLY_SHARES), height),
+        )
+      ).context;
+      expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(queuedKind);
+      const attested = await flush(contract, queued, {
+        requestIds: [],
+        attestationIds: [requestId],
+      });
+      const settled = (
+        await contract.circuits.completeSupply(attested, requestId, presentedOutput, MINT_NONCE)
+      ).context;
+      expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([minted]);
+    },
+  );
+
+  it.each([
+    { name: "one too many share units", offset: 1n, throws: /Quotient too large/ },
+    { name: "one too few share units", offset: -1n, throws: /Quotient too small/ },
+  ])("rejects a witness quotient of $name", async ({ offset, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      offsetQuotient(offset).circuits.completeSupply(
+        attested,
+        requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(throws);
+  });
+
+  it.each([
+    { name: "one share base unit more", presented: SUPPLY_SHARES + 1n },
+    {
+      name: "the same share units without the remainder",
+      presented: SUPPLY_SHARE_UNITS * SHARE_FACTOR,
+    },
+  ])("rejects a presented output of $name than attested", async ({ presented }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeSupply(attested, requestId, sharesOutput(presented), MINT_NONCE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects a caller other than the supplier", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeSupply(
+        asCaller(attested, OTHER_SECRET_KEY),
+        requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Not the requester/);
+  });
+
+  it("settles once: a second complete for the same request rejects", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeSupply(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+    ).context;
+    await expect(
+      contract.circuits.completeSupply(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(
+      contract.circuits.completeSupply(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED, MINT_NONCE),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+describe("redeem round trip", () => {
+  it("starts, flushes, sends, attests and completes a redeem, minting the floored assets", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+
+    const { context: started, result: requestId } = await contract.circuits.startRedeem(
+      ctx,
+      REDEEM,
+      WINDOW,
+      REDEEM_COIN,
+    );
+    const signEvent = ledgerOf(started).bidirectionalRedeemMap.lookup(requestId);
+    if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
+    expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
+    expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
+    expect(signEvent.path).toEqual(VAULT_PATH_BYTES);
+    expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(signEvent.executionDest).toEqual(signetCircuits.tronCaip2Id());
+    expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.redeemOutputSchema());
+    expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
+    expect(signEvent.txParams).toEqual({
+      ...WINDOW,
+      feeLimit: DEFAULT_FEE_LIMITS.redeem,
+      contractAddress: Uint8Array.of(0x41, ...SHARE_TOKEN),
+      callValue: 0n,
+      calldata: {
+        is_some: true,
+        value: {
+          selector: pureCircuits.redeemSelector(),
+          noWords: 3n,
+          words: [
+            numericAbiWord(REDEEM_SHARES * SHARE_FACTOR),
+            evmAddressAbiWord(VAULT_TRON),
+            evmAddressAbiWord(VAULT_TRON),
+          ],
+        },
+      },
+    });
+    expect(ledgerOf(started).redeemSettleViews.lookup(requestId)).toEqual({
+      shares: REDEEM_SHARES,
+    });
+    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+      pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
+    );
+
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (await contract.circuits.sendRedeem(flushed, requestId)).context;
+    const rawLedger = readSignetRequestsLedgerFromState(
+      sent.callContext.currentQueryContext.state,
+      VAULT_REDEEM_REQUESTS_PATH,
+    );
+    expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
+    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
+    expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
+    expect(decodeSignBidirectionalNotification(post.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(hexToBytes(VAULT_ADDRESS)),
+      requestsPath: [...VAULT_REDEEM_REQUESTS_PATH],
+    });
+
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, assetsOutput(REDEEM_ASSETS), TRON_ATTESTED_HEIGHT),
+    );
+    const completed = (
+      await contract.circuits.completeRedeem(
+        attested,
+        requestId,
+        assetsOutput(REDEEM_ASSETS),
+        MINT_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(attested, completed)).toEqual([
+      {
+        coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: REDEEM_ASSET_UNITS },
+        recipient: CALLER_MINTED,
+      },
+    ]);
+    const settled = ledgerOf(completed);
+    expect(settled.bidirectionalRedeemMap.isEmpty()).toBe(true);
+    expect(settled.redeemSettleViews.isEmpty()).toBe(true);
+    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
+    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+});
+
+interface RedeemRejectionCase {
+  name: string;
+  redeem: RedeemRequest;
+  coin: EncodedShieldedCoinInfo;
+  throws: RegExp;
+}
+
+describe("startRedeem", () => {
+  const START_REJECTION_CASES: RedeemRejectionCase[] = [
+    {
+      name: "zero shares",
+      redeem: { shares: 0n },
+      coin: { ...REDEEM_COIN, value: SHARE_FEES.redeem },
+      throws: /shares must be positive/,
+    },
+    {
+      name: "shares above the Uint<64> maximum",
+      redeem: { shares: UINT64_MAX + 1n },
+      coin: { ...REDEEM_COIN, value: UINT64_MAX + 1n + SHARE_FEES.redeem },
+      throws: /shares exceeds Uint<64> max/,
+    },
+    {
+      name: "a coin of the underlying's colour",
+      redeem: REDEEM,
+      coin: { ...REDEEM_COIN, color: UNDERLYING_COLOUR },
+      throws: /Coin is not the vault token for the share token/,
+    },
+    {
+      name: "a coin of the share token's colour at another factor",
+      redeem: REDEEM,
+      coin: { ...REDEEM_COIN, color: colourOf(pureCircuits.coinColour(SHARE_TOKEN, 1n)) },
+      throws: /Coin is not the vault token for the share token/,
+    },
+    {
+      name: "a coin without the fee",
+      redeem: REDEEM,
+      coin: { ...REDEEM_COIN, value: REDEEM_SHARES },
+      throws: /Coin value must equal shares plus fee/,
+    },
+    {
+      name: "a coin carrying the underlying's redeem fee",
+      redeem: REDEEM,
+      coin: { ...REDEEM_COIN, value: REDEEM_SHARES + UNDERLYING_FEES.redeem },
+      throws: /Coin value must equal shares plus fee/,
+    },
+  ];
+
+  it("burns the coin whole and mints the share token's redeem fee in its colour", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+    const { burn, fee } = burnAndFee(started);
+    expect(burn.color).toEqual(SHARE_COLOUR);
+    expect(burn.value).toBe(REDEEM_SHARES + SHARE_FEES.redeem);
+    expect(fee).toEqual({
+      nonce: pureCircuits.feeMintNonce(REDEEM_COIN.nonce),
+      color: SHARE_COLOUR,
+      value: SHARE_FEES.redeem,
+    });
+  });
+
+  it("takes the redeem fee setTokenFees last set on the share token", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const repriced = (
+      await contract.circuits.setTokenFees(ctx, SHARE_TOKEN, { ...SHARE_FEES, redeem: 5n })
+    ).context;
+    await expect(
+      contract.circuits.startRedeem(repriced, REDEEM, WINDOW, REDEEM_COIN),
+    ).rejects.toThrow(/Coin value must equal shares plus fee/);
+    const started = (
+      await contract.circuits.startRedeem(repriced, REDEEM, WINDOW, {
+        ...REDEEM_COIN,
+        value: REDEEM_SHARES + 5n,
+      })
+    ).context;
+    expect(burnAndFee(started).fee.value).toBe(5n);
+  });
+
+  it("signs under the redeem fee limit setFeeLimits last set", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
+    const { context: started, result: requestId } = await contract.circuits.startRedeem(
+      limited,
+      REDEEM,
+      WINDOW,
+      REDEEM_COIN,
+    );
+    expect(ledgerOf(started).bidirectionalRedeemMap.lookup(requestId).txParams.feeLimit).toBe(
+      DISTINCT_FEE_LIMITS.redeem,
+    );
+  });
+
+  it.each(START_REJECTION_CASES)("rejects $name", async ({ redeem, coin, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(contract.circuits.startRedeem(ctx, redeem, WINDOW, coin)).rejects.toThrow(throws);
+  });
+
+  it("rejects before the pair is set", async () => {
+    const { contract, ctx } = await deployListedVault();
+    await expect(contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).rejects.toThrow(
+      /Lend pair not set/,
+    );
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+
+  // The copy comes from another caller with a coin the start would refuse on both colour
+  // and value, so the message shows the twin check runs first.
+  it("refuses an identical redeem in flight before it looks at the coin", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+    await expect(
+      contract.circuits.startRedeem(asCaller(started, OTHER_SECRET_KEY), REDEEM, WINDOW, {
+        ...REDEEM_COPY_COIN,
+        color: UNDERLYING_COLOUR,
+        value: 1n,
+      }),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it.each([
+    {
+      name: "shares",
+      redeem: { shares: REDEEM_SHARES + 1n },
+      window: WINDOW,
+      coin: { ...REDEEM_COPY_COIN, value: REDEEM_SHARES + 1n + SHARE_FEES.redeem },
+    },
+    {
+      name: "expiration",
+      redeem: REDEEM,
+      window: { ...WINDOW, expiration: WINDOW.expiration + 1n },
+      coin: REDEEM_COPY_COIN,
+    },
+  ])(
+    "accepts a redeem that differs from one in flight only in its $name",
+    async ({ redeem, window, coin }) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const first = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+      const second = (
+        await contract.circuits.startRedeem(asCaller(first, OTHER_SECRET_KEY), redeem, window, coin)
+      ).context;
+      expect(ledgerOf(second).bidirectionalRedeemMap.size()).toBe(2n);
+      expect(ledgerOf(second).redeemSettleViews.size()).toBe(2n);
+    },
+  );
+});
+
+describe("sendRedeem", () => {
+  it("is permissionless and refuses a second send", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, result: requestId } = await contract.circuits.startRedeem(
+      ctx,
+      REDEEM,
+      WINDOW,
+      REDEEM_COIN,
+    );
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    const sent = (
+      await contract.circuits.sendRedeem(asCaller(flushed, OTHER_SECRET_KEY), requestId)
+    ).context;
+    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    await expect(contract.circuits.sendRedeem(sent, requestId)).rejects.toThrow(
+      /Request already sent/,
+    );
+  });
+
+  it("refuses a request the flush has not moved", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const started = await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN);
+    await expect(contract.circuits.sendRedeem(started.context, started.result)).rejects.toThrow(
+      /Request not flushed/,
+    );
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.sendRedeem(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
+describe("completeRedeem", () => {
+  // An executed redeem mints floor(assets / the underlying's factor) underlying coin units.
+  it.each([
+    {
+      name: "an unshifted underlying's assets mint unchanged",
+      underlying: PLAIN_UNDERLYING,
+      colour: PLAIN_UNDERLYING_COLOUR,
+      assets: 100_712_345n,
+      minted: 100_712_345n,
+    },
+    {
+      name: "a shifted underlying's assets floor to whole coin units",
+      underlying: UNDERLYING,
+      colour: UNDERLYING_COLOUR,
+      assets: 100_712_345_999n,
+      minted: 100_712_345n,
+    },
+    {
+      name: "a shifted underlying's exact multiple mints it whole",
+      underlying: UNDERLYING,
+      colour: UNDERLYING_COLOUR,
+      assets: 100_712_345_000n,
+      minted: 100_712_345n,
+    },
+  ])("executed: $name, to the caller", async ({ underlying, colour, assets, minted }) => {
+    const { contract, ctx } = await deployPairedVault(underlying);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, assetsOutput(assets), TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeRedeem(attested, requestId, assetsOutput(assets), MINT_NONCE)
+    ).context;
+    expect(coinsMinted(attested, settled)).toEqual([
+      { coinInfo: { nonce: MINT_NONCE, color: colour, value: minted }, recipient: CALLER_MINTED },
+    ]);
+    expect(ledgerOf(settled).bidirectionalRedeemMap.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).redeemSettleViews.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+
+  it.each([OutputKind.failed, OutputKind.unviable])(
+    "re-mints the shares, never the fee, on verdict %s",
+    async (outputKind) => {
+      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+      const attested = await attest(
+        contract,
+        sent,
+        respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+      );
+      const settled = (
+        await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      ).context;
+      expect(coinsMinted(attested, settled)).toEqual([
+        {
+          coinInfo: { nonce: MINT_NONCE, color: SHARE_COLOUR, value: REDEEM_SHARES },
+          recipient: CALLER_MINTED,
+        },
+      ]);
+      expect(ledgerOf(settled).bidirectionalRedeemMap.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).redeemSettleViews.isEmpty()).toBe(true);
+    },
+  );
+
+  it("settles an executed attestation at lastSeen as unviable and re-mints the shares", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const queued = (
+      await contract.circuits.queueAttestation(
+        sent,
+        respond(requestId, OutputKind.executed, assetsOutput(REDEEM_ASSETS), TRON_START_HEIGHT),
+      )
+    ).context;
+    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(
+      OutputKind.unviable,
+    );
+    const attested = await flush(contract, queued, { requestIds: [], attestationIds: [requestId] });
+    const settled = (
+      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+    ).context;
+    expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([
+      { nonce: MINT_NONCE, color: SHARE_COLOUR, value: REDEEM_SHARES },
+    ]);
+  });
+
+  it.each([
+    { name: "one too many coin units", offset: 1n, throws: /Quotient too large/ },
+    { name: "one too few coin units", offset: -1n, throws: /Quotient too small/ },
+  ])("rejects a witness quotient of $name", async ({ offset, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, assetsOutput(REDEEM_ASSETS), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      offsetQuotient(offset).circuits.completeRedeem(
+        attested,
+        requestId,
+        assetsOutput(REDEEM_ASSETS),
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(throws);
+  });
+
+  it("rejects an output other than the attested one", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, assetsOutput(REDEEM_ASSETS), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeRedeem(
+        attested,
+        requestId,
+        assetsOutput(REDEEM_ASSETS + 1n),
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects a caller other than the redeemer", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeRedeem(
+        asCaller(attested, OTHER_SECRET_KEY),
+        requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Not the requester/);
+  });
+
+  it("settles once: a second complete for the same request rejects", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
+    );
+    const settled = (
+      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+    ).context;
+    await expect(
+      contract.circuits.completeRedeem(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(
+      contract.circuits.completeRedeem(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED, MINT_NONCE),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+// A share coin counts 10^12 base units and an underlying coin 10^3, so attested shares and
+// assets both floor. PLAIN_UNDERLYING is unshifted.
+const SHARE_TOKEN = bytes(20, 0x5a);
+const UNDERLYING = bytes(20, 0x93);
+const PLAIN_UNDERLYING = bytes(20, 0x64);
+const UNLISTED_TOKEN = bytes(20, 0x99);
+const ZERO_ADDRESS = new Uint8Array(20);
+const SHARE_FACTOR = 10n ** 12n;
+const UNDERLYING_FACTOR = 10n ** 3n;
+const UNSHIFTED = 1n;
+const SHARE_COLOUR = colourOf(pureCircuits.coinColour(SHARE_TOKEN, SHARE_FACTOR));
+const UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(UNDERLYING, UNDERLYING_FACTOR));
+const PLAIN_UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNSHIFTED));
+// Each token's fees distinct, so a start reading another token's or action's fee shows.
+const UNDERLYING_FEES: TokenFees = { withdraw: 13n, supply: 19n, redeem: 23n };
+const SHARE_FEES: TokenFees = { withdraw: 3n, supply: 7n, redeem: 11n };
+
+const MIN_SUPPLY = 1_000_000n;
+const UINT64_MAX = 18446744073709551615n;
+const INT64_MAX = 9223372036854775807n;
+const TRON_ATTESTED_HEIGHT = TRON_START_HEIGHT + 1n;
+const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
+// The fee limits initialise sets, in sun.
+const DEFAULT_FEE_LIMITS: VaultFeeLimits = {
+  withdraw: 100_000_000n,
+  approve: 50_000_000n,
+  supply: 150_000_000n,
+  redeem: 150_000_000n,
+};
+const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
+  withdraw: 11_000_000n,
+  approve: 22_000_000n,
+  supply: 33_000_000n,
+  redeem: 44_000_000n,
+};
+
+const WINDOW: TxWindow = {
+  refBlockBytes: Uint8Array.of(0x12, 0x34),
+  refBlockHash: bytes(8, 0x56),
+  timestamp: 1_700_000_000_000n,
+  expiration: 1_700_003_600_000n,
+};
+
+const SUPPLY_AMOUNT = 100_000_000n;
+const SUPPLY: SupplyRequest = { amount: SUPPLY_AMOUNT };
+const SUPPLY_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x0c),
+  color: UNDERLYING_COLOUR,
+  value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply,
+};
+// Another caller's coin for the same supply.
+const SUPPLY_COPY_COIN: EncodedShieldedCoinInfo = { ...SUPPLY_COIN, nonce: bytes(32, 0x0d) };
+// The shares a supply returns: whole share coin units and a remainder of 840_766_226_500
+// share base units that stays in the vault's Tron account.
+const SUPPLY_SHARES = 99_285_280_840_766_226_500n;
+const SUPPLY_SHARE_UNITS = 99_285_280n;
+
+const REDEEM_SHARES = SUPPLY_SHARE_UNITS;
+const REDEEM: RedeemRequest = { shares: REDEEM_SHARES };
+const REDEEM_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x1c),
+  color: SHARE_COLOUR,
+  value: REDEEM_SHARES + SHARE_FEES.redeem,
+};
+// Another caller's coin for the same redeem.
+const REDEEM_COPY_COIN: EncodedShieldedCoinInfo = { ...REDEEM_COIN, nonce: bytes(32, 0x1d) };
+// The assets a redeem returns, in underlying base units, and their floor in coin units.
+const REDEEM_ASSETS = 100_712_345_678n;
+const REDEEM_ASSET_UNITS = 100_712_345n;
+
+const MINT_NONCE = bytes(32, 0x2e);
+const OUTPUT_EMPTY = new Uint8Array(0);
+const OUTPUT_TRUE = Uint8Array.of(1);
+const OUTPUT_FALSE = Uint8Array.of(0);
+// What a caller presents for an output the complete does not read.
+const OUTPUT_IGNORED_BOOL = new Uint8Array(1);
+const OUTPUT_IGNORED = new Uint8Array(32);
+const CALLER_MINTED = {
+  is_left: true,
+  left: { bytes: hexToBytes(CPK) },
+  right: { bytes: new Uint8Array(32) },
+};
+
+/** The respond bytes the MPC attests for a supply that minted `shares` share base units. */
+function sharesOutput(shares: bigint): Uint8Array {
+  return serializeRespondOutput(pureCircuits.supplyOutputSchema(), { shares });
+}
+
+/** The respond bytes the MPC attests for a redeem that paid `assets` underlying base units. */
+function assetsOutput(assets: bigint): Uint8Array {
+  return serializeRespondOutput(pureCircuits.redeemOutputSchema(), { assets });
+}
+
+/** A vault whose `unitsOfBase` witness returns the floor quotient plus `offset`. */
+function offsetQuotient(offset: bigint): Contract<VaultPrivateState> {
+  return new Contract<VaultPrivateState>({
+    ...witnesses,
+    unitsOfBase: ({ privateState }, base, factor): [VaultPrivateState, bigint] => [
+      privateState,
+      base / factor + offset,
+    ],
+  });
+}
+
+/** The vault initialised, with every token the lend tests use listed and no pair set. */
+async function deployListedVault(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const { contract, ctx } = await deployInitialisedVault();
+  let next = (
+    await contract.circuits.addAllowedToken(ctx, UNDERLYING, UNDERLYING_FEES, UNDERLYING_FACTOR)
+  ).context;
+  next = (
+    await contract.circuits.addAllowedToken(next, PLAIN_UNDERLYING, UNDERLYING_FEES, UNSHIFTED)
+  ).context;
+  next = (await contract.circuits.addAllowedToken(next, SHARE_TOKEN, SHARE_FEES, SHARE_FACTOR))
+    .context;
+  return { contract, ctx: next };
+}
+
+/** {@link deployListedVault} with `underlying` paired with the share token. */
+async function deployPairedVault(underlying: Uint8Array): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const { contract, ctx } = await deployListedVault();
+  const paired = (await contract.circuits.setLendPair(ctx, underlying, SHARE_TOKEN, MIN_SUPPLY))
+    .context;
+  return { contract, ctx: paired };
+}
+
+/** Start, flush and send one approval, returning the context and its request id. */
+async function sentApprove(
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+): Promise<{ context: VaultContext; requestId: Uint8Array }> {
+  const { context: started, result: requestId } = await contract.circuits.startApprove(ctx, WINDOW);
+  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+  const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
+  return { context: sent, requestId };
+}
+
+/** Start, flush and send one supply in {@link WINDOW}, returning the context and its id. */
+async function sentSupply(
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  supply: SupplyRequest,
+  coin: EncodedShieldedCoinInfo,
+): Promise<{ context: VaultContext; requestId: Uint8Array }> {
+  const { context: started, result: requestId } = await contract.circuits.startSupply(
+    ctx,
+    supply,
+    WINDOW,
+    coin,
+  );
+  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+  const sent = (await contract.circuits.sendSupply(flushed, requestId)).context;
+  return { context: sent, requestId };
+}
+
+/** Start, flush and send one redeem in {@link WINDOW}, returning the context and its id. */
+async function sentRedeem(
+  contract: Contract<VaultPrivateState>,
+  ctx: VaultContext,
+  redeem: RedeemRequest,
+  coin: EncodedShieldedCoinInfo,
+): Promise<{ context: VaultContext; requestId: Uint8Array }> {
+  const { context: started, result: requestId } = await contract.circuits.startRedeem(
+    ctx,
+    redeem,
+    WINDOW,
+    coin,
+  );
+  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+  const sent = (await contract.circuits.sendRedeem(flushed, requestId)).context;
+  return { context: sent, requestId };
+}
