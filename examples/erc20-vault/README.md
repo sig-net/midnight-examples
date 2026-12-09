@@ -77,6 +77,10 @@ MPC never attests it. A transaction that never lands expires, the MPC attests
 it unviable, and `completeTronWithdraw` refunds the amount, so Tron needs no
 nonce replacement.
 
+Keep the window the example flows use, one hour. The `timestamp` and
+`expiration` are public, so a window of another length sets a client's
+requests apart from the others.
+
 The vault never compares the window with the block time, at the start or at
 the send: `startTronWithdraw` checks only that Tron can encode the fields
 (int64 times, an expiration after the timestamp), and anyone may call

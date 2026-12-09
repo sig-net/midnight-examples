@@ -23,7 +23,11 @@ import type { VaultMpcRouting } from "../mpc-routing.ts";
 import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
 
-/** The validity window a vault-signed Tron request asks for by default: one hour. */
+/**
+ * The validity window a vault-signed Tron request asks for by default: one hour. A request's
+ * timestamp and expiration are public, so a window of another length sets a client's requests
+ * apart from the others.
+ */
 export const TRON_REQUEST_WINDOW_MS = 3_600_000n;
 
 /** The requester's TaPoS reference and validity window, in Tron's milliseconds. */
@@ -45,7 +49,10 @@ export interface QueuedTronRequest {
 
 /** The window options every vault-signed Tron start takes. */
 export interface TronWindowOptions {
-  /** The window, counted from the timestamp. Defaults to {@link TRON_REQUEST_WINDOW_MS}. */
+  /**
+   * The window, counted from the timestamp. Defaults to {@link TRON_REQUEST_WINDOW_MS}, which a
+   * client keeps so its requests look like the others.
+   */
   readonly windowMs?: bigint;
   /** Exact reference and window fields, used verbatim instead of a fresh window. */
   readonly window?: TronTxWindow;
