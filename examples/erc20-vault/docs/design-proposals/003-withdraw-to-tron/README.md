@@ -82,6 +82,7 @@ The rule covers every Tron request, so a Tron deposit that gets a stale attestat
 A client:
 
 - Takes the reference block from Tron's solidified head (`getSolidifiedTronReferenceBlock` in `@sig-net/midnight`). The example flow takes the current time as the `timestamp` and asks for a window of one hour.
+- Asks for the same window as other clients, the example flow's one hour. The `timestamp` and `expiration` are public in the request's arguments, so a window of another length sets a client's requests apart.
 - Starts again with another `timestamp` when the start is refused as in flight. The example flow moves it one millisecond on, for up to five starts in all.
 
 The operator:
