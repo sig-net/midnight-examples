@@ -1,21 +1,8 @@
 import {
-  calculateRequestId,
-  evmAddressAbiWord,
   getSolidifiedTronReferenceBlock,
-  hexToBytes,
-  MPC_PARAMS_BYTES,
-  MPCDestination,
-  MPCSignatureAlgorithm,
-  numericAbiWord,
-  pureCircuits as signetCircuits,
   type RequestIdHex,
   requestIdHex,
-  type SignBidirectionalEvent,
-  SIGNET_DEFAULT_KEY_VERSION,
-  stripHexPrefix,
   tronAddressFromEvm,
-  type TronTriggerSmartContractTxParams,
-  TxParamType,
 } from "@sig-net/midnight";
 import {
   pureCircuits,
@@ -30,16 +17,16 @@ import type { VaultContext } from "../vault-context.ts";
 import { flushUntil } from "./vault-queue.ts";
 
 /**
- * Start a deposit and notify the MPC: compute the request id the vault will key it by, call
- * `startDeposit`, flush the request and call `sendDeposit` with that id.
+ * Start a deposit and notify the MPC: call `startDeposit`, which returns the request id, flush
+ * that request and call `sendDeposit` with the id.
  *
  * @param context - The flow context.
  * @param tron - The Tron context the user's balance and the reference block are read through.
  * @param options - The token and amount to deposit.
  * @returns The request id as 64-char lowercase hex.
  * @throws {Error} If the amount is not positive, the vault is not initialised or does not list
- *   the token, the user's Tron account holds less than the deposit, or the vault's deposit map
- *   lacks the computed request id after `startDeposit`.
+ *   the token, the user's Tron account holds less than the deposit, or a circuit rejects the
+ *   call.
  */
 export async function startDeposit(
   context: VaultContext,
@@ -83,52 +70,13 @@ export async function startDeposit(
     feeLimit: DEPOSIT_FEE_LIMIT,
   };
 
-  // Must build the event `startDeposit` builds, field for field.
-  const expectedEvent: SignBidirectionalEvent<TronTriggerSmartContractTxParams> = {
-    sender: { bytes: hexToBytes(stripHexPrefix(context.vaultContractAddress)) },
-    keyVersion: SIGNET_DEFAULT_KEY_VERSION,
-    path: context.identity.commitment,
-    algo: MPCSignatureAlgorithm.ecdsa,
-    signatureDest: MPCDestination.unused,
-    params: new Uint8Array(MPC_PARAMS_BYTES),
-    executionDest: signetCircuits.tronCaip2Id(),
-    outputDeserializationSchema: pureCircuits.vaultOutputSchema(),
-    respondSerializationSchema: new Uint8Array(0),
-    txParamType: TxParamType.tronTriggerSmartContract,
-    txParams: {
-      ...tronTx,
-      contractAddress: token,
-      callValue: 0n,
-      calldata: {
-        is_some: true,
-        value: {
-          selector: TRC20_TRANSFER_SELECTOR,
-          noWords: 2n,
-          words: [evmAddressAbiWord(before.vaultTronAddress), numericAbiWord(baseAmount)],
-        },
-      },
-    },
-  };
-  const requestId = calculateRequestId(expectedEvent);
-  const requestIdText = requestIdHex(requestId);
-
   const started = await context.vault.callTx.startDeposit(tronTx, {
     tokenAddress: options.tokenAddress,
     amount: options.amount,
   });
+  const requestId = started.private.result;
+  const requestIdText = requestIdHex(requestId);
   console.log(`deposit started in tx ${started.public.txId}`);
-
-  // A mismatch here otherwise surfaces only as a responder that never answers.
-  const afterStart = await readVaultLedger(
-    context.providers.publicDataProvider,
-    context.vaultContractAddress,
-  );
-  if (!afterStart.bidirectionalDepositMap.member(requestId)) {
-    throw new Error(
-      `computed request id ${requestIdText} is not a key of the vault's deposit map ` +
-        `(present ids: [${[...afterStart.bidirectionalDepositMap].map(([id]) => requestIdHex(id)).join(", ")}])`,
-    );
-  }
 
   await flushUntil(context, (state) => state.outputRequestBuffer.member(requestId), {
     requestIds: [requestId],
@@ -139,10 +87,6 @@ export async function startDeposit(
   console.log(`request id:        ${requestIdText}`);
   return requestIdText;
 }
-
-// Must equal the transfer(address,uint256) selector `startDeposit` writes: this copy goes once the
-// contract package exports one.
-const TRC20_TRANSFER_SELECTOR = Uint8Array.of(0xa9, 0x05, 0x9c, 0xbb);
 
 /** How long after its timestamp a deposit's Tron transaction stays includable. */
 export const DEPOSIT_WINDOW_MS = 3_600_000n;

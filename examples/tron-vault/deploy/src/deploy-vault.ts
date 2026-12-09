@@ -49,8 +49,7 @@ import { assertVaultKeysPresent, vaultCompiledContract } from "./vault-contract-
  *
  * The deployer identity comes from `VAULT_DEPLOYER_SECRET_KEY` (falling back to the
  * `DEPLOYER_SEED` bytes): its commitment is sealed into the contract as `deployer`, and the same
- * secret must answer the `callerSecretKey` witness to pass the gate of `initialise` and
- * `addAllowedToken`.
+ * secret must answer the `callerSecretKey` witness to pass the gate of every deployer circuit.
  *
  * @param env - Environment providing `DEPLOYER_SEED`, `VAULT_DEPLOYER_SECRET_KEY`,
  *   `MAINTENANCE_SIGNING_KEY` and the deploy SDK's Midnight node configuration, plus
