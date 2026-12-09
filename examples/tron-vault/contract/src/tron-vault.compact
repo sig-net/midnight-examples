@@ -506,6 +506,7 @@ export circuit startDeposit(tronTx: TxFields, depositRequest: DepositRequest): R
 export circuit sendDeposit(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalDepositMap.member(disclosedId), "Wrong action");
   markSent(disclosedId);
   // The path of bidirectionalDepositMap in compiler/contract-info.json, which
   // VAULT_DEPOSIT_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
@@ -711,6 +712,7 @@ export circuit startWithdraw(
 export circuit sendWithdraw(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalWithdrawMap.member(disclosedId), "Wrong action");
   markSent(disclosedId);
   // The path of bidirectionalWithdrawMap in compiler/contract-info.json, which
   // VAULT_WITHDRAW_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
@@ -862,6 +864,7 @@ export circuit startApprove(window: TxWindow): RequestId {
 export circuit sendApprove(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
   markSent(disclosedId);
   // The path of bidirectionalApproveMap in compiler/contract-info.json, which
   // VAULT_APPROVE_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
@@ -981,6 +984,7 @@ export circuit startSupply(
 export circuit sendSupply(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalSupplyMap.member(disclosedId), "Wrong action");
   markSent(disclosedId);
   // The path of bidirectionalSupplyMap in compiler/contract-info.json, which
   // VAULT_SUPPLY_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
@@ -1127,6 +1131,7 @@ export circuit startRedeem(
 export circuit sendRedeem(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalRedeemMap.member(disclosedId), "Wrong action");
   markSent(disclosedId);
   // The path of bidirectionalRedeemMap in compiler/contract-info.json, which
   // VAULT_REDEEM_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
