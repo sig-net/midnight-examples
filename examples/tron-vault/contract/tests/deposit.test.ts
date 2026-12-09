@@ -486,17 +486,21 @@ describe("queueAttestation", () => {
   // A request flushed at TRON_START_HEIGHT records that height as its lastSeen.
   it.each([
     {
-      name: "below the request's lastSeen",
+      name: "below the request's lastSeen as unviable",
       height: TRON_START_HEIGHT - 1n,
       recorded: OutputKind.unviable,
     },
-    { name: "at the request's lastSeen", height: TRON_START_HEIGHT, recorded: OutputKind.unviable },
     {
-      name: "above the request's lastSeen",
+      name: "at the request's lastSeen as unviable",
+      height: TRON_START_HEIGHT,
+      recorded: OutputKind.unviable,
+    },
+    {
+      name: "above the request's lastSeen as executed",
       height: TRON_START_HEIGHT + 1n,
       recorded: OutputKind.executed,
     },
-  ])("records an executed attestation $name as $recorded", async ({ height, recorded }) => {
+  ])("records an executed attestation $name", async ({ height, recorded }) => {
     const { contract, ctx } = await deployListedVault();
     const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
     const queued = (
