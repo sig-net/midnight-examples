@@ -72,6 +72,8 @@ yarn test:tron-vault:e2e
 The fakenet MPC responder sits behind the `fakenet` profile: the test setup
 starts it itself once its hand-off values are in `.env`.
 The setup also compiles the contract with proving keys, deploys the signer,
-the responder, the vault and a test TRC-20, funds the depositor's derived Tron
-account, and appends every value it generates to `.env`, so that a later run
-reuses the same contracts.
+the responder, the vault and a test TRC-20, and funds the depositor's derived
+Tron account. It appends the wallet seeds, the MPC root key and its public key,
+and the addresses of the signer, the responder and the vault to `.env`, so that
+a later run reuses the same contracts. The test TRC-20 stays out of `.env`, and
+a later run on a kept stack deploys it again.

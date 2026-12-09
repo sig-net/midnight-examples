@@ -73,7 +73,7 @@ export async function ensureTestTrc20(env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 /**
- * Default `TRON_ALLOWED_TOKENS`, the TRC-20s `initialise` lists, to the test TRC-20.
+ * Default `TRON_ALLOWED_TOKENS`, the TRC-20s `addAllowedToken` lists, to the test TRC-20.
  *
  * @param env - The suite's env accumulator (reads `TRC20_ADDRESS`).
  */
