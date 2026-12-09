@@ -2,7 +2,8 @@
 
 This example bridges TRC-20 tokens from Tron into shielded tokens on Midnight,
 through a Midnight contract (the vault) whose Tron transactions the Signet MPC
-network signs and executes.
+network signs and executes. Vault coins go back to Tron as a withdraw, or into
+an ERC-4626 share token on Tron as a lend.
 
 > ## ⚠️ CAUTION ⚠️
 >
@@ -12,40 +13,85 @@ network signs and executes.
 
 ## What it does
 
-The deployer deploys the vault, runs the one-shot `initialise` (the vault's
-Tron address, the MPC response key, the starting Tron height and the USDT
-address) and lists each token a deposit may use with `addAllowedToken`.
+### Configuration
 
-A deposit moves a depositor's TRC-20 tokens into the vault's Tron account and
-mints the matching vault coins on Midnight.
-A Tron transaction has no nonce, so the whole request is known when it starts:
-`startDeposit` builds the transfer the MPC will sign from the depositor's own
-derived account, computes its request id, and stores the request under that id.
-From then on the request id is the only key.
-`flushQueue` moves the request into the queue's output buffer, recording the
-last Tron height the vault has seen, and `sendDeposit` notifies the MPC.
-The client broadcasts the signed transaction on Tron, and `queueAttestation`
-records the MPC's signed verdict, which the next flush folds in.
-Finally `completeDeposit`, proven by the depositor alone, mints the coins when
-the transfer executed and succeeded.
-An identical request (same token, amount, transaction fields and depositor) is
-refused while the first is in flight, and the client retries with a fresh
-timestamp.
+The deployer deploys the vault and runs the one-shot `initialise`: the vault's
+Tron address, the MPC response key, the starting Tron height, the USDT address
+and the fee recipient's keys. It writes default Tron fee limits for the vault's
+own transactions, which `setFeeLimits` replaces.
+`addAllowedToken` lists each token once, with its factor (base units per coin
+unit) and its fees for withdraw, supply and redeem in coin units.
+`setTokenFees` reprices a listed token, and `setFeeRecipient` moves the fees to
+another recipient. Every one of these is deployer-gated.
 
-The contract is [`contract/src/tron-vault.compact`](contract/src/tron-vault.compact).
+### The request cycle
+
+Every action runs the same steps, keyed by the request id its start circuit
+computes and returns. A Tron transaction has no nonce, so the whole request is
+known when it starts.
+`start<Action>` builds the transaction the MPC will sign and stores it under its
+request id. `flushQueue` moves the request into the queue's output buffer,
+recording the last Tron height the vault has seen, and `send<Action>` notifies
+the MPC. The client broadcasts the signed transaction on Tron, and
+`queueAttestation` records the MPC's signed verdict, which the next flush folds
+in. Finally `complete<Action>` settles the request.
+An identical request is refused while the first is in flight, and the client
+retries with a fresh timestamp.
+
+### Deposit
+
+`startDeposit` builds the transfer the MPC signs from the depositor's own
+derived Tron account into the vault's. `completeDeposit` mints the matching
+vault coins when the transfer executed and succeeded.
+
+### Withdraw
+
+`startWithdraw` burns a vault coin worth the amount plus the withdraw fee, mints
+the fee to the fee recipient, and builds a transfer from the vault's Tron
+account to the destination. `completeWithdraw` re-mints the amount to the caller
+when the transaction failed or was unviable, or when the transfer returned false
+on any token but USDT. A USDT transfer that returned false keeps the burn.
+
+### Lend
+
+`setLendPair` pairs a listed underlying with its listed ERC-4626 share token,
+once, with the smallest supply it admits. The vault's own Tron account then
+holds the shares:
+
+- `startApprove`, deployer-gated, grants the share token an allowance over the
+  vault's underlying. It burns no coin.
+- `startSupply` burns an underlying coin, mints the supply fee to the fee
+  recipient and deposits the amount into the share token. `completeSupply` mints
+  the attested shares, floored to share coin units, or re-mints the amount when
+  the transaction failed or was unviable.
+- `startRedeem` burns a share coin, mints the redeem fee to the fee recipient
+  and redeems the shares. `completeRedeem` mints the attested underlying,
+  floored to coin units, or re-mints the shares when the transaction failed or
+  was unviable.
+
+`completeDeposit` mints to the recipient it is given, else the caller, and every
+other complete mints to its caller. The contract is
+[`contract/src/tron-vault.compact`](contract/src/tron-vault.compact).
 
 ## Package layout
 
 | Package | What it is |
 |---|---|
-| [`contract/`](contract/) | The Compact contract, its witnesses and the browser-safe client surface (ledger reads, the queue's flush helpers, the ledger path of the deposit events), with simulator unit tests. |
-| [`deploy/`](deploy/) | Deploying the vault, `initialise` and listing allowed tokens, as typed functions taking an environment map with thin CLI entrypoints over them, plus the Node binding and provider set the tests share. |
-| [`integration-tests/`](integration-tests/) | The flows of a deposit (`src/flows/`), the setup pipeline that deploys the whole stack, and the happy-day e2e spec. |
+| [`contract/`](contract/) | The Compact contract, its witnesses and the browser-safe client surface (ledger reads, the queue's flush helpers, the ledger path of each action's events), with simulator unit tests. |
+| [`deploy/`](deploy/) | The deployer's flows as typed functions taking an environment map, with thin CLI entrypoints over them, plus the Node binding and provider set the tests share. |
+| [`integration-tests/`](integration-tests/) | The flows of every action (`src/flows/`), the setup pipeline that deploys the whole stack, and the happy-day e2e spec. |
 
-## What it leaves out
+The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 
-Withdrawing from the vault, lending, and fees: this example holds
-initialisation and deposit alone.
+| Entrypoint | What it reads |
+|---|---|
+| `deploy` | The deployer wallet. |
+| `initialise` | The vault's Tron address, the USDT address and the fee recipient (`VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY`, `VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY`), the deployer wallet's own keys when unset. |
+| `add-allowed-tokens` | The tokens, their factors and their fees (`VAULT_TOKEN_FEES`, else `VAULT_FEE_WITHDRAW`, `VAULT_FEE_SUPPLY`, `VAULT_FEE_REDEEM`, which default to 1000 on the local network only). |
+| `set-token-fees` | Each listed token `VAULT_TOKEN_FEES` names. |
+| `set-fee-recipient` | The two fee recipient keys. |
+| `set-fee-limits` | The four `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
+| `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`. |
 
 ## Running it
 
@@ -71,9 +117,16 @@ yarn test:tron-vault:e2e
 
 The fakenet MPC responder sits behind the `fakenet` profile: the test setup
 starts it itself once its hand-off values are in `.env`.
-The setup also compiles the contract with proving keys, deploys the signer,
-the responder, the vault and a test TRC-20, and funds the depositor's derived
-Tron account. It appends the wallet seeds, the MPC root key and its public key,
-and the addresses of the signer, the responder and the vault to `.env`, so that
-a later run reuses the same contracts. The test TRC-20 stays out of `.env`, and
-a later run on a kept stack deploys it again.
+The setup also compiles the contract with proving keys and deploys the signer,
+the responder and the vault. On Tron it deploys a USDT-like test TRC-20, whose
+`transfer` returns false and which `initialise` seals as the USDT address, and a
+test ERC-4626 share token over it. It lists both, sets the lend pair, and funds
+the depositor's derived Tron account and the vault's own with TRX.
+It appends the wallet seeds, the MPC root key and its public key, and the
+addresses of the signer, the responder and the vault to `.env`, so that a later
+run reuses the same contracts.
+
+The spec initialises the vault, lists the token and the share token, sets the
+lend pair, deposits, approves, supplies, redeems every
+share coin, then withdraws to a fresh Tron address and reads that address's
+TRC-20 balance on Tron.
