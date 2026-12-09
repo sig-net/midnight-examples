@@ -4,6 +4,7 @@
 
 import { ContractState } from "@midnight-ntwrk/compact-runtime";
 import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { CoinPublicKey, EncPublicKey } from "@midnight-ntwrk/midnight-js-protocol/v9";
 import { bytesToHex } from "@sig-net/midnight";
 
 import { type AllowedTokenConfig, ledger } from "./managed/tron-vault/contract/index.js";
@@ -47,4 +48,22 @@ export function vaultTokenConfig(
     throw new Error(`the vault does not allow token 0x${bytesToHex(tokenAddress)}`);
   }
   return state.allowedTokens.lookup(tokenAddress);
+}
+
+/**
+ * The coin-to-encryption key mapping a call that takes a fee passes midnight-js, so the fee
+ * coin's ciphertext is encrypted to the fee recipient's wallet, which then finds the coin.
+ *
+ * @param state - The decoded vault ledger state.
+ * @returns One entry: the fee recipient's coin public key to its encryption public key.
+ */
+export function feeRecipientEncryptionMapping(
+  state: VaultLedgerState,
+): ReadonlyMap<CoinPublicKey, EncPublicKey> {
+  return new Map([
+    [
+      bytesToHex(state.feeRecipientCoinPublicKey.bytes),
+      bytesToHex(state.feeRecipientEncryptionPublicKey),
+    ],
+  ]);
 }
