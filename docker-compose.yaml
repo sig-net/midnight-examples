@@ -1,6 +1,8 @@
 # Local development stack for the examples' integration tests: Midnight (node +
 # indexer + proof server), a local EVM dev chain, and the fakenet MPC
-# responder. Start with `docker compose up -d`.
+# responder. `docker compose up -d` starts the Midnight services alone, and each
+# chain an example targets joins through its profile: erc20-vault's stack is
+# `docker compose --profile evm up -d`.
 #
 # The three midnight image tags are a MATCHED SET on the ledger-9 line: the
 # release set Midnight mainnet runs (node 2.1.101, indexer 4.4.101, proof
@@ -74,6 +76,7 @@ services:
     # forks but every state read returns empty).
     container_name: 'local-evm'
     image: 'ghcr.io/foundry-rs/foundry:v1.5.1'
+    profiles: ['evm']
     entrypoint: ['sh', '-c']
     command:
       # Forked: inherit Sepolia's chain id (11155111) so real-token semantics hold; the suites
@@ -122,6 +125,7 @@ services:
         condition: service_started
       evm:
         condition: service_started
+        required: false
       tron:
         condition: service_started
         required: false
