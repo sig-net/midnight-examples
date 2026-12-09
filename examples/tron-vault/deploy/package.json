@@ -7,6 +7,13 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "deploy": "tsx scripts/deploy.ts",
+    "initialise": "tsx scripts/initialise.ts",
+    "add-allowed-tokens": "tsx scripts/add-allowed-tokens.ts"
+  },
   "dependencies": {
     "@midnight-ntwrk/midnight-js": "5.0.0",
     "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0",

@@ -1,0 +1,262 @@
+// What the vault is configured against on Tron, resolved from the environment: the start
+// height and the USDT address `initialise` seals, and the TRC-20s `addAllowedToken` lists.
+
+import { bytesToHex, tronAddressFromBase58 } from "@sig-net/midnight";
+import {
+  envOrUndefined,
+  getNetworkId,
+  MidnightNetwork,
+  type NetworkId,
+} from "@sig-net/midnight-contract-deploy";
+import { addressBytes } from "@sig-net/midnight-examples-tron-vault-contract";
+
+/**
+ * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: no attestation at
+ * or below it is accepted.
+ *
+ * @param env - The environment to read `TRON_START_HEIGHT` and `TRON_RPC_URL` from.
+ * @returns `TRON_START_HEIGHT` when set, else the latest block `TRON_RPC_URL` reports.
+ * @throws {Error} If `TRON_START_HEIGHT` is malformed, neither variable is set, or
+ *   `TRON_RPC_URL` does not answer.
+ */
+export async function resolveTronStartHeight(
+  env: Record<string, string | undefined>,
+): Promise<bigint> {
+  const preset = envOrUndefined(env, "TRON_START_HEIGHT");
+  if (preset !== undefined) {
+    if (!/^(0|[1-9]\d*)$/.test(preset)) {
+      throw new Error(`TRON_START_HEIGHT must be a non-negative integer, got "${preset}".`);
+    }
+    return BigInt(preset);
+  }
+  const rpcUrl = envOrUndefined(env, "TRON_RPC_URL");
+  if (rpcUrl === undefined) {
+    throw new Error(
+      "TRON_START_HEIGHT or TRON_RPC_URL is required to initialise the vault: the start height " +
+        "bounds the attestations the vault accepts, and the RPC lets it be read from the chain.",
+    );
+  }
+  try {
+    return await getTronBlockNumber(rpcUrl);
+  } catch (error) {
+    throw new Error(
+      `TRON_RPC_URL (${rpcUrl}) is not answering, so the Tron start height cannot be read`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Read the latest block number a Tron node reports.
+ *
+ * @param rpcUrl - The node's HTTP API base URL.
+ * @returns The latest block number.
+ * @throws {Error} If the node does not answer with a block number.
+ */
+export async function getTronBlockNumber(rpcUrl: string): Promise<bigint> {
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/wallet/getnowblock`, {
+    method: "POST",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Tron getnowblock answered HTTP ${String(response.status)}`);
+  }
+  const block = (await response.json()) as TronNowBlock;
+  const number = block.block_header?.raw_data?.number;
+  if (number === undefined) {
+    throw new Error("Tron getnowblock returned no block_header.raw_data.number");
+  }
+  return BigInt(number);
+}
+
+interface TronNowBlock {
+  readonly block_header?: { readonly raw_data?: { readonly number?: number } };
+}
+
+function stripTrailingSlashes(url: string): string {
+  let stripped = url;
+  while (stripped.endsWith("/")) {
+    stripped = stripped.slice(0, -1);
+  }
+  return stripped;
+}
+
+/**
+ * Normalise a TRC-20 address to the form the vault keys it by.
+ *
+ * @param entry - A TRC-20 as a base58 Tron address or 20-byte hex (0x optional, any case).
+ * @returns Its 20-byte form as lowercased 0x hex.
+ * @throws {Error} If the entry is neither form.
+ */
+export function tokenAddressHex(entry: string): string {
+  return `0x${bytesToHex(tokenAddressBytes(entry))}`;
+}
+
+function tokenAddressBytes(entry: string): Uint8Array {
+  if (entry.startsWith("T")) return tronAddressFromBase58(entry).slice(1);
+  return addressBytes(/^0x/i.test(entry) ? entry : `0x${entry}`);
+}
+
+/**
+ * Resolve the TRC-20s `TRON_ALLOWED_TOKENS` lists, comma-separated, each in either address form.
+ *
+ * @param env - The environment to read `TRON_ALLOWED_TOKENS` from.
+ * @returns The listed TRC-20s in the 20-byte form the vault keys them by, in listed order, each
+ *   once.
+ * @throws {Error} If an entry is neither form or is the zero address.
+ */
+export function resolveAllowedTokens(env: Record<string, string | undefined>): readonly string[] {
+  const listed = envOrUndefined(env, "TRON_ALLOWED_TOKENS");
+  if (!listed) return [];
+  const tokens: string[] = [];
+  for (const entry of listed.split(",")) {
+    const trimmed = entry.trim();
+    if (trimmed === "") continue;
+    const bytes = tokenAddressBytes(trimmed);
+    if (bytes.every((byte) => byte === 0)) {
+      throw new Error("TRON_ALLOWED_TOKENS lists the zero address, which the vault never allows.");
+    }
+    const token = `0x${bytesToHex(bytes)}`;
+    if (!tokens.includes(token)) tokens.push(token);
+  }
+  return tokens;
+}
+
+/**
+ * Resolve the factors `TRON_TOKEN_FACTORS` gives: a JSON object mapping a TRC-20 (either address
+ * form) to its factor, the base units one coin unit counts (10^s), as a positive integer string
+ * or a safe integer. Unset or blank gives no factor.
+ *
+ * @param env - The environment to read `TRON_TOKEN_FACTORS` from.
+ * @returns Each named token's factor, keyed by its 20-byte form as lowercased 0x hex.
+ * @throws {Error} If the value is not a JSON object, a key is neither address form or is the
+ *   zero address or names a token twice, or a factor is not a positive integer that fits a
+ *   Uint<64>.
+ */
+export function resolveTokenFactors(
+  env: Record<string, string | undefined>,
+): ReadonlyMap<string, bigint> {
+  const raw = envOrUndefined(env, "TRON_TOKEN_FACTORS");
+  if (raw === undefined) return new Map();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("TRON_TOKEN_FACTORS must be a JSON object keyed by TRC-20 address.", {
+      cause: error,
+    });
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("TRON_TOKEN_FACTORS must be a JSON object keyed by TRC-20 address.");
+  }
+  const factors = new Map<string, bigint>();
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const bytes = tokenAddressBytes(key.trim());
+    if (bytes.every((byte) => byte === 0)) {
+      throw new Error("TRON_TOKEN_FACTORS names the zero address, which the vault never allows.");
+    }
+    const token = `0x${bytesToHex(bytes)}`;
+    if (factors.has(token)) {
+      throw new Error(`TRON_TOKEN_FACTORS names ${token} twice.`);
+    }
+    factors.set(token, parseTokenFactor(`TRON_TOKEN_FACTORS[${key}]`, value));
+  }
+  return factors;
+}
+
+const UINT64_MAX = 2n ** 64n - 1n;
+
+function parseTokenFactor(label: string, value: unknown): bigint {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new Error(`${label} must be an integer, got ${String(value)}.`);
+  }
+  if (typeof value !== "string" && typeof value !== "number") {
+    throw new Error(`${label} must be a positive integer, as a string or a number.`);
+  }
+  const text = String(value);
+  if (!/^[1-9]\d*$/.test(text)) {
+    throw new Error(`${label} must be a positive integer, got "${text}".`);
+  }
+  const factor = BigInt(text);
+  if (factor > UINT64_MAX) {
+    throw new Error(`${label} must fit a Uint<64>, got ${text}.`);
+  }
+  return factor;
+}
+
+/** Each listed TRC-20's factor, keyed by its 20-byte form as lowercased 0x hex, in listed order. */
+export type TokenListings = ReadonlyMap<string, bigint>;
+
+/**
+ * Resolve the listing of every TRC-20 `TRON_ALLOWED_TOKENS` lists: its factor from
+ * `TRON_TOKEN_FACTORS`, 1 when the map leaves it out. A factor is fixed at listing, so a factor
+ * naming a token the list leaves out (a mistyped key) is refused.
+ *
+ * @param env - The environment to read the list and the factors from.
+ * @returns Each listed token's factor, in listed order.
+ * @throws {Error} If the list or the factors are malformed (see {@link resolveAllowedTokens} and
+ *   {@link resolveTokenFactors}), or the list names tokens and a factor names one it leaves out.
+ */
+export function resolveTokenListings(env: Record<string, string | undefined>): TokenListings {
+  const factors = resolveTokenFactors(env);
+  const listings = new Map<string, bigint>();
+  for (const token of resolveAllowedTokens(env)) {
+    listings.set(token, factors.get(token) ?? 1n);
+  }
+  if (listings.size > 0) {
+    for (const token of factors.keys()) {
+      if (!listings.has(token)) {
+        throw new Error(
+          `TRON_TOKEN_FACTORS names ${token}, which TRON_ALLOWED_TOKENS does not list.`,
+        );
+      }
+    }
+  }
+  return listings;
+}
+
+const KNOWN_USDT: Partial<Record<NetworkId, string>> = {
+  [MidnightNetwork.Preprod]: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+  [MidnightNetwork.Mainnet]: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+};
+
+/**
+ * Resolve the Tron USDT contract `initialise` seals, the one token whose false transfer result
+ * the vault reads as success.
+ *
+ * @param env - The environment to read `TRON_USDT_ADDRESS` and `NETWORK_ID` from.
+ * @returns The USDT contract in its 20-byte form as lowercased 0x hex: `TRON_USDT_ADDRESS` when
+ *   set, else the network's known USDT (Nile on preprod, mainnet USDT on mainnet), else the zero
+ *   address.
+ * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address.
+ */
+export function resolveUsdtAddress(env: Record<string, string | undefined>): string {
+  const value = envOrUndefined(env, "TRON_USDT_ADDRESS") ?? KNOWN_USDT[getNetworkId(env)];
+  if (!value) return `0x${"00".repeat(20)}`;
+  return tokenAddressHex(value);
+}
+
+/**
+ * Refuse allowing a known USDT while the vault seals the zero USDT address, which would read
+ * USDT's false transfer result as a failure.
+ *
+ * @param allowedTokens - The TRC-20s the deployer allows, in the 20-byte form.
+ * @param usdtAddress - The USDT contract `initialise` seals, in the 20-byte form.
+ * @throws {Error} If a known USDT is allowed while `usdtAddress` is the zero address.
+ */
+export function assertUsdtSealedIfAllowed(
+  allowedTokens: readonly string[],
+  usdtAddress: string,
+): void {
+  if (!addressBytes(usdtAddress).every((byte) => byte === 0)) return;
+  const knownUsdt = Object.values(KNOWN_USDT).flatMap((base58) =>
+    base58 === undefined ? [] : [tokenAddressHex(base58)],
+  );
+  const listed = allowedTokens.find((token) => knownUsdt.includes(token.toLowerCase()));
+  if (listed === undefined) return;
+  throw new Error(
+    `TRON_ALLOWED_TOKENS lists the Tron USDT ${listed}, but the usdtAddress initialise seals is ` +
+      "the zero address, so the vault would read USDT's false transfer result as a failure. " +
+      "Set TRON_USDT_ADDRESS to that USDT, or remove it from TRON_ALLOWED_TOKENS.",
+  );
+}
