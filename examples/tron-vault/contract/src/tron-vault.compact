@@ -338,7 +338,14 @@ export struct TxFields {
 
 export ledger bidirectionalDepositMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
 
-export ledger depositArgsMap: Map<RequestId, DepositRequest>;
+// What completeDeposit mints from, in the request's own units: the stored event carries
+// the same two values in Tron's encoding, the amount multiplied by the token's factor.
+export struct DepositSettleView {
+  tokenAddress: Bytes<20>;
+  amount: Uint<128>;
+}
+
+export ledger depositSettleViews: Map<RequestId, DepositSettleView>;
 
 // Builds the deposit's event and stores it under its request id, which is a function of
 // the event alone. An identical request (same token, amount, transaction fields and caller) is
@@ -385,7 +392,10 @@ export circuit startDeposit(tronTx: TxFields, depositRequest: DepositRequest): [
   const requestId = calculateTronTriggerSmartContractRequestIdV1<2, 34>(signEvent);
   assert(!bidirectionalDepositMap.member(requestId), "Identical request in flight");
   bidirectionalDepositMap.insert(requestId, signEvent);
-  depositArgsMap.insert(requestId, request);
+  depositSettleViews.insert(requestId, DepositSettleView {
+    tokenAddress: request.tokenAddress,
+    amount: request.amount,
+  });
   inputRequestBuffer.insert(
     requestId,
     disclose(ownershipCommitment(requestId, callerSecretKey()))
@@ -422,8 +432,8 @@ export circuit completeDeposit(
   requireInitialised();
   const disclosedId = disclose(requestId);
   const record = settleRequest(disclosedId);
-  const request = depositArgsMap.lookup(disclosedId);
-  depositArgsMap.remove(disclosedId);
+  const view = depositSettleViews.lookup(disclosedId);
+  depositSettleViews.remove(disclosedId);
   bidirectionalDepositMap.remove(disclosedId);
 
   const executed = record.outputKind == OutputKind.executed;
@@ -434,13 +444,13 @@ export circuit completeDeposit(
       verifyAttestedOutputV1<1>(output, record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
-    if (transferred == (request.tokenAddress != usdtAddress)) {
+    if (transferred == (view.tokenAddress != usdtAddress)) {
       const claimRecipient = disclose(recipient).is_some
         ? disclose(recipient).value
         : left<ZswapCoinPublicKey, ContractAddress>(ownPublicKey());
       mintShieldedToken(
-        tokenConfig(request.tokenAddress).colour,
-        request.amount as Uint<64>,
+        tokenConfig(view.tokenAddress).colour,
+        view.amount as Uint<64>,
         disclose(mintNonce),
         claimRecipient
       );

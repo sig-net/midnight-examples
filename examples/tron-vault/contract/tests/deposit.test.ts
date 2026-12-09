@@ -82,7 +82,7 @@ describe("deposit round trip", () => {
         },
       },
     });
-    expect(ledgerOf(started).depositArgsMap.lookup(requestId)).toEqual(SHIFTED_DEPOSIT);
+    expect(ledgerOf(started).depositSettleViews.lookup(requestId)).toEqual(SHIFTED_DEPOSIT);
     expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
       pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
     );
@@ -151,7 +151,7 @@ describe("deposit round trip", () => {
     ]);
     const settled = ledgerOf(completed);
     expect(settled.bidirectionalDepositMap.isEmpty()).toBe(true);
-    expect(settled.depositArgsMap.isEmpty()).toBe(true);
+    expect(settled.depositSettleViews.isEmpty()).toBe(true);
     expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
     expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
     expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
@@ -650,7 +650,7 @@ describe("completeDeposit", () => {
     ]);
     const state = ledgerOf(settled);
     expect(state.bidirectionalDepositMap.isEmpty()).toBe(true);
-    expect(state.depositArgsMap.isEmpty()).toBe(true);
+    expect(state.depositSettleViews.isEmpty()).toBe(true);
     expect(state.outputRequestBuffer.isEmpty()).toBe(true);
     expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
   });
