@@ -86,7 +86,7 @@ export enum InitialiseVaultOutcome {
 export interface VaultInitialiseConfig {
   /** The vault's own derived Tron account, the enforced recipient of every deposit. */
   readonly vaultTronAddress: TronAddress;
-  /** The Tron height the vault starts from: no attestation at or below it is accepted. */
+  /** The Tron height the vault starts from: an attestation at or below it is recorded unviable. */
   readonly tronStartHeight: bigint;
   /** The Tron USDT contract in its 20-byte form as 0x hex, the zero address for none. */
   readonly usdtAddress: string;

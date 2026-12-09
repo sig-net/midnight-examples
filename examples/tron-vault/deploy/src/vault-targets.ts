@@ -11,8 +11,8 @@ import {
 import { addressBytes } from "@sig-net/midnight-examples-tron-vault-contract";
 
 /**
- * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: no attestation at
- * or below it is accepted.
+ * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: an attestation at
+ * or below it is recorded unviable.
  *
  * @param env - The environment to read `TRON_START_HEIGHT` and `TRON_RPC_URL` from.
  * @returns `TRON_START_HEIGHT` when set, else the latest block `TRON_RPC_URL` reports.
