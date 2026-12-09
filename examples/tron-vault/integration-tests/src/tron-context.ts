@@ -4,7 +4,7 @@ import { addressBytes } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { stripTrailingSlashes, type TronFunder, tronFunder } from "./tron-http.ts";
 
-/** */
+/** The Tron node, accounts and token the end-to-end suite reads from its env. */
 export interface TronContext {
   readonly tronRpcUrl: string;
   readonly trc20Address: Uint8Array;
