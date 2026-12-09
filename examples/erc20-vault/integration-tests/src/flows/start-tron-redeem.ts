@@ -43,7 +43,11 @@ import { flushUntil } from "./vault-queue.ts";
 
 /** Options for {@link queueTronRedeem}. */
 export interface StartTronRedeemOptions extends TronWindowOptions {
-  /** The shares to redeem, in the share token's coin units: the redeem burns shares·factor. */
+  /**
+   * The shares to redeem, in the share token's coin units: the redeem burns shares·factor. The
+   * vault sets no minimum, so a caller first asks the share token's `previewRedeem` what they
+   * redeem to: under one underlying coin unit, the redeem mints a coin worth nothing.
+   */
   readonly shares: bigint;
 }
 

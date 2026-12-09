@@ -155,6 +155,12 @@ nothing, so `startTronSupply` refuses an amount below `tronLendMinSupply`. A
 failed or unviable deposit or redeem re-mints what was burned, and the fee is
 kept, as on Ethereum.
 
+The vault sets no minimum redeem: it cannot read the share price, so it cannot
+tell which redeem is too small. Before a redeem, a client asks the share token
+`previewRedeem(shares·10^12)` and does not start one that returns less than
+one underlying coin unit, which would burn the shares and mint a coin worth
+nothing.
+
 ```sh
 export TRON_LEND_UNDERLYING=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
 export TRON_LEND_SHARE_TOKEN=TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg
