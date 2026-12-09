@@ -13,7 +13,7 @@ import {
 import { addressBytes, type TokenFees } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { VaultRunSettings } from "./deployer-run-report.ts";
-import { tokenAddressHex } from "./vault-targets.ts";
+import { tokenAddressHex } from "./token-address.ts";
 
 /** Per-action fees keyed by the TRC-20 they price, in its 20-byte form as lowercased 0x hex. */
 export type TokenFeesByToken = ReadonlyMap<string, TokenFees>;

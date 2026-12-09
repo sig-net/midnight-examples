@@ -7,7 +7,6 @@ import {
   resolveTokenListings,
   resolveTronStartHeight,
   resolveUsdtAddress,
-  tokenAddressHex,
 } from "../src/vault-targets.ts";
 
 const USDT_BASE58 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
@@ -294,19 +293,5 @@ describe("resolveTokenListings", () => {
   it("lists nothing for an unset list, whatever factors are named", () => {
     const env = { TRON_TOKEN_FACTORS: JSON.stringify({ [OTHER_TOKEN]: "10" }) };
     expect(resolveTokenListings(env)).toEqual(new Map());
-  });
-});
-
-describe("tokenAddressHex", () => {
-  it.each([
-    { name: "a base58 address", entry: USDT_BASE58, address: USDT_HEX },
-    { name: "a 20-byte hex address", entry: OTHER_TOKEN, address: OTHER_TOKEN },
-    {
-      name: "a hex address without its 0x prefix, in upper case",
-      entry: OTHER_TOKEN.slice(2).toUpperCase(),
-      address: OTHER_TOKEN,
-    },
-  ])("normalises $name", ({ entry, address }) => {
-    expect(tokenAddressHex(entry)).toBe(address);
   });
 });
