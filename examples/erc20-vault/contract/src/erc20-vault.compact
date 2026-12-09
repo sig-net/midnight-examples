@@ -442,8 +442,8 @@ export circuit setFeeRecipient(coinPublicKey: ZswapCoinPublicKey, encryptionPubl
 // field element the ledger parses as zero bytes, and proofs then fail the proof
 // server's alignment check.
 export enum Action {
-  deposit, withdraw, swap, supply, redeem, approve, replaceNonce, tronDeposit, tronWithdraw,
-  tronApprove, tronSwap, tronSupply, tronRedeem
+  deposit, withdraw, swap, supply, redeem, approve, replaceNonce,
+  tronDeposit, tronWithdraw, tronApprove, tronSwap, tronSupply, tronRedeem
 }
 
 export enum Chain { ethereum, tron }
