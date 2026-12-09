@@ -86,7 +86,7 @@ On mainnet a deposit on jUSDTv2 from the vault's account uses up to about 436k e
 
 ## What Clients and Operators Do
 
-A client drives a supply or redeem as proposal 003 has it drive a Tron withdrawal.
+A client drives a supply or redeem as proposal 003 has it drive a Tron withdrawal. Before a redeem it asks the share token's `previewRedeem` what the shares redeem to, and does not start one worth less than one underlying coin unit: the vault cannot read the share price, so it sets no minimum redeem.
 
 The operator lists each token at the right factor the first time: the deploy tooling lists a token at factor 1 unless given a factor, and refuses to pair a share token it was given no factor for. The operator's duties in proposal 003 carry over to the approve, the supply and the redeem.
 
