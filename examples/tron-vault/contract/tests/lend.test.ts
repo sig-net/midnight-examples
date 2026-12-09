@@ -449,7 +449,7 @@ describe("completeApprove", () => {
     ).rejects.toThrow(/Not the requester/);
   });
 
-  it("settles once: a second complete for the same request rejects", async () => {
+  it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const attested = await attest(
@@ -462,7 +462,7 @@ describe("completeApprove", () => {
     ).context;
     await expect(
       contract.circuits.completeApprove(settled, requestId, OUTPUT_IGNORED_BOOL),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects before initialise", async () => {
@@ -1060,7 +1060,7 @@ describe("completeSupply", () => {
     ).rejects.toThrow(/Not the requester/);
   });
 
-  it("settles once: a second complete for the same request rejects", async () => {
+  it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
     const attested = await attest(
@@ -1073,7 +1073,7 @@ describe("completeSupply", () => {
     ).context;
     await expect(
       contract.circuits.completeSupply(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects before initialise", async () => {
@@ -1505,7 +1505,7 @@ describe("completeRedeem", () => {
     ).rejects.toThrow(/Not the requester/);
   });
 
-  it("settles once: a second complete for the same request rejects", async () => {
+  it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
@@ -1518,7 +1518,7 @@ describe("completeRedeem", () => {
     ).context;
     await expect(
       contract.circuits.completeRedeem(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects before initialise", async () => {

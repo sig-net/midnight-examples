@@ -813,7 +813,7 @@ describe("completeWithdraw", () => {
     ).rejects.toThrow(/Not the requester/);
   });
 
-  it("settles once: a second complete for the same request rejects", async () => {
+  it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployListedVault();
     const { context: sent, requestId } = await sentWithdraw(
       contract,
@@ -832,7 +832,7 @@ describe("completeWithdraw", () => {
     ).context;
     await expect(
       contract.circuits.completeWithdraw(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects while the attestation waits in the queue", async () => {

@@ -520,6 +520,7 @@ export circuit sendDeposit(requestId: RequestId): [] {
 
 // Mints the deposit's coins when Tron executed the transfer and it returned true (false for
 // USDT, whose transfer returns nothing), to `recipient` or, when none is given, the caller.
+// Refuses, as the wrong action, a request id that is not a pending deposit.
 export circuit completeDeposit(
   requestId: RequestId,
   serializedOutput: Bytes<1>,
@@ -528,6 +529,7 @@ export circuit completeDeposit(
 ): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalDepositMap.member(disclosedId), "Wrong action");
   const record = settleRequest(disclosedId);
   const view = depositSettleViews.lookup(disclosedId);
   depositSettleViews.remove(disclosedId);
@@ -729,6 +731,7 @@ export circuit sendWithdraw(requestId: RequestId): [] {
 // or a failed or unviable transaction, moved nothing, so the surrendered amount is
 // re-minted to the caller. mintNonce is caller-chosen and must be random, else no hiding
 // property is guaranteed.
+// Refuses, as the wrong action, a request id that is not a pending withdraw.
 export circuit completeWithdraw(
   requestId: RequestId,
   serializedOutput: Bytes<1>,
@@ -736,6 +739,7 @@ export circuit completeWithdraw(
 ): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalWithdrawMap.member(disclosedId), "Wrong action");
   const record = settleRequest(disclosedId);
   const view = withdrawSettleViews.lookup(disclosedId);
   withdrawSettleViews.remove(disclosedId);
@@ -878,9 +882,11 @@ export circuit sendApprove(requestId: RequestId): [] {
 
 // Settles an approval on any verdict: it surrendered nothing, so every verdict only closes
 // the request. Requester-gated (the deployer who started it).
+// Refuses, as the wrong action, a request id that is not a pending approve.
 export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<1>): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
   const record = settleRequest(disclosedId);
   bidirectionalApproveMap.remove(disclosedId);
 
@@ -1001,6 +1007,7 @@ export circuit sendSupply(requestId: RequestId): [] {
 // underlying amount is re-minted. The fee is kept either way, and either mint goes to the
 // caller. mintNonce is caller-chosen and must be random, else no hiding property is
 // guaranteed.
+// Refuses, as the wrong action, a request id that is not a pending supply.
 export circuit completeSupply(
   requestId: RequestId,
   serializedOutput: Bytes<32>,
@@ -1008,6 +1015,7 @@ export circuit completeSupply(
 ): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalSupplyMap.member(disclosedId), "Wrong action");
   const record = settleRequest(disclosedId);
   const view = supplySettleViews.lookup(disclosedId);
   supplySettleViews.remove(disclosedId);
@@ -1148,6 +1156,7 @@ export circuit sendRedeem(requestId: RequestId): [] {
 // surrendered shares are re-minted. The fee is kept either way, and either mint goes to the
 // caller. mintNonce is caller-chosen and must be random, else no hiding property is
 // guaranteed.
+// Refuses, as the wrong action, a request id that is not a pending redeem.
 export circuit completeRedeem(
   requestId: RequestId,
   serializedOutput: Bytes<32>,
@@ -1155,6 +1164,7 @@ export circuit completeRedeem(
 ): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
+  assert(bidirectionalRedeemMap.member(disclosedId), "Wrong action");
   const record = settleRequest(disclosedId);
   const view = redeemSettleViews.lookup(disclosedId);
   redeemSettleViews.remove(disclosedId);
