@@ -4,10 +4,11 @@ import { addressBytes } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { stripTrailingSlashes, type TronFunder, tronFunder } from "./tron-http.ts";
 
-/** The Tron node, accounts and token the end-to-end suite reads from its env. */
+/** The Tron node, accounts and tokens the end-to-end suite reads from its env. */
 export interface TronContext {
   readonly tronRpcUrl: string;
   readonly trc20Address: Uint8Array;
+  readonly shareTokenAddress: Uint8Array;
   readonly tronUserAddress: TronAddress;
   readonly tronVaultAddress: TronAddress;
   readonly mpcRootPublicKey: string;
@@ -58,6 +59,7 @@ export async function createTronContext(env: NodeJS.ProcessEnv): Promise<TronCon
   return {
     tronRpcUrl: requireEnv(env, "TRON_RPC_URL"),
     trc20Address: addressBytes(requireEnv(env, "TRC20_ADDRESS")),
+    shareTokenAddress: addressBytes(requireEnv(env, "TRON_LEND_SHARE_TOKEN")),
     tronUserAddress: { bytes: userBytes, base58: requireEnv(env, "TRON_USER_ADDRESS") },
     tronVaultAddress: { bytes: vaultBytes, base58: requireEnv(env, "TRON_VAULT_ADDRESS") },
     mpcRootPublicKey: requireEnv(env, "MPC_SECP256K1_PUBKEY"),
