@@ -40,23 +40,36 @@ import {
   attest,
   burnAndFee,
   bytes,
+  CALLER_MINTED,
   coinsMinted,
   colourOf,
-  CPK,
   deployInitialisedVault,
   deployVault,
+  DISTINCT_FEE_LIMITS,
   flush,
+  INT64_MAX,
   ledgerOf,
+  MINT_NONCE,
   MPC_KEY_VERSION,
   only,
   OTHER_SECRET_KEY,
+  OUTPUT_EMPTY,
+  OUTPUT_FALSE,
+  OUTPUT_IGNORED_AMOUNT,
+  OUTPUT_IGNORED_BOOL,
+  OUTPUT_TRUE,
   respond,
   SECRET_KEY,
   SIGNET_ADDRESS,
+  TRON_ATTESTED_HEIGHT,
   TRON_START_HEIGHT,
+  UINT64_MAX,
+  UNKNOWN_REQUEST_ID,
+  UNSHIFTED,
   VAULT_ADDRESS,
   VAULT_TRON,
   type VaultContext,
+  WINDOW,
   zswapOutputs,
 } from "./vault-simulator.ts";
 
@@ -818,7 +831,7 @@ describe("startSupply", () => {
       await contract.circuits.completeSupply(
         copyAttested,
         copy.requestId,
-        OUTPUT_IGNORED,
+        OUTPUT_IGNORED_AMOUNT,
         MINT_NONCE,
       )
     ).context;
@@ -931,7 +944,12 @@ describe("completeSupply", () => {
         respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
-        await contract.circuits.completeSupply(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+        await contract.circuits.completeSupply(
+          attested,
+          requestId,
+          OUTPUT_IGNORED_AMOUNT,
+          MINT_NONCE,
+        )
       ).context;
       expect(coinsMinted(attested, settled)).toEqual([
         {
@@ -952,7 +970,7 @@ describe("completeSupply", () => {
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.executed,
       queuedKind: OutputKind.unviable,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
@@ -960,7 +978,7 @@ describe("completeSupply", () => {
       height: TRON_START_HEIGHT - 1n,
       outputKind: OutputKind.executed,
       queuedKind: OutputKind.unviable,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
@@ -968,7 +986,7 @@ describe("completeSupply", () => {
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.failed,
       queuedKind: OutputKind.unviable,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
@@ -1054,7 +1072,7 @@ describe("completeSupply", () => {
       contract.circuits.completeSupply(
         asCaller(attested, OTHER_SECRET_KEY),
         requestId,
-        OUTPUT_IGNORED,
+        OUTPUT_IGNORED_AMOUNT,
         MINT_NONCE,
       ),
     ).rejects.toThrow(/Not the requester/);
@@ -1069,17 +1087,17 @@ describe("completeSupply", () => {
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
-      await contract.circuits.completeSupply(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      await contract.circuits.completeSupply(attested, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE)
     ).context;
     await expect(
-      contract.circuits.completeSupply(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeSupply(settled, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE),
     ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.completeSupply(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeSupply(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED_AMOUNT, MINT_NONCE),
     ).rejects.toThrow(/Not initialised/);
   });
 });
@@ -1414,7 +1432,12 @@ describe("completeRedeem", () => {
         respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
-        await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+        await contract.circuits.completeRedeem(
+          attested,
+          requestId,
+          OUTPUT_IGNORED_AMOUNT,
+          MINT_NONCE,
+        )
       ).context;
       expect(coinsMinted(attested, settled)).toEqual([
         {
@@ -1441,7 +1464,7 @@ describe("completeRedeem", () => {
     );
     const attested = await flush(contract, queued, { requestIds: [], attestationIds: [requestId] });
     const settled = (
-      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE)
     ).context;
     expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([
       { nonce: MINT_NONCE, color: SHARE_COLOUR, value: REDEEM_SHARES },
@@ -1499,7 +1522,7 @@ describe("completeRedeem", () => {
       contract.circuits.completeRedeem(
         asCaller(attested, OTHER_SECRET_KEY),
         requestId,
-        OUTPUT_IGNORED,
+        OUTPUT_IGNORED_AMOUNT,
         MINT_NONCE,
       ),
     ).rejects.toThrow(/Not the requester/);
@@ -1514,17 +1537,17 @@ describe("completeRedeem", () => {
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
-      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      await contract.circuits.completeRedeem(attested, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE)
     ).context;
     await expect(
-      contract.circuits.completeRedeem(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeRedeem(settled, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE),
     ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.completeRedeem(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeRedeem(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED_AMOUNT, MINT_NONCE),
     ).rejects.toThrow(/Not initialised/);
   });
 });
@@ -1538,7 +1561,6 @@ const UNLISTED_TOKEN = bytes(20, 0x99);
 const ZERO_ADDRESS = new Uint8Array(20);
 const SHARE_FACTOR = 10n ** 12n;
 const UNDERLYING_FACTOR = 10n ** 3n;
-const UNSHIFTED = 1n;
 const SHARE_COLOUR = colourOf(pureCircuits.coinColour(SHARE_TOKEN, SHARE_FACTOR));
 const UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(UNDERLYING, UNDERLYING_FACTOR));
 const PLAIN_UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNSHIFTED));
@@ -1547,29 +1569,12 @@ const UNDERLYING_FEES: TokenFees = { withdraw: 13n, supply: 19n, redeem: 23n };
 const SHARE_FEES: TokenFees = { withdraw: 3n, supply: 7n, redeem: 11n };
 
 const MIN_SUPPLY = 1_000_000n;
-const UINT64_MAX = 18446744073709551615n;
-const INT64_MAX = 9223372036854775807n;
-const TRON_ATTESTED_HEIGHT = TRON_START_HEIGHT + 1n;
-const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
 // The fee limits initialise sets, in sun.
 const DEFAULT_FEE_LIMITS: VaultFeeLimits = {
   withdraw: 100_000_000n,
   approve: 50_000_000n,
   supply: 150_000_000n,
   redeem: 150_000_000n,
-};
-const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
-  withdraw: 11_000_000n,
-  approve: 22_000_000n,
-  supply: 33_000_000n,
-  redeem: 44_000_000n,
-};
-
-const WINDOW: TxWindow = {
-  refBlockBytes: Uint8Array.of(0x12, 0x34),
-  refBlockHash: bytes(8, 0x56),
-  timestamp: 1_700_000_000_000n,
-  expiration: 1_700_003_600_000n,
 };
 
 const SUPPLY_AMOUNT = 100_000_000n;
@@ -1598,19 +1603,6 @@ const REDEEM_COPY_COIN: EncodedShieldedCoinInfo = { ...REDEEM_COIN, nonce: bytes
 // The assets a redeem returns, in underlying base units, and their floor in coin units.
 const REDEEM_ASSETS = 100_712_345_678n;
 const REDEEM_ASSET_UNITS = 100_712_345n;
-
-const MINT_NONCE = bytes(32, 0x2e);
-const OUTPUT_EMPTY = new Uint8Array(0);
-const OUTPUT_TRUE = Uint8Array.of(1);
-const OUTPUT_FALSE = Uint8Array.of(0);
-// What a caller presents for an output the complete does not read.
-const OUTPUT_IGNORED_BOOL = new Uint8Array(1);
-const OUTPUT_IGNORED = new Uint8Array(32);
-const CALLER_MINTED = {
-  is_left: true,
-  left: { bytes: hexToBytes(CPK) },
-  right: { bytes: new Uint8Array(32) },
-};
 
 /** The respond bytes the MPC attests for a supply that minted `shares` share base units. */
 function sharesOutput(shares: bigint): Uint8Array {

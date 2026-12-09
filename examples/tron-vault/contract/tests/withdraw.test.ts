@@ -25,34 +25,51 @@ import {
   type TxWindow,
   VAULT_PATH_BYTES,
   VAULT_WITHDRAW_REQUESTS_PATH,
-  type VaultFeeLimits,
   type VaultPrivateState,
   type WithdrawRequest,
 } from "../src/index.ts";
 import {
+  AMOUNT,
   asCaller,
   attest,
   burnAndFee,
   bytes,
+  CALLER_MINTED,
   coinsMinted,
   colourOf,
-  CPK,
   deployInitialisedVault,
   deployVault,
+  DEST_TRON,
+  DISTINCT_FEE_LIMITS,
   FEE_RECIPIENT_COIN_KEY,
   flush,
+  INT64_MAX,
   ledgerOf,
+  MINT_NONCE,
   MPC_KEY_VERSION,
   only,
   OTHER_SECRET_KEY,
+  OUTPUT_EMPTY,
+  OUTPUT_FALSE,
+  OUTPUT_IGNORED_BOOL,
+  OUTPUT_TRUE,
   respond,
   SECRET_KEY,
   SIGNET_ADDRESS,
   TOKEN_FEES,
+  TRC20,
+  TRC20_COLOUR,
+  TRON_ATTESTED_HEIGHT,
   TRON_START_HEIGHT,
+  UINT64_MAX,
+  UNKNOWN_REQUEST_ID,
+  UNSHIFTED,
   USDT,
   VAULT_ADDRESS,
   type VaultContext,
+  WINDOW,
+  WITHDRAW,
+  WITHDRAW_COIN,
 } from "./vault-simulator.ts";
 
 describe("withdraw round trip", () => {
@@ -496,7 +513,7 @@ describe("startWithdraw", () => {
       await contract.circuits.completeWithdraw(
         copyAttested,
         copy.requestId,
-        OUTPUT_IGNORED,
+        OUTPUT_IGNORED_BOOL,
         MINT_NONCE,
       )
     ).context;
@@ -601,7 +618,7 @@ describe("completeWithdraw", () => {
       coin: WITHDRAW_COIN,
       outputKind: OutputKind.failed,
       signedOutput: OUTPUT_EMPTY,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       refunds: true,
     },
     {
@@ -610,7 +627,7 @@ describe("completeWithdraw", () => {
       coin: WITHDRAW_COIN,
       outputKind: OutputKind.unviable,
       signedOutput: OUTPUT_EMPTY,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       refunds: true,
     },
     {
@@ -637,7 +654,7 @@ describe("completeWithdraw", () => {
       coin: USDT_COIN,
       outputKind: OutputKind.failed,
       signedOutput: OUTPUT_EMPTY,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       refunds: true,
     },
     {
@@ -646,7 +663,7 @@ describe("completeWithdraw", () => {
       coin: USDT_COIN,
       outputKind: OutputKind.unviable,
       signedOutput: OUTPUT_EMPTY,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       refunds: true,
     },
   ];
@@ -659,7 +676,7 @@ describe("completeWithdraw", () => {
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.executed,
       signedOutput: OUTPUT_TRUE,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       queuedKind: OutputKind.unviable,
       refunds: true,
     },
@@ -668,7 +685,7 @@ describe("completeWithdraw", () => {
       height: TRON_START_HEIGHT - 1n,
       outputKind: OutputKind.executed,
       signedOutput: OUTPUT_TRUE,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       queuedKind: OutputKind.unviable,
       refunds: true,
     },
@@ -677,7 +694,7 @@ describe("completeWithdraw", () => {
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.failed,
       signedOutput: OUTPUT_EMPTY,
-      presentedOutput: OUTPUT_IGNORED,
+      presentedOutput: OUTPUT_IGNORED_BOOL,
       queuedKind: OutputKind.unviable,
       refunds: true,
     },
@@ -807,7 +824,7 @@ describe("completeWithdraw", () => {
       contract.circuits.completeWithdraw(
         asCaller(attested, OTHER_SECRET_KEY),
         requestId,
-        OUTPUT_IGNORED,
+        OUTPUT_IGNORED_BOOL,
         MINT_NONCE,
       ),
     ).rejects.toThrow(/Not the requester/);
@@ -828,10 +845,10 @@ describe("completeWithdraw", () => {
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
-      await contract.circuits.completeWithdraw(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+      await contract.circuits.completeWithdraw(attested, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE)
     ).context;
     await expect(
-      contract.circuits.completeWithdraw(settled, requestId, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeWithdraw(settled, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE),
     ).rejects.toThrow(/Wrong action/);
   });
 
@@ -851,14 +868,14 @@ describe("completeWithdraw", () => {
       )
     ).context;
     await expect(
-      contract.circuits.completeWithdraw(queued, requestId, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeWithdraw(queued, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE),
     ).rejects.toThrow(/Attestation not flushed/);
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.completeWithdraw(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED, MINT_NONCE),
+      contract.circuits.completeWithdraw(ctx, UNKNOWN_REQUEST_ID, OUTPUT_IGNORED_BOOL, MINT_NONCE),
     ).rejects.toThrow(/Not initialised/);
   });
 });
@@ -978,7 +995,12 @@ describe("withdraw of a shifted token", () => {
         respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
-        await contract.circuits.completeWithdraw(attested, requestId, OUTPUT_IGNORED, MINT_NONCE)
+        await contract.circuits.completeWithdraw(
+          attested,
+          requestId,
+          OUTPUT_IGNORED_BOOL,
+          MINT_NONCE,
+        )
       ).context;
       expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([
         { nonce: MINT_NONCE, color: SHIFTED_COLOUR, value: AMOUNT },
@@ -987,62 +1009,23 @@ describe("withdraw of a shifted token", () => {
   );
 });
 
-const TRC20 = bytes(20, 0x7a);
 const UNLISTED_TRC20 = bytes(20, 0x99);
 // Tokens whose coins count 10^12 and 10^6 base units each.
 const SHIFTED_TRC20 = bytes(20, 0x5a);
 const MICRO_SHIFTED_TRC20 = bytes(20, 0x6b);
-const UNSHIFTED = 1n;
 const SHIFT_6 = 10n ** 6n;
 const SHIFT_12 = 10n ** 12n;
-const TRC20_COLOUR = colourOf(pureCircuits.tokenDomainSeparator(TRC20));
 const USDT_COLOUR = colourOf(pureCircuits.tokenDomainSeparator(USDT));
 const SHIFTED_COLOUR = colourOf(pureCircuits.coinColour(SHIFTED_TRC20, SHIFT_12));
-const DEST_TRON = bytes(20, 0x77);
-const AMOUNT = 1_000_000n;
-const UINT64_MAX = 18446744073709551615n;
-const INT64_MAX = 9223372036854775807n;
-const TRON_ATTESTED_HEIGHT = TRON_START_HEIGHT + 1n;
-const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
 // The withdraw fee limit initialise sets: 100 TRX in sun.
 const DEFAULT_WITHDRAW_FEE_LIMIT = 100_000_000n;
-const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
-  withdraw: 11_000_000n,
-  approve: 22_000_000n,
-  supply: 33_000_000n,
-  redeem: 44_000_000n,
-};
 
-const WINDOW: TxWindow = {
-  refBlockBytes: Uint8Array.of(0x12, 0x34),
-  refBlockHash: bytes(8, 0x56),
-  timestamp: 1_700_000_000_000n,
-  expiration: 1_700_003_600_000n,
-};
-const WITHDRAW: WithdrawRequest = { tokenAddress: TRC20, amount: AMOUNT, destAddress: DEST_TRON };
 const USDT_WITHDRAW: WithdrawRequest = { ...WITHDRAW, tokenAddress: USDT };
 const SHIFTED_WITHDRAW: WithdrawRequest = { ...WITHDRAW, tokenAddress: SHIFTED_TRC20 };
-const WITHDRAW_COIN: EncodedShieldedCoinInfo = {
-  nonce: bytes(32, 0x0c),
-  color: TRC20_COLOUR,
-  value: AMOUNT + TOKEN_FEES.withdraw,
-};
 // Another caller's coin for the same withdraw.
 const COPY_COIN: EncodedShieldedCoinInfo = { ...WITHDRAW_COIN, nonce: bytes(32, 0x0d) };
 const USDT_COIN: EncodedShieldedCoinInfo = { ...WITHDRAW_COIN, color: USDT_COLOUR };
 const SHIFTED_COIN: EncodedShieldedCoinInfo = { ...WITHDRAW_COIN, color: SHIFTED_COLOUR };
-
-const MINT_NONCE = bytes(32, 0x2e);
-const OUTPUT_EMPTY = new Uint8Array(0);
-const OUTPUT_TRUE = Uint8Array.of(1);
-const OUTPUT_FALSE = Uint8Array.of(0);
-// What a caller presents for an output the complete does not read.
-const OUTPUT_IGNORED = new Uint8Array(1);
-const CALLER_MINTED = {
-  is_left: true,
-  left: { bytes: hexToBytes(CPK) },
-  right: { bytes: new Uint8Array(32) },
-};
 
 /** The vault initialised, with every token the withdraw tests use listed. */
 async function deployListedVault(): Promise<{
