@@ -23,7 +23,11 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { broadcastTron } from "../src/flows/broadcast-tron.ts";
 import { completeDeposit } from "../src/flows/complete-deposit.ts";
-import { pollAttestation, type RespondOutcome } from "../src/flows/poll-attestation.ts";
+import {
+  ExpectedOutput,
+  pollAttestation,
+  type RespondOutcome,
+} from "../src/flows/poll-attestation.ts";
 import {
   pollSignedTransaction,
   type SignedTransaction,
@@ -186,6 +190,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         pollAttestation(context, t, {
           requestId,
           requestsPath: VAULT_DEPOSIT_REQUESTS_PATH,
+          expectedOutput: ExpectedOutput.TransferResult,
           intervalMs: 1000,
           timeoutMs: POLL_TIMEOUT_MS,
         }),
