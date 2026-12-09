@@ -1,6 +1,7 @@
 import {
   CompactTypeBytes,
   CompactTypeVector,
+  keccak256,
   transientHash,
   upgradeFromTransient,
 } from "@midnight-ntwrk/compact-runtime";
@@ -35,6 +36,19 @@ describe("initialise", () => {
     expect(state.mpcKeyVersion).toBe(MPC_KEY_VERSION);
     expect(state.lastSeen).toBe(TRON_START_HEIGHT);
     expect(state.usdtAddress).toEqual(USDT);
+  });
+
+  it("stores the fee recipient and the default fee limits in sun", async () => {
+    const { ctx } = await deployInitialisedVault();
+    const state = ledgerOf(ctx);
+    expect(state.feeRecipientCoinPublicKey).toEqual(FEE_RECIPIENT_COIN_KEY);
+    expect(state.feeRecipientEncryptionPublicKey).toEqual(FEE_RECIPIENT_ENCRYPTION_KEY);
+    expect(state.vaultFeeLimits).toEqual({
+      withdraw: 100_000_000n,
+      approve: 50_000_000n,
+      supply: 150_000_000n,
+      redeem: 150_000_000n,
+    });
   });
 
   it("runs once", async () => {
@@ -159,6 +173,175 @@ describe("addAllowedToken", () => {
   });
 });
 
+describe("setTokenFees", () => {
+  const REPRICED_FEES = { withdraw: 101n, supply: 107n, redeem: 109n };
+
+  it.each([
+    { name: "an unshifted", factor: UNSHIFTED },
+    { name: "a shifted", factor: SHIFT_12 },
+  ])("reprices $name token and keeps its factor and colour", async ({ factor }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, factor))
+      .context;
+    const repriced = (await contract.circuits.setTokenFees(listed, TOKEN, REPRICED_FEES)).context;
+    expect(ledgerOf(repriced).allowedTokens.lookup(TOKEN)).toEqual({
+      fees: REPRICED_FEES,
+      factor,
+      colour: pureCircuits.coinColour(TOKEN, factor),
+    });
+  });
+
+  it("refuses a token the vault does not allow", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED))
+      .context;
+    await expect(
+      contract.circuits.setTokenFees(listed, OTHER_TOKEN, REPRICED_FEES),
+    ).rejects.toThrow(/Token not allowed/);
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED))
+      .context;
+    await expect(
+      contract.circuits.setTokenFees(asCaller(listed, OTHER_SECRET_KEY), TOKEN, REPRICED_FEES),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.setTokenFees(ctx, TOKEN, REPRICED_FEES)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
+describe("setFeeRecipient", () => {
+  const OTHER_RECIPIENT_COIN_KEY = { bytes: bytes(32, 0xfc) };
+  const OTHER_RECIPIENT_ENCRYPTION_KEY = bytes(32, 0xfb);
+
+  it("moves the fee recipient", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const moved = (
+      await contract.circuits.setFeeRecipient(
+        ctx,
+        OTHER_RECIPIENT_COIN_KEY,
+        OTHER_RECIPIENT_ENCRYPTION_KEY,
+      )
+    ).context;
+    const state = ledgerOf(moved);
+    expect(state.feeRecipientCoinPublicKey).toEqual(OTHER_RECIPIENT_COIN_KEY);
+    expect(state.feeRecipientEncryptionPublicKey).toEqual(OTHER_RECIPIENT_ENCRYPTION_KEY);
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.setFeeRecipient(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        OTHER_RECIPIENT_COIN_KEY,
+        OTHER_RECIPIENT_ENCRYPTION_KEY,
+      ),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(
+      contract.circuits.setFeeRecipient(
+        ctx,
+        OTHER_RECIPIENT_COIN_KEY,
+        OTHER_RECIPIENT_ENCRYPTION_KEY,
+      ),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+describe("setFeeLimits", () => {
+  const INT64_MAX = 9223372036854775807n;
+  const NEW_FEE_LIMITS = {
+    withdraw: 110_000_000n,
+    approve: 60_000_000n,
+    supply: 160_000_000n,
+    redeem: 170_000_000n,
+  };
+
+  it.each([
+    { name: "new limits", limits: NEW_FEE_LIMITS },
+    {
+      name: "the int64 maximum for every action",
+      limits: { withdraw: INT64_MAX, approve: INT64_MAX, supply: INT64_MAX, redeem: INT64_MAX },
+    },
+  ])("stores $name", async ({ limits }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const next = (await contract.circuits.setFeeLimits(ctx, limits)).context;
+    expect(ledgerOf(next).vaultFeeLimits).toEqual(limits);
+  });
+
+  it.each([
+    {
+      name: "a zero withdraw",
+      limits: { ...NEW_FEE_LIMITS, withdraw: 0n },
+      throws: /Fee limit must be positive/,
+    },
+    {
+      name: "a zero approve",
+      limits: { ...NEW_FEE_LIMITS, approve: 0n },
+      throws: /Fee limit must be positive/,
+    },
+    {
+      name: "a zero supply",
+      limits: { ...NEW_FEE_LIMITS, supply: 0n },
+      throws: /Fee limit must be positive/,
+    },
+    {
+      name: "a zero redeem",
+      limits: { ...NEW_FEE_LIMITS, redeem: 0n },
+      throws: /Fee limit must be positive/,
+    },
+    {
+      name: "a withdraw above int64",
+      limits: { ...NEW_FEE_LIMITS, withdraw: INT64_MAX + 1n },
+      throws: /Fee limit exceeds int64/,
+    },
+    {
+      name: "an approve above int64",
+      limits: { ...NEW_FEE_LIMITS, approve: INT64_MAX + 1n },
+      throws: /Fee limit exceeds int64/,
+    },
+    {
+      name: "a supply above int64",
+      limits: { ...NEW_FEE_LIMITS, supply: INT64_MAX + 1n },
+      throws: /Fee limit exceeds int64/,
+    },
+    {
+      name: "a redeem above int64",
+      limits: { ...NEW_FEE_LIMITS, redeem: INT64_MAX + 1n },
+      throws: /Fee limit exceeds int64/,
+    },
+  ])("refuses $name fee limit and keeps the defaults", async ({ limits, throws }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const defaults = ledgerOf(ctx).vaultFeeLimits;
+    await expect(contract.circuits.setFeeLimits(ctx, limits)).rejects.toThrow(throws);
+    expect(ledgerOf(ctx).vaultFeeLimits).toEqual(defaults);
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.setFeeLimits(asCaller(ctx, OTHER_SECRET_KEY), NEW_FEE_LIMITS),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.setFeeLimits(ctx, NEW_FEE_LIMITS)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
 describe("coinColour", () => {
   // The definitions recomputed with the runtime's own transientHash: a change to a tag, an
   // input or their order renames coins already minted.
@@ -197,7 +380,7 @@ describe("coinColour", () => {
   });
 });
 
-describe("baseOfUnits", () => {
+describe("baseOfUnits and unitsOfBaseFloor", () => {
   it.each([
     { name: "an unshifted amount", units: AMOUNT, factor: UNSHIFTED, base: AMOUNT },
     { name: "a 10^12 shift", units: AMOUNT, factor: SHIFT_12, base: AMOUNT * SHIFT_12 },
@@ -209,6 +392,105 @@ describe("baseOfUnits", () => {
     },
   ])("scales $name to base units", ({ units, factor, base }) => {
     expect(pureCircuits.baseOfUnits(units, factor)).toBe(base);
+  });
+
+  it.each([
+    { name: "an exact multiple", base: 5n * SHIFT_12, q: 5n },
+    { name: "the largest remainder", base: 6n * SHIFT_12 - 1n, q: 5n },
+    { name: "a base below one unit", base: SHIFT_12 - 1n, q: 0n },
+    { name: "the Uint<64> maximum quotient", base: UINT64_MAX * SHIFT_12 + 1n, q: UINT64_MAX },
+  ])("unitsOfBaseFloor accepts the floor quotient of $name", ({ base, q }) => {
+    expect(pureCircuits.unitsOfBaseFloor(base, SHIFT_12, q)).toBe(q);
+  });
+
+  it.each([
+    {
+      name: "one too large",
+      base: 5n * SHIFT_12,
+      factor: SHIFT_12,
+      q: 6n,
+      throws: /Quotient too large/,
+    },
+    {
+      name: "short by one whole factor",
+      base: 5n * SHIFT_12,
+      factor: SHIFT_12,
+      q: 4n,
+      throws: /Quotient too small/,
+    },
+    {
+      name: "one too small",
+      base: 6n * SHIFT_12 - 1n,
+      factor: SHIFT_12,
+      q: 4n,
+      throws: /Quotient too small/,
+    },
+    {
+      name: "unshifted one too large",
+      base: AMOUNT,
+      factor: UNSHIFTED,
+      q: AMOUNT + 1n,
+      throws: /Quotient too large/,
+    },
+    {
+      name: "unshifted one too small",
+      base: AMOUNT,
+      factor: UNSHIFTED,
+      q: AMOUNT - 1n,
+      throws: /Quotient too small/,
+    },
+  ])("unitsOfBaseFloor refuses a quotient $name", ({ base, factor, q, throws }) => {
+    expect(() => pureCircuits.unitsOfBaseFloor(base, factor, q)).toThrow(throws);
+  });
+});
+
+describe("feeMintNonce", () => {
+  const COIN_NONCE = bytes(32, 0x0c);
+
+  // The definition recomputed with the runtime's own transientHash: a change to the tag or
+  // the input order renames every fee coin minted afterwards.
+  it("is hash(vault:fee:, coin nonce)", () => {
+    const hashType = new CompactTypeVector(2, new CompactTypeBytes(32));
+    expect(pureCircuits.feeMintNonce(COIN_NONCE)).toEqual(
+      upgradeFromTransient(transientHash(hashType, [padded("vault:fee:"), COIN_NONCE])),
+    );
+  });
+
+  it("differs between two coin nonces and from the nonce itself", () => {
+    const nonce = pureCircuits.feeMintNonce(COIN_NONCE);
+    expect(nonce).not.toEqual(pureCircuits.feeMintNonce(bytes(32, 0x0d)));
+    expect(nonce).not.toEqual(COIN_NONCE);
+  });
+});
+
+describe("Tron call encoding", () => {
+  it.each([
+    { signature: "transfer(address,uint256)", selector: pureCircuits.transferSelector() },
+    { signature: "approve(address,uint256)", selector: pureCircuits.approveSelector() },
+    { signature: "deposit(uint256,address)", selector: pureCircuits.depositSelector() },
+    { signature: "redeem(uint256,address,address)", selector: pureCircuits.redeemSelector() },
+  ])("the $signature selector is its keccak's first four bytes", ({ signature, selector }) => {
+    const text = new TextEncoder().encode(signature);
+    expect(selector).toEqual(keccak256(new CompactTypeBytes(text.length), text).subarray(0, 4));
+  });
+
+  it.each([
+    {
+      name: "supplyOutputSchema is the deposit's shares",
+      schema: pureCircuits.supplyOutputSchema(),
+      json: '[{"name":"shares","type":"uint256"}]',
+    },
+    {
+      name: "redeemOutputSchema is the redeem's assets",
+      schema: pureCircuits.redeemOutputSchema(),
+      json: '[{"name":"assets","type":"uint256"}]',
+    },
+  ])("$name", ({ schema, json }) => {
+    expect(schema).toEqual(new TextEncoder().encode(json));
+  });
+
+  it("unlimitedAllowance is the Uint<128> maximum", () => {
+    expect(pureCircuits.unlimitedAllowance()).toBe(2n ** 128n - 1n);
   });
 });
 
