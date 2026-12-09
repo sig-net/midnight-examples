@@ -1,6 +1,6 @@
-// `addAllowedToken`: the deployer lists each TRC-20 `TRON_ALLOWED_TOKENS` names, with its factor.
-// A listing is permanent and its factor fixed, so a token already listed is skipped, and one
-// listed with another factor fails the run before any call.
+// `addAllowedToken`: the deployer lists each TRC-20 `TRON_ALLOWED_TOKENS` names, with its fees and
+// its factor. A listing is permanent and its factor fixed, so a token already listed is skipped,
+// and one listed with another factor fails the run before any call.
 
 import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
 import { bytesToHex } from "@sig-net/midnight";
@@ -12,6 +12,7 @@ import {
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
+import { feeRunSettings, formatTokenFees } from "./fee-config.ts";
 import {
   assertUsdtSealedIfAllowed,
   resolveTokenListings,
@@ -20,8 +21,9 @@ import {
 
 /**
  * Join a deployed vault as the deployer and list every TRC-20 `TRON_ALLOWED_TOKENS` names that
- * it does not list yet, with the factor `TRON_TOKEN_FACTORS` gives it (1 when unnamed). An empty
- * list starts no wallet.
+ * it does not list yet, with the fees `VAULT_TOKEN_FEES` or the flat `VAULT_FEE_*` variables give
+ * it in coin units and the factor `TRON_TOKEN_FACTORS` gives it (1 when unnamed). An empty list
+ * starts no wallet.
  *
  * @param env - The environment: everything {@link withDeployerVault} and
  *   {@link resolveTokenListings} read. Defaults to `process.env`.
@@ -56,6 +58,7 @@ export async function addAllowedTokensToVault(
     {
       TRON_ALLOWED_TOKENS: [...tokens.keys()].join(","),
       TRON_TOKEN_FACTORS: envOrUndefined(env, "TRON_TOKEN_FACTORS"),
+      ...feeRunSettings(env),
     },
     (vault, publicDataProvider) =>
       addAllowedTokensToVaultContract(vault, publicDataProvider, vaultContractAddress, tokens),
@@ -86,7 +89,7 @@ export async function addAllowedTokensToVaultContract(
     throw new Error("the vault is not initialised: run `yarn initialise:tron-vault` first");
   }
   assertUsdtSealedIfAllowed(Array.from(tokens.keys()), `0x${bytesToHex(state.usdtAddress)}`);
-  for (const [token, factor] of tokens) {
+  for (const [token, { factor }] of tokens) {
     const tokenBytes = addressBytes(token);
     if (!state.allowedTokens.member(tokenBytes)) continue;
     const listed = state.allowedTokens.lookup(tokenBytes).factor;
@@ -98,14 +101,17 @@ export async function addAllowedTokensToVaultContract(
     }
   }
   const added: string[] = [];
-  for (const [token, factor] of tokens) {
+  for (const [token, { fees, factor }] of tokens) {
     const tokenBytes = addressBytes(token);
     if (state.allowedTokens.member(tokenBytes)) {
       console.log(`TRC-20 ${token} is already allowed, skipping`);
       continue;
     }
-    const result = await vault.callTx.addAllowedToken(tokenBytes, factor);
-    console.log(`allowed TRC-20 ${token} (factor ${String(factor)}) in tx ${result.public.txId}`);
+    const result = await vault.callTx.addAllowedToken(tokenBytes, fees, factor);
+    console.log(
+      `allowed TRC-20 ${token} (factor ${String(factor)}, fees ${formatTokenFees(fees)} coin ` +
+        `units) in tx ${result.public.txId}`,
+    );
     added.push(token);
   }
   return added;

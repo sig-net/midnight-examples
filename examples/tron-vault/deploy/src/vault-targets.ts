@@ -1,5 +1,6 @@
 // What the vault is configured against on Tron, resolved from the environment: the start
-// height and the USDT address `initialise` seals, and the TRC-20s `addAllowedToken` lists.
+// height and the USDT address `initialise` seals, and the TRC-20s `addAllowedToken` lists with
+// their fees and factors.
 
 import { bytesToHex, tronAddressFromBase58 } from "@sig-net/midnight";
 import {
@@ -8,7 +9,9 @@ import {
   MidnightNetwork,
   type NetworkId,
 } from "@sig-net/midnight-contract-deploy";
-import { addressBytes } from "@sig-net/midnight-examples-tron-vault-contract";
+import { addressBytes, type TokenFees } from "@sig-net/midnight-examples-tron-vault-contract";
+
+import { resolveTokenFeesFor } from "./fee-config.ts";
 
 /**
  * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: an attestation at
@@ -184,24 +187,40 @@ function parseTokenFactor(label: string, value: unknown): bigint {
   return factor;
 }
 
-/** Each listed TRC-20's factor, keyed by its 20-byte form as lowercased 0x hex, in listed order. */
-export type TokenListings = ReadonlyMap<string, bigint>;
+/**
+ * A TRC-20's listing, as `addAllowedToken` records it: its fees, and the factor, fixed at
+ * listing, that one coin unit counts in the token's base units.
+ */
+export interface TokenListing {
+  /** The per-action fees, in the token's coin units. */
+  readonly fees: TokenFees;
+  /** Base units per coin unit: 10^s, 1 for an unshifted token. */
+  readonly factor: bigint;
+}
+
+/** Each listed TRC-20's listing, keyed by its 20-byte form as lowercased 0x hex, in listed order. */
+export type TokenListings = ReadonlyMap<string, TokenListing>;
 
 /**
- * Resolve the listing of every TRC-20 `TRON_ALLOWED_TOKENS` lists: its factor from
- * `TRON_TOKEN_FACTORS`, 1 when the map leaves it out. A factor is fixed at listing, so a factor
- * naming a token the list leaves out (a mistyped key) is refused.
+ * Resolve the listing of every TRC-20 `TRON_ALLOWED_TOKENS` lists: its fees from
+ * `VAULT_TOKEN_FEES` or the flat `VAULT_FEE_*` values (see {@link resolveTokenFeesFor}), and its
+ * factor from `TRON_TOKEN_FACTORS`, 1 when the map leaves it out. A factor is fixed at listing,
+ * so a factor naming a token the list leaves out (a mistyped key) is refused, and so is a list
+ * naming `TRON_LEND_SHARE_TOKEN` without a factor for it.
  *
- * @param env - The environment to read the list and the factors from.
- * @returns Each listed token's factor, in listed order.
- * @throws {Error} If the list or the factors are malformed (see {@link resolveAllowedTokens} and
- *   {@link resolveTokenFactors}), or the list names tokens and a factor names one it leaves out.
+ * @param env - The environment to read the list, the fees, the factors and
+ *   `TRON_LEND_SHARE_TOKEN` from.
+ * @returns Each listed token's listing, in listed order.
+ * @throws {Error} If the list, the fees or the factors are malformed (see
+ *   {@link resolveAllowedTokens}, {@link resolveTokenFeesFor} and {@link resolveTokenFactors}),
+ *   the list names tokens and a factor names one it leaves out, or the list names the lend share
+ *   token and no factor does.
  */
 export function resolveTokenListings(env: Record<string, string | undefined>): TokenListings {
   const factors = resolveTokenFactors(env);
-  const listings = new Map<string, bigint>();
-  for (const token of resolveAllowedTokens(env)) {
-    listings.set(token, factors.get(token) ?? 1n);
+  const listings = new Map<string, TokenListing>();
+  for (const [token, fees] of resolveTokenFeesFor(env, resolveAllowedTokens(env))) {
+    listings.set(token, { fees, factor: factors.get(token) ?? 1n });
   }
   if (listings.size > 0) {
     for (const token of factors.keys()) {
@@ -210,6 +229,16 @@ export function resolveTokenListings(env: Record<string, string | undefined>): T
           `TRON_TOKEN_FACTORS names ${token}, which TRON_ALLOWED_TOKENS does not list.`,
         );
       }
+    }
+  }
+  const shareToken = envOrUndefined(env, "TRON_LEND_SHARE_TOKEN");
+  if (shareToken !== undefined) {
+    const token = tokenAddressHex(shareToken);
+    if (listings.has(token) && !factors.has(token)) {
+      throw new Error(
+        `TRON_TOKEN_FACTORS must name TRON_LEND_SHARE_TOKEN ${token}: its factor is fixed at ` +
+          "listing, and at factor 1 an 18-decimal share token's larger supplies cannot settle.",
+      );
     }
   }
   return listings;

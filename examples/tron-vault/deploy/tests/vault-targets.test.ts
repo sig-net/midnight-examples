@@ -231,27 +231,64 @@ describe("resolveTokenFactors", () => {
 });
 
 describe("resolveTokenListings", () => {
-  it("lists each token with its named factor, and factor 1 when unnamed", () => {
+  const FEES = { withdraw: 1n, supply: 2n, redeem: 3n };
+  const FLAT_FEES_SET = { VAULT_FEE_WITHDRAW: "1", VAULT_FEE_SUPPLY: "2", VAULT_FEE_REDEEM: "3" };
+
+  it("lists each token with its fees and named factor, and factor 1 when unnamed", () => {
     const env = {
+      ...FLAT_FEES_SET,
       TRON_ALLOWED_TOKENS: `${USDT_BASE58},${OTHER_TOKEN}`,
       TRON_TOKEN_FACTORS: JSON.stringify({ [OTHER_TOKEN]: "1000000000000" }),
     };
     expect(resolveTokenListings(env)).toEqual(
       new Map([
-        [USDT_HEX, 1n],
-        [OTHER_TOKEN, 1_000_000_000_000n],
+        [USDT_HEX, { fees: FEES, factor: 1n }],
+        [OTHER_TOKEN, { fees: FEES, factor: 1_000_000_000_000n }],
+      ]),
+    );
+  });
+
+  it("lists a token VAULT_TOKEN_FEES prices with its own fees", () => {
+    const env = {
+      ...FLAT_FEES_SET,
+      TRON_ALLOWED_TOKENS: `${USDT_BASE58},${OTHER_TOKEN}`,
+      VAULT_TOKEN_FEES: JSON.stringify({
+        [USDT_BASE58]: { withdraw: "10", supply: "20", redeem: "30" },
+      }),
+    };
+    expect(resolveTokenListings(env)).toEqual(
+      new Map([
+        [USDT_HEX, { fees: { withdraw: 10n, supply: 20n, redeem: 30n }, factor: 1n }],
+        [OTHER_TOKEN, { fees: FEES, factor: 1n }],
       ]),
     );
   });
 
   it("refuses a factor naming a token the list leaves out", () => {
     const env = {
+      ...FLAT_FEES_SET,
       TRON_ALLOWED_TOKENS: USDT_BASE58,
       TRON_TOKEN_FACTORS: JSON.stringify({ [OTHER_TOKEN]: "1000000000000" }),
     };
     expect(() => resolveTokenListings(env)).toThrow(
       `TRON_TOKEN_FACTORS names ${OTHER_TOKEN}, which TRON_ALLOWED_TOKENS does not list.`,
     );
+  });
+
+  it("refuses to list the lend share token with no factor for it", () => {
+    const env = {
+      ...FLAT_FEES_SET,
+      TRON_ALLOWED_TOKENS: `${USDT_BASE58},${OTHER_TOKEN}`,
+      TRON_LEND_SHARE_TOKEN: OTHER_TOKEN,
+    };
+    expect(() => resolveTokenListings(env)).toThrow(
+      `TRON_TOKEN_FACTORS must name TRON_LEND_SHARE_TOKEN ${OTHER_TOKEN}`,
+    );
+  });
+
+  it("refuses an unpriced token on a deployed network with no flat fees", () => {
+    const env = { NETWORK_ID: "preview", TRON_ALLOWED_TOKENS: OTHER_TOKEN };
+    expect(() => resolveTokenListings(env)).toThrow(/VAULT_FEE_WITHDRAW is required on "preview"/);
   });
 
   it("lists nothing for an unset list, whatever factors are named", () => {

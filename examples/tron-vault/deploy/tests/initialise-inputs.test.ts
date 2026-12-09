@@ -6,6 +6,11 @@ import {
   formatSecp256k1PublicKey,
   SIGNET_DEFAULT_KEY_VERSION,
 } from "@sig-net/midnight";
+import {
+  deriveAccountKeys,
+  GENESIS_MINT_WALLET_SEED,
+  MidnightNetwork,
+} from "@sig-net/midnight-contract-deploy";
 import { deriveVaultTronAddress } from "@sig-net/midnight-examples-tron-vault-contract";
 import { describe, expect, it } from "vitest";
 
@@ -29,6 +34,14 @@ const USDT_BASE58 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
 const USDT_HEX = "0xa614f803b6fd780986a42c78ec9c7f77e6ded13c";
 const ZERO_ADDRESS = `0x${"00".repeat(20)}`;
 
+// The deploy SDK's deployer on the local stack when DEPLOYER_SEED is unset.
+const LOCAL_DEPLOYER_KEYS = deriveAccountKeys(
+  GENESIS_MINT_WALLET_SEED,
+  MidnightNetwork.Undeployed,
+).shieldedSecretKeys;
+const FEE_RECIPIENT_COIN_KEY = "ab".repeat(32);
+const FEE_RECIPIENT_ENC_KEY = "cd".repeat(32);
+
 // The smallest environment initialise accepts on the local stack, which publishes no MPC key.
 const VALID_INPUTS = {
   MPC_SECP256K1_PUBKEY: MPC_KEY_CANONICAL,
@@ -43,6 +56,10 @@ describe("resolveInitialiseConfig", () => {
       usdtAddress: ZERO_ADDRESS,
       mpcResponseKey: MPC_RESPONSE_KEY,
       mpcKeyVersion: SIGNET_DEFAULT_KEY_VERSION,
+      feeRecipient: {
+        coinPublicKey: LOCAL_DEPLOYER_KEYS.coinPublicKey,
+        encryptionPublicKey: LOCAL_DEPLOYER_KEYS.encryptionPublicKey,
+      },
     });
   });
 
@@ -87,6 +104,20 @@ describe("resolveInitialiseConfig", () => {
         MPC_RESPONSE_KEY: MPC_RESPONSE_KEY.toUpperCase(),
       },
       expected: { vaultTronAddress: VAULT_TRON_ADDRESS, mpcResponseKey: MPC_RESPONSE_KEY },
+    },
+    {
+      name: "a fee recipient named by both keys",
+      env: {
+        ...VALID_INPUTS,
+        VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY: FEE_RECIPIENT_COIN_KEY,
+        VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY: FEE_RECIPIENT_ENC_KEY,
+      },
+      expected: {
+        feeRecipient: {
+          coinPublicKey: FEE_RECIPIENT_COIN_KEY,
+          encryptionPublicKey: FEE_RECIPIENT_ENC_KEY,
+        },
+      },
     },
     {
       name: "blank pins from an emptied .env",
@@ -143,6 +174,11 @@ describe("resolveInitialiseConfig", () => {
       name: "a response key pinned for another vault",
       env: { ...VALID_INPUTS, MPC_RESPONSE_KEY: `04${"cd".repeat(64)}` },
       error: /MPC_RESPONSE_KEY is set to .*, but the vault contract derives/,
+    },
+    {
+      name: "a fee recipient named by one key alone",
+      env: { ...VALID_INPUTS, VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY: FEE_RECIPIENT_COIN_KEY },
+      error: /set both or neither/,
     },
   ];
 

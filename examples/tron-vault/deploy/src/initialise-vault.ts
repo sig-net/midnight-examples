@@ -6,6 +6,7 @@ import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
 import {
   deriveMidnightResponseKey,
   formatSecp256k1PublicKey,
+  hexToBytes,
   parseSecp256k1PublicKey,
   SIGNET_DEFAULT_KEY_VERSION,
   type TronAddress,
@@ -23,6 +24,7 @@ import {
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
+import { type FeeRecipientKeys, resolveFeeRecipient } from "./fee-config.ts";
 import {
   assertUsdtSealedIfAllowed,
   resolveAllowedTokens,
@@ -67,6 +69,8 @@ export async function initialiseVault(
       TRON_START_HEIGHT: String(config.tronStartHeight),
       TRON_USDT_ADDRESS: config.usdtAddress,
       MPC_SECP256K1_PUBKEY: resolveMpcRootPublicKey(env).value,
+      VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY: config.feeRecipient.coinPublicKey,
+      VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY: config.feeRecipient.encryptionPublicKey,
     },
     (vault, publicDataProvider) =>
       initialiseVaultContract(vault, publicDataProvider, vaultContractAddress, config),
@@ -98,6 +102,8 @@ export interface VaultInitialiseConfig {
   readonly mpcResponseKey: string;
   /** The MPC signing key version the response key and every vault request are derived under. */
   readonly mpcKeyVersion: bigint;
+  /** The wallet every fee coin is minted to. */
+  readonly feeRecipient: FeeRecipientKeys;
 }
 
 /**
@@ -108,13 +114,15 @@ export interface VaultInitialiseConfig {
  *
  * @param env - The environment providing `MPC_SECP256K1_PUBKEY` where the SDK publishes no MPC
  *   root public key for the network (see `resolveMpcRootPublicKey`), the variables
- *   {@link resolveTronStartHeight} and {@link resolveUsdtAddress} read, `TRON_ALLOWED_TOKENS`,
- *   and the optional pins `TRON_VAULT_ADDRESS` and `MPC_RESPONSE_KEY`.
+ *   {@link resolveTronStartHeight}, {@link resolveUsdtAddress} and {@link resolveFeeRecipient}
+ *   read, `TRON_ALLOWED_TOKENS`, and the optional pins `TRON_VAULT_ADDRESS` and
+ *   `MPC_RESPONSE_KEY`.
  * @param vaultContractAddress - The deployed vault contract's address.
  * @returns The resolved arguments.
  * @throws {Error} If no MPC root public key or start height resolves, `MPC_SECP256K1_PUBKEY` is
  *   not a secp256k1 public key, a Tron variable is malformed, a known USDT is allowed while no
- *   USDT is sealed, or `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` contradicts the derivation.
+ *   USDT is sealed, `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` contradicts the derivation, or
+ *   the fee recipient does not resolve (see {@link resolveFeeRecipient}).
  */
 export async function resolveInitialiseConfig(
   env: Record<string, string | undefined>,
@@ -151,6 +159,7 @@ export async function resolveInitialiseConfig(
     usdtAddress,
     mpcResponseKey,
     mpcKeyVersion: SIGNET_DEFAULT_KEY_VERSION,
+    feeRecipient: resolveFeeRecipient(env),
   };
 }
 
@@ -198,6 +207,8 @@ export async function initialiseVaultContract(
   console.log(`Tron USDT:          ${config.usdtAddress}`);
   console.log(`MPC response key:   ${config.mpcResponseKey}`);
   console.log(`MPC key version:    ${String(config.mpcKeyVersion)}`);
+  console.log(`fee recipient:      coin ${config.feeRecipient.coinPublicKey}`);
+  console.log(`                    enc  ${config.feeRecipient.encryptionPublicKey}`);
 
   const result = await vault.callTx.initialise(
     config.vaultTronAddress.bytes.slice(1),
@@ -205,6 +216,8 @@ export async function initialiseVaultContract(
     config.mpcKeyVersion,
     config.tronStartHeight,
     addressBytes(config.usdtAddress),
+    { bytes: hexToBytes(config.feeRecipient.coinPublicKey) },
+    hexToBytes(config.feeRecipient.encryptionPublicKey),
   );
   console.log(`initialise finalized in tx ${result.public.txId}`);
   return InitialiseVaultOutcome.Initialised;
