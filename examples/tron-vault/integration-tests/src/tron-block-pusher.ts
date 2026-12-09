@@ -6,9 +6,9 @@ import { sendTrx, type TronFunder } from "./tron-http.ts";
 const PUSHER_SINK = tronAddressFromEvm("0x000000000000000000000000000000000000dEaD");
 const PUSH_INTERVAL_MS = 2_000;
 
-/** */
+/** A background loop sending TRX to a sink every two seconds, so new Tron blocks keep coming. */
 export interface TronBlockPusher {
-  /** */
+  /** Stop the loop and wait for its last transfer to settle. */
   stop(): Promise<void>;
 }
 

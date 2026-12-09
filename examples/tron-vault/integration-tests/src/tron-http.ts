@@ -37,7 +37,7 @@ async function tronPost(rpcUrl: string, path: string, body: object): Promise<Jso
   return JSON.parse(text) as JsonValue;
 }
 
-/** */
+/** The `receipt.result` a Tron node reports for an executed transaction. */
 export type TronReceiptResult =
   | "SUCCESS"
   | "DEFAULT"
@@ -56,7 +56,7 @@ export type TronReceiptResult =
   | "TRANSFER_FAILED"
   | "INVALID_CODE";
 
-/** */
+/** Where a Tron transaction landed and how it executed. */
 export interface TronTransactionInfo {
   readonly blockNumber: bigint;
   readonly receiptResult: TronReceiptResult;
@@ -122,7 +122,7 @@ async function signAndBroadcast(
   return hexToBytes(transaction.txID);
 }
 
-/** */
+/** A Tron account that signs and pays for the suite's own transactions. */
 export interface TronFunder {
   readonly privateKey: string;
   readonly address: Uint8Array;
