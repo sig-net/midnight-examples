@@ -71,6 +71,8 @@ export async function deployInitialisedVault(): Promise<{
       MPC_KEY_VERSION,
       TRON_START_HEIGHT,
       USDT,
+      FEE_RECIPIENT_COIN_KEY,
+      FEE_RECIPIENT_ENCRYPTION_KEY,
     )
   ).context;
   return { contract, ctx: initialised };
@@ -152,6 +154,12 @@ export const TRON_START_HEIGHT = 5_000n;
 export const VAULT_TRON = bytes(20, 0xee);
 /** The token `initialise` names as USDT, whose transfer returns false. */
 export const USDT = bytes(20, 0x75);
+/** The fee recipient's coin public key `initialise` stores. */
+export const FEE_RECIPIENT_COIN_KEY = { bytes: bytes(32, 0xfe) };
+/** The fee recipient's encryption public key `initialise` stores. */
+export const FEE_RECIPIENT_ENCRYPTION_KEY = bytes(32, 0xfd);
+/** The fees a test token is listed with, in its coin units. */
+export const TOKEN_FEES = { withdraw: 1_000n, supply: 2_000n, redeem: 3_000n };
 
 // The runtime matches the callee's on-chain verifier keys against the module's expected
 // ones, so the served state carries the keys the published signer ships.

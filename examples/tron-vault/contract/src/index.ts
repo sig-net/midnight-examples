@@ -43,9 +43,16 @@ export const VAULT_PATH_BYTES = asciiPadded("vault", PATH_BYTES);
 export const VAULT_PATH_HEX = bytesToHex(VAULT_PATH_BYTES);
 
 /**
- * Resolved ledger-tree path of `bidirectionalDepositMap`, which holds the deposit
- * requests, as the compiled `contract-info.json` lists it. Matches the depth 1 and
- * `requestsPath` [13, 0, 0, 0] that `sendDeposit` packs. The vault has 15 ledger fields, so
- * the tree is flat: a sixteenth field chunks it and moves every path.
+ * The path of `bidirectionalDepositMap`, which `sendDeposit` packs, as the compiled
+ * `contract-info.json` lists it. Every `VAULT_<ACTION>_REQUESTS_PATH` is chunk then offset,
+ * as the vault has more than 15 ledger fields, and a ledger field added moves them.
  */
-export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [13];
+export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [1, 3];
+/** The path of `bidirectionalWithdrawMap`, which `sendWithdraw` packs. */
+export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [1, 5];
+/** The path of `bidirectionalApproveMap`, which `sendApprove` packs. */
+export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [1, 10];
+/** The path of `bidirectionalSupplyMap`, which `sendSupply` packs. */
+export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [1, 11];
+/** The path of `bidirectionalRedeemMap`, which `sendRedeem` packs. */
+export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [1, 13];

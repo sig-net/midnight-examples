@@ -12,11 +12,14 @@ import {
   bytes,
   deployInitialisedVault,
   deployVault,
+  FEE_RECIPIENT_COIN_KEY,
+  FEE_RECIPIENT_ENCRYPTION_KEY,
   ledgerOf,
   MPC_KEY_VERSION,
   MPC_RESPONSE_KEY,
   OTHER_SECRET_KEY,
   SECRET_KEY,
+  TOKEN_FEES,
   TRON_START_HEIGHT,
   USDT,
   VAULT_TRON,
@@ -44,6 +47,8 @@ describe("initialise", () => {
         MPC_KEY_VERSION,
         TRON_START_HEIGHT,
         USDT,
+        FEE_RECIPIENT_COIN_KEY,
+        FEE_RECIPIENT_ENCRYPTION_KEY,
       ),
     ).rejects.toThrow(/Already initialised/);
   });
@@ -58,6 +63,8 @@ describe("initialise", () => {
         MPC_KEY_VERSION,
         TRON_START_HEIGHT,
         USDT,
+        FEE_RECIPIENT_COIN_KEY,
+        FEE_RECIPIENT_ENCRYPTION_KEY,
       ),
     ).rejects.toThrow(/Not the deployer/);
   });
@@ -65,7 +72,16 @@ describe("initialise", () => {
   it("refuses a key version other than 1", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.initialise(ctx, VAULT_TRON, MPC_RESPONSE_KEY, 2n, TRON_START_HEIGHT, USDT),
+      contract.circuits.initialise(
+        ctx,
+        VAULT_TRON,
+        MPC_RESPONSE_KEY,
+        2n,
+        TRON_START_HEIGHT,
+        USDT,
+        FEE_RECIPIENT_COIN_KEY,
+        FEE_RECIPIENT_ENCRYPTION_KEY,
+      ),
     ).rejects.toThrow(/keyVersion must be 1/);
   });
 });
@@ -73,8 +89,10 @@ describe("initialise", () => {
 describe("addAllowedToken", () => {
   it("lists an unshifted token with factor 1 and its domain separator as colour", async () => {
     const { contract, ctx } = await deployInitialisedVault();
-    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, UNSHIFTED)).context;
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED))
+      .context;
     expect(ledgerOf(listed).allowedTokens.lookup(TOKEN)).toEqual({
+      fees: TOKEN_FEES,
       factor: UNSHIFTED,
       colour: pureCircuits.tokenDomainSeparator(TOKEN),
     });
@@ -82,8 +100,10 @@ describe("addAllowedToken", () => {
 
   it("lists a shifted token with its factor and its shifted colour", async () => {
     const { contract, ctx } = await deployInitialisedVault();
-    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, SHIFT_12)).context;
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, SHIFT_12))
+      .context;
     expect(ledgerOf(listed).allowedTokens.lookup(TOKEN)).toEqual({
+      fees: TOKEN_FEES,
       factor: SHIFT_12,
       colour: pureCircuits.coinColour(TOKEN, SHIFT_12),
     });
@@ -111,23 +131,31 @@ describe("addAllowedToken", () => {
     },
   ])("refuses $name and keeps the listing", async ({ token, factor, throws }) => {
     const { contract, ctx } = await deployInitialisedVault();
-    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, UNSHIFTED)).context;
-    await expect(contract.circuits.addAllowedToken(listed, token, factor)).rejects.toThrow(throws);
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED))
+      .context;
+    await expect(
+      contract.circuits.addAllowedToken(listed, token, TOKEN_FEES, factor),
+    ).rejects.toThrow(throws);
     expect(ledgerOf(listed).allowedTokens.lookup(TOKEN).factor).toBe(UNSHIFTED);
   });
 
   it("is deployer-gated", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     await expect(
-      contract.circuits.addAllowedToken(asCaller(ctx, OTHER_SECRET_KEY), TOKEN, UNSHIFTED),
+      contract.circuits.addAllowedToken(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        TOKEN,
+        TOKEN_FEES,
+        UNSHIFTED,
+      ),
     ).rejects.toThrow(/Not the deployer/);
   });
 
   it("refuses before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.addAllowedToken(ctx, TOKEN, UNSHIFTED)).rejects.toThrow(
-      /Not initialised/,
-    );
+    await expect(
+      contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED),
+    ).rejects.toThrow(/Not initialised/);
   });
 });
 

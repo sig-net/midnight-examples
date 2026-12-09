@@ -38,6 +38,8 @@ import {
   CPK,
   deployInitialisedVault,
   deployVault,
+  FEE_RECIPIENT_COIN_KEY,
+  FEE_RECIPIENT_ENCRYPTION_KEY,
   ledgerOf,
   MPC_KEY_VERSION,
   MPC_RESPONSE_KEY,
@@ -45,6 +47,7 @@ import {
   OTHER_SECRET_KEY,
   SECRET_KEY,
   SIGNET_ADDRESS,
+  TOKEN_FEES,
   TRON_START_HEIGHT,
   USDT,
   VAULT_ADDRESS,
@@ -56,8 +59,11 @@ describe("deposit round trip", () => {
   it("starts, flushes, sends, attests and completes a deposit, minting the coin", async () => {
     const { contract, ctx } = await deployListedVault();
 
-    const started = (await contract.circuits.startDeposit(ctx, TRON_TX, SHIFTED_DEPOSIT)).context;
-    const requestId = newRequestId(ctx, started);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      SHIFTED_DEPOSIT,
+    );
     const signEvent = ledgerOf(started).bidirectionalDepositMap.lookup(requestId);
     if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
     expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
@@ -303,8 +309,8 @@ describe("startDeposit", () => {
         CALLER_RECIPIENT,
       )
     ).context;
-    const restarted = (await contract.circuits.startDeposit(completed, TRON_TX, DEPOSIT)).context;
-    expect(newRequestId(completed, restarted)).toEqual(requestId);
+    const restarted = await contract.circuits.startDeposit(completed, TRON_TX, DEPOSIT);
+    expect(restarted.result).toEqual(requestId);
   });
 
   it.each(DISTINCT_REQUEST_CASES)(
@@ -385,10 +391,11 @@ describe("flushQueue", () => {
         respond(earlier.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
       )
     ).context;
-    const started = (
-      await contract.circuits.startDeposit(queuedAttestation, TRON_TX, OTHER_DEPOSIT)
-    ).context;
-    const laterId = newRequestId(queuedAttestation, started);
+    const { context: started, result: laterId } = await contract.circuits.startDeposit(
+      queuedAttestation,
+      TRON_TX,
+      OTHER_DEPOSIT,
+    );
     const flushed = await flush(contract, started, {
       requestIds: [laterId],
       attestationIds: [earlier.requestId],
@@ -402,8 +409,11 @@ describe("flushQueue", () => {
 describe("sendDeposit", () => {
   it("is permissionless and refuses a second send", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT)).context;
-    const requestId = newRequestId(ctx, started);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     const sent = (
       await contract.circuits.sendDeposit(asCaller(flushed, OTHER_SECRET_KEY), requestId)
@@ -416,10 +426,10 @@ describe("sendDeposit", () => {
 
   it("refuses a request the flush has not moved", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT)).context;
-    await expect(
-      contract.circuits.sendDeposit(started, newRequestId(ctx, started)),
-    ).rejects.toThrow(/Request not flushed/);
+    const started = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
+    await expect(contract.circuits.sendDeposit(started.context, started.result)).rejects.toThrow(
+      /Request not flushed/,
+    );
   });
 
   it("refuses a request id the vault never started", async () => {
@@ -452,8 +462,11 @@ describe("queueAttestation", () => {
 
   it("refuses a request flushed but not sent", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT)).context;
-    const requestId = newRequestId(ctx, started);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     await expect(
       contract.circuits.queueAttestation(
@@ -827,9 +840,13 @@ describe("completeDeposit expected transfer result", () => {
         MPC_KEY_VERSION,
         TRON_START_HEIGHT,
         new Uint8Array(20),
+        FEE_RECIPIENT_COIN_KEY,
+        FEE_RECIPIENT_ENCRYPTION_KEY,
       )
     ).context;
-    const listed = (await contract.circuits.addAllowedToken(initialised, USDT, UNSHIFTED)).context;
+    const listed = (
+      await contract.circuits.addAllowedToken(initialised, USDT, TOKEN_FEES, UNSHIFTED)
+    ).context;
     const { context: sent, requestId } = await sentDeposit(contract, listed, TRON_TX, {
       tokenAddress: USDT,
       amount: AMOUNT,
@@ -995,20 +1012,13 @@ async function deployListedVault(): Promise<{
   ctx: VaultContext;
 }> {
   const { contract, ctx } = await deployInitialisedVault();
-  let next = (await contract.circuits.addAllowedToken(ctx, TRC20, UNSHIFTED)).context;
-  next = (await contract.circuits.addAllowedToken(next, USDT, UNSHIFTED)).context;
-  next = (await contract.circuits.addAllowedToken(next, SHIFTED_TRC20, SHIFT_12)).context;
-  next = (await contract.circuits.addAllowedToken(next, MICRO_SHIFTED_TRC20, SHIFT_6)).context;
+  let next = (await contract.circuits.addAllowedToken(ctx, TRC20, TOKEN_FEES, UNSHIFTED)).context;
+  next = (await contract.circuits.addAllowedToken(next, USDT, TOKEN_FEES, UNSHIFTED)).context;
+  next = (await contract.circuits.addAllowedToken(next, SHIFTED_TRC20, TOKEN_FEES, SHIFT_12))
+    .context;
+  next = (await contract.circuits.addAllowedToken(next, MICRO_SHIFTED_TRC20, TOKEN_FEES, SHIFT_6))
+    .context;
   return { contract, ctx: next };
-}
-
-/** The request id the call from `before` to `after` started. */
-function newRequestId(before: VaultContext, after: VaultContext): Uint8Array {
-  const known = ledgerOf(before).bidirectionalDepositMap;
-  const started = [...ledgerOf(after).bidirectionalDepositMap].filter(
-    ([requestId]) => !known.member(requestId),
-  );
-  return only(started, "started request")[0];
 }
 
 async function flush(
@@ -1026,8 +1036,11 @@ async function sentDeposit(
   tronTx: TxFields,
   deposit: DepositRequest,
 ): Promise<{ context: VaultContext; requestId: Uint8Array }> {
-  const started = (await contract.circuits.startDeposit(ctx, tronTx, deposit)).context;
-  const requestId = newRequestId(ctx, started);
+  const { context: started, result: requestId } = await contract.circuits.startDeposit(
+    ctx,
+    tronTx,
+    deposit,
+  );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
   const sent = (await contract.circuits.sendDeposit(flushed, requestId)).context;
   return { context: sent, requestId };
