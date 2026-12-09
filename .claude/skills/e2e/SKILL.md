@@ -29,7 +29,7 @@ corepack enable                # yarn 4 via the packageManager field
 yarn install                   # NEVER from inside a member package
 compact update 0.36.0          # the pinned toolchain, see the toolchain note
 yarn compile                   # run before the e2e
-docker compose up -d           # node :9944, indexer :8088, proof server :6300, anvil :8545
+docker compose --profile evm up -d   # node :9944, indexer :8088, proof server :6300, anvil :8545
 yarn test:erc20-vault:e2e > e2e-run.log 2>&1 &        # BACKGROUND it, watch the log
 ```
 
@@ -170,9 +170,11 @@ posts responses to the signet responder through the proof server.
   exactly when values newly landed in `.env` (recreate re-reads `.env` AND
   resets the responder's container-local LevelDB state). A running responder
   with current values is left untouched.
-- **The service is profiled**: a plain `docker compose up -d` does not start
-  it, and a plain `docker compose down` does NOT remove it: use
-  `docker compose --profile fakenet down` to tear the whole stack down.
+- **The service is profiled**, as is `evm` (profile `evm`): a plain
+  `docker compose up -d` starts neither, and a plain `docker compose down`
+  removes neither: use
+  `docker compose --profile evm --profile fakenet down` to tear the whole
+  erc20-vault stack down.
 - **Healthy startup check:** `docker logs fakenet-responder` prints
   `MidnightMonitor: polling signet signer events at <signet address>`.
   Verify the address matches your `.env`.
@@ -302,7 +304,7 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   re-answered old request emits MORE events, pushing live traffic further past
   the horizon). Recover by moving to the paginating pins, or on a stack that
   must keep an old image, by tearing the whole stack down and redeploying
-  (`docker compose --profile fakenet down && docker compose up -d`, then the
+  (`docker compose --profile evm --profile fakenet down && docker compose --profile evm up -d`, then the
   redeploy flow above) so the registry starts empty, keeping redeploy
   campaigns short of ~30 requests. Every fresh vault deploy leaves its
   requests in the shared registry forever, so frequent redeploys against one
@@ -343,7 +345,7 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   runtime NIGHT movement can cause. It does not reproduce on the 2.0.0-rc.4
   node line, where the setup's root-funding transfers are routine. If it does
   surface, reset the stack
-  (`docker compose --profile fakenet down && docker compose up -d`),
+  (`docker compose --profile evm --profile fakenet down && docker compose --profile evm up -d`),
   comment out the contract-address vars in `.env`, and redeploy. The full
   node error table lives at
   https://docs.midnight.network/nodes/error-codes.

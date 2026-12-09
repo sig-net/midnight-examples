@@ -690,7 +690,9 @@ node, indexer, proof server, anvil forking Sepolia, a TRE Tron dev chain,
 fakenet MPC responder).
 The anvil service forks Sepolia so the real Uniswap V3 deployment and real
 USDC are present, so `SEPOLIA_FORK_RPC_URL` MUST be in `.env` before the
-stack comes up. Use an archive-capable RPC (one serving state at old blocks,
+stack comes up. It sits behind the `evm` profile, so every compose command
+that starts or tears down this example's stack names `--profile evm`. Use an
+archive-capable RPC (one serving state at old blocks,
 such as `https://sepolia.gateway.tenderly.co`): the fakenet locates the block
 that consumed a replaced nonce by bisecting the account nonce over chain
 history, and a pruned RPC fails that read, so the admin-replace-nonce spec
@@ -707,7 +709,7 @@ yarn install
 cp .env.example .env                # then set SEPOLIA_FORK_RPC_URL to an archive Sepolia RPC
 compact update 0.36.0               # Exact version required.
 yarn compile:erc20-vault            # no zk keys: the first e2e run generates them itself (~10 min)
-docker compose up -d                # node, indexer, proof server, anvil forking
+docker compose --profile evm up -d  # node, indexer, proof server, anvil forking
                                     # Sepolia (NOT the fakenet responder: it is
                                     # behind the `fakenet` profile, the test setup
                                     # starts it mid-run)
@@ -716,7 +718,7 @@ yarn test:erc20-vault:e2e           # the full e2e suite, serially, bail on firs
 
 To bring the same stack up WITHOUT running the suite (a local development
 environment for a client, or for hand-driving the flows), run the setup
-pipeline on its own after `docker compose up -d`:
+pipeline on its own after `docker compose --profile evm up -d`:
 
 ```sh
 yarn setup-local:erc20-vault        # deploy signet + vault, initialise, allow EVM_ALLOWED_TOKENS + TRON_ALLOWED_TOKENS, pair the Tron lend tokens, persist to .env
@@ -806,7 +808,7 @@ left off. A restored wallet on preprod is synced in seconds.
 The `tron-*` specs run against the `tron` compose service, a TRE dev chain on
 `http://127.0.0.1:9090`, and skip unless `TRON_RPC_URL` is set. The service
 sits behind the `tron` profile: start it with
-`docker compose --profile tron up -d`. The fakenet
+`docker compose --profile evm --profile tron up -d`. The fakenet
 image the compose file pins signs and attests Tron requests. Set the Tron node
 in `.env`:
 

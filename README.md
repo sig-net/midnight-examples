@@ -154,7 +154,7 @@ Scripts targeting a particular example carry that example's directory name in fu
 The e2e integration test suites need a local stack of services. To bring it up:
 
 1. Populate a minimal `.env` file at the root of the repository with at least the `SEPOLIA_FORK_RPC_URL` variable, an archive-capable Sepolia RPC (see [`.env.example`](.env.example)).
-2. Run `docker compose up -d` from the root of the repository.
+2. Run `docker compose --profile evm up -d` from the root of the repository. The `evm` profile adds the local EVM chain the erc20-vault example targets.
 
 With the stack running, each example's e2e suite runs from the root:
 
