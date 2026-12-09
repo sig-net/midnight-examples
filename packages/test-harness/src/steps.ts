@@ -59,12 +59,12 @@ function mpcKeyOrigin(origin: CounterpartyOrigin): string {
 
 /**
  * Assert the environment is workable before anything spends time or money:
- * the Midnight stack answers, the compact compiler is on PATH, and
- * `EVM_RPC_URL` is set. The wallets in play are resolved (and printed) by
- * the wallet steps in wallets.ts, which run right after this.
+ * the Midnight stack answers and the compact compiler is on PATH. The wallets
+ * in play are resolved (and printed) by the wallet steps in wallets.ts, which
+ * run right after this.
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If a service is unreachable, compact is missing, or `EVM_RPC_URL` is unset.
+ * @throws {Error} If a service is unreachable or compact is missing.
  */
 export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   const nodeConfig = getMidnightNodeConfig(env);
@@ -72,7 +72,6 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   await assertHttpReachable("indexer", nodeConfig.indexerUrl);
   await assertHttpReachable("proof server", nodeConfig.proofServerUrl);
   await assertCommandAvailable("compact", ["--version"]);
-  requireEnv(env, "EVM_RPC_URL");
   console.log(
     `targeting the ${nodeConfig.networkId} network at ${redactUrlQuery(nodeConfig.nodeUrl)}`,
   );
@@ -94,7 +93,7 @@ export async function resolveEvmChain(env: NodeJS.ProcessEnv): Promise<void> {
   } catch (error) {
     throw new Error(
       `EVM_RPC_URL (${rpcUrl}) is not answering — is the EVM node up?` +
-        ` For the local loop it is the \`evm\` docker compose service: \`docker compose up -d\` at the repo root`,
+        ` For the local loop it is the \`evm\` docker compose service: \`docker compose --profile evm up -d\` at the repo root`,
       { cause: error },
     );
   }
@@ -638,7 +637,6 @@ export function printMpcServerConfig(
     "Minimal .env block for THIS suite:",
     "",
     ...pipelineKeys.map((key) => `  ${key}=${env[key] ?? ""}`),
-    `  EVM_RPC_URL=${env.EVM_RPC_URL ?? ""}`,
   ];
   if (mpcKind(env) === MpcKind.Real) {
     banner([

@@ -77,6 +77,7 @@ import { resolveUserIdentity } from "./vault-identity.ts";
  * rerun against a kept address reads them from `.env` or leaves them unset).
  */
 export const VAULT_PIPELINE_KEYS = [
+  "EVM_RPC_URL",
   "EVM_CHAIN_ID",
   "ERC20_ADDRESS",
   "EVM_ALLOWED_TOKENS",
