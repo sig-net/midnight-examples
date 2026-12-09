@@ -59,11 +59,14 @@ import {
   bytes,
   CPK,
   deployVault,
+  FEE_RECIPIENT_COIN_KEY,
+  FEE_RECIPIENT_ENCRYPTION_KEY,
   ledgerOf,
   MPC_KEY_VERSION,
   MPC_RESPONSE_KEY,
   MPC_RESPONSE_SECRET,
   SECRET_KEY,
+  TOKEN_FEES,
   TRON_START_HEIGHT,
   USDT,
   VAULT_ADDRESS,
@@ -557,9 +560,11 @@ async function arrangeVault(arrangement: VaultArrangement) {
       MPC_KEY_VERSION,
       TRON_START_HEIGHT,
       USDT,
+      FEE_RECIPIENT_COIN_KEY,
+      FEE_RECIPIENT_ENCRYPTION_KEY,
     )
   ).context;
-  ctx = (await contract.circuits.addAllowedToken(ctx, TOKEN, 1n)).context;
+  ctx = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, 1n)).context;
 
   let amount = 1n;
   const start = async (): Promise<Uint8Array> => {
