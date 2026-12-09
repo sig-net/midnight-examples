@@ -1,0 +1,25 @@
+{
+  "name": "@sig-net/midnight-examples-tron-vault-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Tron vault Compact contract, which keys each request by its request id. src/index.ts is the curated export surface.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./managed/*": "./src/managed/*"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/midnight-js": "5.0.0",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
+    "@sig-net/midnight": "0.27.0-rc.8",
+    "@sig-net/midnight-signer": "0.27.0-rc.8"
+  },
+  "devDependencies": {
+    "@midnightntwrk/onchain-runtime-v4": "4.0.1",
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2",
+    "vite": "8.1.4",
+    "vitest": "^5.0.0"
+  }
+}
