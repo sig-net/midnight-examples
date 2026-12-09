@@ -8,6 +8,12 @@
     ".": "./src/index.ts",
     "./managed/*": "./src/managed/*"
   },
+  "scripts": {
+    "compile": "COMPACT_PATH=../../../node_modules compact compile --skip-zk src/tron-vault.compact src/managed/tron-vault && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
+    "compile:zk": "COMPACT_PATH=../../../node_modules compact compile src/tron-vault.compact src/managed/tron-vault && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0",
     "@midnight-ntwrk/midnight-js": "5.0.0",
