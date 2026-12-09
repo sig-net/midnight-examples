@@ -736,7 +736,7 @@ describe("completeDeposit", () => {
     ).rejects.toThrow(/Not the requester/);
   });
 
-  it("claims once: a second claim for the same request rejects", async () => {
+  it("claims once: a second claim for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployListedVault();
     const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
     const attested = await attest(
@@ -761,7 +761,7 @@ describe("completeDeposit", () => {
         MINT_NONCE,
         CALLER_RECIPIENT,
       ),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it("rejects while the attestation waits in the queue", async () => {
