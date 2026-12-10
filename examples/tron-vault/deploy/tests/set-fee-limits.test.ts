@@ -9,6 +9,7 @@ import { resolveVaultFeeLimits } from "../src/set-fee-limits.ts";
 const CURRENT: VaultFeeLimits = {
   withdraw: 100_000_000n,
   approve: 50_000_000n,
+  swap: 300_000_000n,
   supply: 150_000_000n,
   redeem: 150_000_000n,
 };
@@ -38,10 +39,11 @@ describe("resolveVaultFeeLimits", () => {
       env: {
         VAULT_TRON_FEE_LIMIT_WITHDRAW: "1",
         VAULT_TRON_FEE_LIMIT_APPROVE: "2",
-        VAULT_TRON_FEE_LIMIT_SUPPLY: "3",
-        VAULT_TRON_FEE_LIMIT_REDEEM: "4",
+        VAULT_TRON_FEE_LIMIT_SWAP: "3",
+        VAULT_TRON_FEE_LIMIT_SUPPLY: "4",
+        VAULT_TRON_FEE_LIMIT_REDEEM: "5",
       },
-      expected: { withdraw: 1n, approve: 2n, supply: 3n, redeem: 4n },
+      expected: { withdraw: 1n, approve: 2n, swap: 3n, supply: 4n, redeem: 5n },
     },
     {
       name: "accepts Tron's int64 maximum",

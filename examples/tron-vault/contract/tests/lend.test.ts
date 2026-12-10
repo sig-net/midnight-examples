@@ -21,6 +21,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  ApproveSpender,
   Contract,
   pureCircuits,
   type RedeemRequest,
@@ -170,6 +171,8 @@ describe("approve round trip", () => {
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
       WINDOW,
+      UNDERLYING,
+      ApproveSpender.lendShareToken,
     );
     const signEvent = ledgerOf(started).bidirectionalApproveMap.lookup(requestId);
     if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
@@ -245,6 +248,8 @@ describe("startApprove", () => {
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       limited,
       WINDOW,
+      UNDERLYING,
+      ApproveSpender.lendShareToken,
     );
     expect(ledgerOf(started).bidirectionalApproveMap.lookup(requestId).txParams.feeLimit).toBe(
       DISTINCT_FEE_LIMITS.approve,
@@ -254,18 +259,27 @@ describe("startApprove", () => {
   it("is deployer-gated", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     await expect(
-      contract.circuits.startApprove(asCaller(ctx, OTHER_SECRET_KEY), WINDOW),
+      contract.circuits.startApprove(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        WINDOW,
+        UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     ).rejects.toThrow(/Not the deployer/);
   });
 
   it("refuses before the pair is set", async () => {
     const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.startApprove(ctx, WINDOW)).rejects.toThrow(/Lend pair not set/);
+    await expect(
+      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+    ).rejects.toThrow(/Lend pair not set/);
   });
 
   it("refuses before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.startApprove(ctx, WINDOW)).rejects.toThrow(/Not initialised/);
+    await expect(
+      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+    ).rejects.toThrow(/Not initialised/);
   });
 
   it.each([
@@ -286,7 +300,9 @@ describe("startApprove", () => {
     },
   ])("refuses $name", async ({ window, throws }) => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    await expect(contract.circuits.startApprove(ctx, window)).rejects.toThrow(throws);
+    await expect(
+      contract.circuits.startApprove(ctx, window, UNDERLYING, ApproveSpender.lendShareToken),
+    ).rejects.toThrow(throws);
   });
 
   it("refuses an identical approval from start until complete", async () => {
@@ -294,10 +310,12 @@ describe("startApprove", () => {
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
       WINDOW,
+      UNDERLYING,
+      ApproveSpender.lendShareToken,
     );
-    await expect(contract.circuits.startApprove(started, WINDOW)).rejects.toThrow(
-      /Identical request in flight/,
-    );
+    await expect(
+      contract.circuits.startApprove(started, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+    ).rejects.toThrow(/Identical request in flight/);
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
     const attested = await attest(
@@ -305,12 +323,19 @@ describe("startApprove", () => {
       sent,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
-    await expect(contract.circuits.startApprove(attested, WINDOW)).rejects.toThrow(
-      /Identical request in flight/,
-    );
+    await expect(
+      contract.circuits.startApprove(attested, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+    ).rejects.toThrow(/Identical request in flight/);
     const settled = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
       .context;
-    const again = (await contract.circuits.startApprove(settled, WINDOW)).context;
+    const again = (
+      await contract.circuits.startApprove(
+        settled,
+        WINDOW,
+        UNDERLYING,
+        ApproveSpender.lendShareToken,
+      )
+    ).context;
     expect(ledgerOf(again).bidirectionalApproveMap.size()).toBe(1n);
   });
 
@@ -321,17 +346,35 @@ describe("startApprove", () => {
     "accepts an approval that differs from one in flight only in its $name",
     async ({ window }) => {
       const { contract, ctx } = await deployPairedVault(UNDERLYING);
-      const first = (await contract.circuits.startApprove(ctx, WINDOW)).context;
-      const second = (await contract.circuits.startApprove(first, window)).context;
+      const first = (
+        await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+      ).context;
+      const second = (
+        await contract.circuits.startApprove(
+          first,
+          window,
+          UNDERLYING,
+          ApproveSpender.lendShareToken,
+        )
+      ).context;
       expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
     },
   );
 
   it("accepts an approval that differs from one in flight only in the fee limit set between", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const first = (await contract.circuits.startApprove(ctx, WINDOW)).context;
+    const first = (
+      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+    ).context;
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
-    const second = (await contract.circuits.startApprove(limited, WINDOW)).context;
+    const second = (
+      await contract.circuits.startApprove(
+        limited,
+        WINDOW,
+        UNDERLYING,
+        ApproveSpender.lendShareToken,
+      )
+    ).context;
     expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
   });
 });
@@ -342,6 +385,8 @@ describe("sendApprove", () => {
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
       WINDOW,
+      UNDERLYING,
+      ApproveSpender.lendShareToken,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     const sent = (
@@ -355,7 +400,12 @@ describe("sendApprove", () => {
 
   it("refuses a request the flush has not moved", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = await contract.circuits.startApprove(ctx, WINDOW);
+    const started = await contract.circuits.startApprove(
+      ctx,
+      WINDOW,
+      UNDERLYING,
+      ApproveSpender.lendShareToken,
+    );
     await expect(contract.circuits.sendApprove(started.context, started.result)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -1565,14 +1615,15 @@ const SHARE_COLOUR = colourOf(pureCircuits.coinColour(SHARE_TOKEN, SHARE_FACTOR)
 const UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(UNDERLYING, UNDERLYING_FACTOR));
 const PLAIN_UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNSHIFTED));
 // Each token's fees distinct, so a start reading another token's or action's fee shows.
-const UNDERLYING_FEES: TokenFees = { withdraw: 13n, supply: 19n, redeem: 23n };
-const SHARE_FEES: TokenFees = { withdraw: 3n, supply: 7n, redeem: 11n };
+const UNDERLYING_FEES: TokenFees = { withdraw: 13n, swap: 17n, supply: 19n, redeem: 23n };
+const SHARE_FEES: TokenFees = { withdraw: 3n, swap: 5n, supply: 7n, redeem: 11n };
 
 const MIN_SUPPLY = 1_000_000n;
 // The fee limits initialise sets, in sun.
 const DEFAULT_FEE_LIMITS: VaultFeeLimits = {
   withdraw: 100_000_000n,
   approve: 50_000_000n,
+  swap: 300_000_000n,
   supply: 150_000_000n,
   redeem: 150_000_000n,
 };
@@ -1658,7 +1709,12 @@ async function sentApprove(
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
 ): Promise<{ context: VaultContext; requestId: Uint8Array }> {
-  const { context: started, result: requestId } = await contract.circuits.startApprove(ctx, WINDOW);
+  const { context: started, result: requestId } = await contract.circuits.startApprove(
+    ctx,
+    WINDOW,
+    UNDERLYING,
+    ApproveSpender.lendShareToken,
+  );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
   const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
   return { context: sent, requestId };

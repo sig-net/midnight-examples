@@ -18,6 +18,7 @@ import {
 
 const DEFAULT_FEES: TokenFees = {
   withdraw: DEFAULT_TOKEN_FEE,
+  swap: DEFAULT_TOKEN_FEE,
   supply: DEFAULT_TOKEN_FEE,
   redeem: DEFAULT_TOKEN_FEE,
 };
@@ -25,10 +26,11 @@ const DEFAULT_FEES: TokenFees = {
 // Every flat variable set, the environment a deployed network needs.
 const FLAT_FEES_SET = {
   VAULT_FEE_WITHDRAW: "1",
+  VAULT_FEE_SWAP: "2",
   VAULT_FEE_SUPPLY: "3",
   VAULT_FEE_REDEEM: "4",
 } as const;
-const FLAT_FEES: TokenFees = { withdraw: 1n, supply: 3n, redeem: 4n };
+const FLAT_FEES: TokenFees = { withdraw: 1n, swap: 2n, supply: 3n, redeem: 4n };
 
 const TOKEN_A = `0x${"aa".repeat(20)}`;
 const TOKEN_B = `0x${"bb".repeat(20)}`;
@@ -83,7 +85,7 @@ describe("resolveFlatTokenFees", () => {
     },
   );
 
-  it.each(["VAULT_FEE_WITHDRAW", "VAULT_FEE_SUPPLY", "VAULT_FEE_REDEEM"])(
+  it.each(["VAULT_FEE_WITHDRAW", "VAULT_FEE_SWAP", "VAULT_FEE_SUPPLY", "VAULT_FEE_REDEEM"])(
     "refuses an unset %s on a deployed network",
     (name) => {
       expect(() =>
@@ -107,38 +109,38 @@ describe("resolveTokenFeesByToken", () => {
     { name: "an empty object to no token", value: "{}", byToken: [] },
     {
       name: "string fees",
-      value: `{"${TOKEN_A}":{"withdraw":"1","supply":"3","redeem":"4"}}`,
+      value: `{"${TOKEN_A}":{"withdraw":"1","swap":"2","supply":"3","redeem":"4"}}`,
       byToken: [[TOKEN_A, FLAT_FEES]],
     },
     {
       name: "integer fees",
-      value: `{"${TOKEN_A}":{"withdraw":1,"supply":3,"redeem":4}}`,
+      value: `{"${TOKEN_A}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       byToken: [[TOKEN_A, FLAT_FEES]],
     },
     {
       name: "a key without its 0x prefix, in upper case, to its lowercased 0x form",
-      value: `{"${"AA".repeat(20)}":{"withdraw":1,"supply":3,"redeem":4}}`,
+      value: `{"${"AA".repeat(20)}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       byToken: [[TOKEN_A, FLAT_FEES]],
     },
     {
       name: "a base58 key to its 20-byte form",
-      value: `{"${USDT_BASE58}":{"withdraw":1,"supply":3,"redeem":4}}`,
+      value: `{"${USDT_BASE58}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       byToken: [[USDT_HEX, FLAT_FEES]],
     },
     {
       name: "two tokens in listed order",
       value:
-        `{"${TOKEN_B}":{"withdraw":0,"supply":0,"redeem":0},` +
-        `"${TOKEN_A}":{"withdraw":1,"supply":3,"redeem":4}}`,
+        `{"${TOKEN_B}":{"withdraw":0,"swap":0,"supply":0,"redeem":0},` +
+        `"${TOKEN_A}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       byToken: [
-        [TOKEN_B, { withdraw: 0n, supply: 0n, redeem: 0n }],
+        [TOKEN_B, { withdraw: 0n, swap: 0n, supply: 0n, redeem: 0n }],
         [TOKEN_A, FLAT_FEES],
       ],
     },
     {
       name: "the Uint<64> maximum as a string",
-      value: `{"${TOKEN_A}":{"withdraw":"18446744073709551615","supply":0,"redeem":0}}`,
-      byToken: [[TOKEN_A, { withdraw: 18446744073709551615n, supply: 0n, redeem: 0n }]],
+      value: `{"${TOKEN_A}":{"withdraw":"18446744073709551615","swap":0,"supply":0,"redeem":0}}`,
+      byToken: [[TOKEN_A, { withdraw: 18446744073709551615n, swap: 0n, supply: 0n, redeem: 0n }]],
     },
   ];
 
@@ -159,54 +161,54 @@ describe("resolveTokenFeesByToken", () => {
     { name: "a JSON number", value: "7", error: /must be a JSON object/ },
     {
       name: "a key that is not an address",
-      value: `{"0x1234":{"withdraw":1,"supply":3,"redeem":4}}`,
+      value: `{"0x1234":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       error: /expected a 20-byte 0x hex address/,
     },
     {
       name: "the zero address",
-      value: `{"0x${"00".repeat(20)}":{"withdraw":1,"supply":3,"redeem":4}}`,
+      value: `{"0x${"00".repeat(20)}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       error: /zero address/,
     },
     {
       name: "one token under two spellings",
       value:
-        `{"${USDT_HEX}":{"withdraw":1,"supply":3,"redeem":4},` +
-        `"${USDT_BASE58}":{"withdraw":1,"supply":3,"redeem":4}}`,
+        `{"${USDT_HEX}":{"withdraw":1,"swap":2,"supply":3,"redeem":4},` +
+        `"${USDT_BASE58}":{"withdraw":1,"swap":2,"supply":3,"redeem":4}}`,
       error: /twice/,
     },
     {
       name: "an entry that is not an object",
       value: `{"${TOKEN_A}":5}`,
-      error: /must be an object naming withdraw, supply and redeem/,
+      error: /must be an object naming withdraw, swap, supply and redeem/,
     },
     {
       name: "an entry missing an action",
-      value: `{"${TOKEN_A}":{"withdraw":1,"supply":3}}`,
+      value: `{"${TOKEN_A}":{"withdraw":1,"swap":2,"supply":3}}`,
       error: /is missing redeem/,
     },
     {
       name: "an entry naming an action that charges no fee",
-      value: `{"${TOKEN_A}":{"withdraw":1,"supply":3,"redeem":4,"deposit":5}}`,
+      value: `{"${TOKEN_A}":{"withdraw":1,"swap":2,"supply":3,"redeem":4,"deposit":5}}`,
       error: /"deposit", which is not a fee-charging action/,
     },
     {
       name: "a negative fee",
-      value: `{"${TOKEN_A}":{"withdraw":-1,"supply":3,"redeem":4}}`,
+      value: `{"${TOKEN_A}":{"withdraw":-1,"swap":2,"supply":3,"redeem":4}}`,
       error: /VAULT_TOKEN_FEES\[.*\]\.withdraw must be a non-negative integer/,
     },
     {
       name: "a fractional fee",
-      value: `{"${TOKEN_A}":{"withdraw":1.5,"supply":3,"redeem":4}}`,
+      value: `{"${TOKEN_A}":{"withdraw":1.5,"swap":2,"supply":3,"redeem":4}}`,
       error: /VAULT_TOKEN_FEES\[.*\]\.withdraw must be an integer/,
     },
     {
       name: "a boolean fee",
-      value: `{"${TOKEN_A}":{"withdraw":true,"supply":3,"redeem":4}}`,
+      value: `{"${TOKEN_A}":{"withdraw":true,"swap":2,"supply":3,"redeem":4}}`,
       error: /VAULT_TOKEN_FEES\[.*\]\.withdraw must be an integer/,
     },
     {
       name: "a fee above the Uint<64> maximum",
-      value: `{"${TOKEN_A}":{"withdraw":"18446744073709551616","supply":3,"redeem":4}}`,
+      value: `{"${TOKEN_A}":{"withdraw":"18446744073709551616","swap":2,"supply":3,"redeem":4}}`,
       error: /must fit a Uint<64>/,
     },
   ];
@@ -217,8 +219,8 @@ describe("resolveTokenFeesByToken", () => {
 });
 
 describe("resolveTokenFeesFor", () => {
-  const PRICED_A = `{"${TOKEN_A}":{"withdraw":"10","supply":"30","redeem":"40"}}`;
-  const PRICED_A_FEES: TokenFees = { withdraw: 10n, supply: 30n, redeem: 40n };
+  const PRICED_A = `{"${TOKEN_A}":{"withdraw":"10","swap":"20","supply":"30","redeem":"40"}}`;
+  const PRICED_A_FEES: TokenFees = { withdraw: 10n, swap: 20n, supply: 30n, redeem: 40n };
 
   /** The tokens asked for under an environment, and the fees each gets. */
   interface ResolvedCase {
@@ -257,7 +259,7 @@ describe("resolveTokenFeesFor", () => {
     {
       name: "a base58 token to its entry under the 20-byte form",
       env: {
-        VAULT_TOKEN_FEES: `{"${USDT_HEX}":{"withdraw":"10","supply":"30","redeem":"40"}}`,
+        VAULT_TOKEN_FEES: `{"${USDT_HEX}":{"withdraw":"10","swap":"20","supply":"30","redeem":"40"}}`,
         NETWORK_ID: "preview",
       },
       tokens: [USDT_BASE58],
@@ -379,6 +381,7 @@ describe("feeRunSettings", () => {
   it("shows the local default for every unset flat variable on the local stack", () => {
     expect(feeRunSettings({ VAULT_FEE_SUPPLY: "7" })).toEqual({
       VAULT_FEE_WITHDRAW: String(DEFAULT_TOKEN_FEE),
+      VAULT_FEE_SWAP: String(DEFAULT_TOKEN_FEE),
       VAULT_FEE_SUPPLY: "7",
       VAULT_FEE_REDEEM: String(DEFAULT_TOKEN_FEE),
       VAULT_TOKEN_FEES: undefined,
@@ -388,6 +391,7 @@ describe("feeRunSettings", () => {
   it("shows an unset flat variable as unset on a deployed network", () => {
     expect(feeRunSettings({ NETWORK_ID: "preview", VAULT_TOKEN_FEES: "{}" })).toEqual({
       VAULT_FEE_WITHDRAW: undefined,
+      VAULT_FEE_SWAP: undefined,
       VAULT_FEE_SUPPLY: undefined,
       VAULT_FEE_REDEEM: undefined,
       VAULT_TOKEN_FEES: "{}",
@@ -397,6 +401,6 @@ describe("feeRunSettings", () => {
 
 describe("formatTokenFees", () => {
   it("names each action's fee", () => {
-    expect(formatTokenFees(FLAT_FEES)).toBe("withdraw 1, supply 3, redeem 4");
+    expect(formatTokenFees(FLAT_FEES)).toBe("withdraw 1, swap 2, supply 3, redeem 4");
   });
 });

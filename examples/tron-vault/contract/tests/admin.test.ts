@@ -5,6 +5,7 @@ import {
   transientHash,
   upgradeFromTransient,
 } from "@midnight-ntwrk/compact-runtime";
+import { evmAddressAbiWord } from "@sig-net/midnight";
 import { describe, expect, it } from "vitest";
 
 import { pureCircuits } from "../src/index.ts";
@@ -46,6 +47,7 @@ describe("initialise", () => {
     expect(state.vaultFeeLimits).toEqual({
       withdraw: 100_000_000n,
       approve: 50_000_000n,
+      swap: 300_000_000n,
       supply: 150_000_000n,
       redeem: 150_000_000n,
     });
@@ -109,6 +111,7 @@ describe("addAllowedToken", () => {
       fees: TOKEN_FEES,
       factor: UNSHIFTED,
       colour: pureCircuits.tokenDomainSeparator(TOKEN),
+      abiWord: evmAddressAbiWord(TOKEN),
     });
   });
 
@@ -120,6 +123,7 @@ describe("addAllowedToken", () => {
       fees: TOKEN_FEES,
       factor: SHIFT_12,
       colour: pureCircuits.coinColour(TOKEN, SHIFT_12),
+      abiWord: evmAddressAbiWord(TOKEN),
     });
   });
 
@@ -174,7 +178,7 @@ describe("addAllowedToken", () => {
 });
 
 describe("setTokenFees", () => {
-  const REPRICED_FEES = { withdraw: 101n, supply: 107n, redeem: 109n };
+  const REPRICED_FEES = { withdraw: 101n, swap: 103n, supply: 107n, redeem: 109n };
 
   it.each([
     { name: "an unshifted", factor: UNSHIFTED },
@@ -188,6 +192,7 @@ describe("setTokenFees", () => {
       fees: REPRICED_FEES,
       factor,
       colour: pureCircuits.coinColour(TOKEN, factor),
+      abiWord: evmAddressAbiWord(TOKEN),
     });
   });
 
@@ -263,6 +268,7 @@ describe("setFeeLimits", () => {
   const NEW_FEE_LIMITS = {
     withdraw: 110_000_000n,
     approve: 60_000_000n,
+    swap: 310_000_000n,
     supply: 160_000_000n,
     redeem: 170_000_000n,
   };
@@ -271,7 +277,13 @@ describe("setFeeLimits", () => {
     { name: "new limits", limits: NEW_FEE_LIMITS },
     {
       name: "the int64 maximum for every action",
-      limits: { withdraw: INT64_MAX, approve: INT64_MAX, supply: INT64_MAX, redeem: INT64_MAX },
+      limits: {
+        withdraw: INT64_MAX,
+        approve: INT64_MAX,
+        swap: INT64_MAX,
+        supply: INT64_MAX,
+        redeem: INT64_MAX,
+      },
     },
   ])("stores $name", async ({ limits }) => {
     const { contract, ctx } = await deployInitialisedVault();

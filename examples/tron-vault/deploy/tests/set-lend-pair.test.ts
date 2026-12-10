@@ -149,7 +149,10 @@ describe("assertLendPairListed", () => {
     minSupply: 1_000_000n,
     shareFactor: SHARE_FACTOR,
   };
-  const LISTING: TokenListing = { fees: { withdraw: 0n, supply: 0n, redeem: 0n }, factor: 1n };
+  const LISTING: TokenListing = {
+    fees: { withdraw: 0n, swap: 0n, supply: 0n, redeem: 0n },
+    factor: 1n,
+  };
 
   it("admits a pair whose tokens this run lists", () => {
     expect(() => {

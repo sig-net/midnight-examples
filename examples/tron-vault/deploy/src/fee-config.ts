@@ -66,12 +66,12 @@ function resolveFlatFee(env: Record<string, string | undefined>, name: string): 
 
 /**
  * Resolve the flat per-action fees given to every token `VAULT_TOKEN_FEES` leaves unpriced, from
- * `VAULT_FEE_WITHDRAW`, `VAULT_FEE_SUPPLY` and `VAULT_FEE_REDEEM`, each in the token's coin
- * units. An unset variable resolves to {@link DEFAULT_TOKEN_FEE} on the local standalone network
+ * `VAULT_FEE_WITHDRAW`, `VAULT_FEE_SWAP`, `VAULT_FEE_SUPPLY` and `VAULT_FEE_REDEEM`, each in the
+ * token's coin units. An unset variable resolves to {@link DEFAULT_TOKEN_FEE} on the local standalone network
  * alone, since a default sized for the local stack would price a deployed network's token below
  * its cost.
  *
- * @param env - The environment to read the three variables and `NETWORK_ID` from.
+ * @param env - The environment to read the four variables and `NETWORK_ID` from.
  * @returns The fees, in circuit argument shape.
  * @throws {Error} If a set variable is not a non-negative integer that fits a Uint<64>, or one
  *   is unset on a deployed network.
@@ -79,18 +79,19 @@ function resolveFlatFee(env: Record<string, string | undefined>, name: string): 
 export function resolveFlatTokenFees(env: Record<string, string | undefined>): TokenFees {
   return {
     withdraw: resolveFlatFee(env, "VAULT_FEE_WITHDRAW"),
+    swap: resolveFlatFee(env, "VAULT_FEE_SWAP"),
     supply: resolveFlatFee(env, "VAULT_FEE_SUPPLY"),
     redeem: resolveFlatFee(env, "VAULT_FEE_REDEEM"),
   };
 }
 
-const FEE_ACTIONS = ["withdraw", "supply", "redeem"] as const;
+const FEE_ACTIONS = ["withdraw", "swap", "supply", "redeem"] as const;
 
-// One token's entry in VAULT_TOKEN_FEES: an object naming exactly the three actions.
+// One token's entry in VAULT_TOKEN_FEES: an object naming exactly the four actions.
 function parseTokenFeesEntry(token: string, entry: unknown): TokenFees {
   const label = `VAULT_TOKEN_FEES[${token}]`;
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-    throw new Error(`${label} must be an object naming withdraw, supply and redeem.`);
+    throw new Error(`${label} must be an object naming withdraw, swap, supply and redeem.`);
   }
   const fields = entry as Record<string, unknown>;
   for (const key of Object.keys(fields)) {
@@ -108,13 +109,18 @@ function parseTokenFeesEntry(token: string, entry: unknown): TokenFees {
     }
     return parseFee(`${label}.${action}`, value);
   };
-  return { withdraw: fee("withdraw"), supply: fee("supply"), redeem: fee("redeem") };
+  return {
+    withdraw: fee("withdraw"),
+    swap: fee("swap"),
+    supply: fee("supply"),
+    redeem: fee("redeem"),
+  };
 }
 
 /**
  * Resolve the per-token fees `VAULT_TOKEN_FEES` prices: a JSON object mapping each TRC-20 (a
- * base58 Tron address or 20-byte hex, 0x optional, any case) to its `withdraw`, `supply` and
- * `redeem` fees, each an integer in THAT token's coin units, as a JSON string or a safe integer.
+ * base58 Tron address or 20-byte hex, 0x optional, any case) to its `withdraw`, `swap`, `supply`
+ * and `redeem` fees, each an integer in THAT token's coin units, as a JSON string or a safe integer.
  * Unset or blank prices no token.
  *
  * @param env - The environment to read `VAULT_TOKEN_FEES` from.
@@ -230,7 +236,12 @@ export function resolveFeeRecipient(env: Record<string, string | undefined>): Fe
   };
 }
 
-const FLAT_FEE_VARIABLES = ["VAULT_FEE_WITHDRAW", "VAULT_FEE_SUPPLY", "VAULT_FEE_REDEEM"] as const;
+const FLAT_FEE_VARIABLES = [
+  "VAULT_FEE_WITHDRAW",
+  "VAULT_FEE_SWAP",
+  "VAULT_FEE_SUPPLY",
+  "VAULT_FEE_REDEEM",
+] as const;
 
 /**
  * The fee variables as a run's settings table shows them: each flat variable's value,
@@ -260,7 +271,7 @@ export function feeRunSettings(env: Record<string, string | undefined>): VaultRu
  */
 export function formatTokenFees(fees: TokenFees): string {
   return (
-    `withdraw ${String(fees.withdraw)}, supply ${String(fees.supply)}, ` +
+    `withdraw ${String(fees.withdraw)}, swap ${String(fees.swap)}, supply ${String(fees.supply)}, ` +
     `redeem ${String(fees.redeem)}`
   );
 }
