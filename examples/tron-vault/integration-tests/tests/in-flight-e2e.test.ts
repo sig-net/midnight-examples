@@ -14,7 +14,6 @@ import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
   readVaultLedger,
-  type TxWindow,
   VAULT_WITHDRAW_REQUESTS_PATH,
   vaultTokenConfig,
 } from "@sig-net/midnight-examples-tron-vault-contract";
@@ -24,7 +23,7 @@ import { completeWithdraw } from "../src/flows/complete-withdraw.ts";
 import { depositRoundTrip } from "../src/flows/deposit-round-trip.ts";
 import { ExpectedOutput } from "../src/flows/poll-attestation.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
-import { startInWindow } from "../src/flows/vault-request.ts";
+import { freshWindow, REQUEST_WINDOW_MS } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
@@ -99,9 +98,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault in-flight e2e", 
         destTronAddress: recipient,
       };
       // The window the flows pick by default, held so that the second start can name it again.
-      const { started: window } = await startInWindow(t, {}, (fresh: TxWindow) =>
-        Promise.resolve(fresh),
-      );
+      const window = await freshWindow(t, REQUEST_WINDOW_MS);
 
       const firstId = await startWithdraw(context, t, { ...request, window });
       const inFlight = await readVaultLedger(
