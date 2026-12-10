@@ -243,6 +243,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
   );
 
   const WITHDRAW_AMOUNT = 400n;
+  // Plain coin units deposited after the withdrawal's completion, whose mint the wallet sees only
+  // in a state that also holds the completion.
+  const LATER_DEPOSIT_AMOUNT = 1n;
 
   it(
     "a withdraw of the plain token delivers its units times 1000 to a fresh Tron address",
@@ -292,13 +295,17 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
       expect(after.bidirectionalWithdrawMap.member(requestIdBytes(withdrawId))).toBe(false);
       const wallet = await session.wallet();
       const colour = vaultTokenType(config, context.vaultContractAddress);
-      await waitForFacadeState(
-        wallet.facade,
-        (synced) =>
-          (synced.shielded.balances[colour] ?? 0n) ===
-          coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw,
-      );
+      const afterBurn = coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw;
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.trc20Address,
+        amount: LATER_DEPOSIT_AMOUNT,
+        coinsBefore: afterBurn,
+      });
+      expect(
+        (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,
+        "the completion keeps the burn",
+      ).toBe(afterBurn + LATER_DEPOSIT_AMOUNT);
     },
-    2 * POLL_TIMEOUT_MS + 15 * MINUTE,
+    5 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 });

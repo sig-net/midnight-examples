@@ -214,6 +214,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
       await depositRoundTrip(session, t, {
         tokenAddress: t.usdtAddress,
         amount: CALLER_LATER_DEPOSIT_AMOUNT,
+        coinsBefore: callerBefore,
       });
       expect(
         (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,
