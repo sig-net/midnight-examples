@@ -356,6 +356,14 @@ circuit markSent(requestId: RequestId): [] {
   outputRequestBuffer.insert(requestId, OutputRequestEntry { ...out, sent: true });
 }
 
+// Queues a started request for the flush under the caller's ownership commitment.
+circuit queueRequest(requestId: RequestId): [] {
+  inputRequestBuffer.insert(
+    requestId,
+    disclose(ownershipCommitment(requestId, callerSecretKey()))
+  );
+}
+
 // Queues an attestation for the flush once its signature verifies against the MPC response
 // key. The signed digest covers the request id, the height the flush folds, the output kind
 // and the output's width and hash, so the output itself is not needed here and one circuit
@@ -494,10 +502,7 @@ export circuit startDeposit(tronTx: TxFields, depositRequest: DepositRequest): R
     tokenAddress: request.tokenAddress,
     amount: request.amount,
   });
-  inputRequestBuffer.insert(
-    requestId,
-    disclose(ownershipCommitment(requestId, callerSecretKey()))
-  );
+  queueRequest(requestId);
   return requestId;
 }
 
@@ -574,15 +579,15 @@ export struct TxWindow {
   expiration: Uint<64>;
 }
 
-// The event of a call on `calledContract` signed with the vault's own account. Its fields
-// fix the Tron transaction, so its request id is known at start.
-circuit vaultSignEvent<#N, #S>(
+// The checked event of a call on `calledContract` signed with the vault's own account, paired
+// with its request id.
+circuit vaultSignedRequest<#N, #S>(
   window: TxWindow,
   feeLimit: Uint<64>,
   calledContract: Bytes<20>,
   calldata: EvmCalldata<N>,
   outputSchema: Bytes<S>
-): SignBidirectionalEventV1<TronTriggerSmartContractTxParams<N>, S, 0> {
+): [SignBidirectionalEventV1<TronTriggerSmartContractTxParams<N>, S, 0>, RequestId] {
   const txParams = TronTriggerSmartContractTxParams<N> {
     refBlockBytes: window.refBlockBytes,
     refBlockHash: window.refBlockHash,
@@ -593,11 +598,13 @@ circuit vaultSignEvent<#N, #S>(
     callValue: 0 as Uint<64>,
     calldata: some<EvmCalldata<N>>(calldata)
   };
-  return constructSignBidirectionalEventV1<TronTriggerSmartContractTxParams<N>, S>(
+  const signEvent = constructSignBidirectionalEventV1<TronTriggerSmartContractTxParams<N>, S>(
     mpcKeyVersion, kernel.self(), pad(32, "vault"),
     MPCSignatureAlgorithm.ecdsa, TxParamType.tronTriggerSmartContract, txParams, tronCaip2Id(),
     MPCDestination.unused, pad(64, ""), outputSchema
   );
+  assertTronTriggerSmartContractTxParamsV1<N>(signEvent.txParams);
+  return [signEvent, calculateTronTriggerSmartContractRequestIdV1<N, S>(signEvent)];
 }
 
 // The fee coin's nonce, public and fresh per surrendered coin: the start discloses the
@@ -668,7 +675,7 @@ export circuit startWithdraw(
 
   const request = disclose(withdrawRequest);
   const config = tokenConfig(request.tokenAddress);
-  const signEvent = vaultSignEvent<2, 34>(
+  const [signEvent, requestId] = vaultSignedRequest<2, 34>(
     disclose(window),
     vaultFeeLimits.withdraw,
     request.tokenAddress,
@@ -682,8 +689,6 @@ export circuit startWithdraw(
     },
     vaultOutputSchema()
   );
-  assertTronTriggerSmartContractTxParamsV1<2>(signEvent.txParams);
-  const requestId = calculateTronTriggerSmartContractRequestIdV1<2, 34>(signEvent);
   assert(!bidirectionalWithdrawMap.member(requestId), "Identical request in flight");
 
   const fee = config.fees.withdraw;
@@ -702,10 +707,7 @@ export circuit startWithdraw(
     tokenAddress: request.tokenAddress,
     amount: request.amount,
   });
-  inputRequestBuffer.insert(
-    requestId,
-    disclose(ownershipCommitment(requestId, callerSecretKey()))
-  );
+  queueRequest(requestId);
   return requestId;
 }
 
@@ -838,7 +840,7 @@ export circuit startApprove(window: TxWindow): RequestId {
   requireDeployer();
   requireLendPair();
 
-  const signEvent = vaultSignEvent<2, 34>(
+  const [signEvent, requestId] = vaultSignedRequest<2, 34>(
     disclose(window),
     vaultFeeLimits.approve,
     lendUnderlying,
@@ -852,15 +854,10 @@ export circuit startApprove(window: TxWindow): RequestId {
     },
     vaultOutputSchema()
   );
-  assertTronTriggerSmartContractTxParamsV1<2>(signEvent.txParams);
-  const requestId = calculateTronTriggerSmartContractRequestIdV1<2, 34>(signEvent);
   assert(!bidirectionalApproveMap.member(requestId), "Identical request in flight");
 
   bidirectionalApproveMap.insert(requestId, signEvent);
-  inputRequestBuffer.insert(
-    requestId,
-    disclose(ownershipCommitment(requestId, callerSecretKey()))
-  );
+  queueRequest(requestId);
   return requestId;
 }
 
@@ -948,7 +945,7 @@ export circuit startSupply(
   const config = tokenConfig(lendUnderlying);
   // The pinned receiver keeps the shares in the vault's Tron account, which backs the
   // minted coins.
-  const signEvent = vaultSignEvent<2, 36>(
+  const [signEvent, requestId] = vaultSignedRequest<2, 36>(
     disclose(window),
     vaultFeeLimits.supply,
     lendShareToken,
@@ -962,8 +959,6 @@ export circuit startSupply(
     },
     supplyOutputSchema()
   );
-  assertTronTriggerSmartContractTxParamsV1<2>(signEvent.txParams);
-  const requestId = calculateTronTriggerSmartContractRequestIdV1<2, 36>(signEvent);
   assert(!bidirectionalSupplyMap.member(requestId), "Identical request in flight");
 
   const fee = config.fees.supply;
@@ -979,10 +974,7 @@ export circuit startSupply(
 
   bidirectionalSupplyMap.insert(requestId, signEvent);
   supplySettleViews.insert(requestId, SupplySettleView { amount: request.amount });
-  inputRequestBuffer.insert(
-    requestId,
-    disclose(ownershipCommitment(requestId, callerSecretKey()))
-  );
+  queueRequest(requestId);
   return requestId;
 }
 
@@ -1096,7 +1088,7 @@ export circuit startRedeem(
   // Tron account, which backs the minted coins. One word serves both: each
   // evmAddressAbiWord costs about 7,000 rows.
   const vaultWord = evmAddressAbiWord(vaultTronAddress);
-  const signEvent = vaultSignEvent<3, 36>(
+  const [signEvent, requestId] = vaultSignedRequest<3, 36>(
     disclose(window),
     vaultFeeLimits.redeem,
     lendShareToken,
@@ -1111,8 +1103,6 @@ export circuit startRedeem(
     },
     redeemOutputSchema()
   );
-  assertTronTriggerSmartContractTxParamsV1<3>(signEvent.txParams);
-  const requestId = calculateTronTriggerSmartContractRequestIdV1<3, 36>(signEvent);
   assert(!bidirectionalRedeemMap.member(requestId), "Identical request in flight");
 
   const fee = config.fees.redeem;
@@ -1128,10 +1118,7 @@ export circuit startRedeem(
 
   bidirectionalRedeemMap.insert(requestId, signEvent);
   redeemSettleViews.insert(requestId, RedeemSettleView { shares: request.shares });
-  inputRequestBuffer.insert(
-    requestId,
-    disclose(ownershipCommitment(requestId, callerSecretKey()))
-  );
+  queueRequest(requestId);
   return requestId;
 }
 
