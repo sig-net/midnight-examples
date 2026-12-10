@@ -6,6 +6,7 @@ import {
   Action,
   attest,
   CALLER_RECIPIENT,
+  CHANGE_NONCE,
   flushedRequestOfEveryAction,
   ledgerOf,
   MINT_NONCE,
@@ -67,6 +68,10 @@ async function complete(
     case Action.Withdraw:
       return (await circuits.completeWithdraw(ctx, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE))
         .context;
+    case Action.Swap:
+      return (
+        await circuits.completeSwap(ctx, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE, CHANGE_NONCE)
+      ).context;
     case Action.Approve:
       return (await circuits.completeApprove(ctx, requestId, OUTPUT_IGNORED_BOOL)).context;
     case Action.Supply:
@@ -103,7 +108,8 @@ async function attestedRequestOfEveryAction(): Promise<{
 // Each complete is handed the request of the next action round the cycle.
 const COMPLETE_ACTION_CASES: CompleteActionCase[] = [
   { complete: Action.Deposit, other: Action.Withdraw },
-  { complete: Action.Withdraw, other: Action.Approve },
+  { complete: Action.Withdraw, other: Action.Swap },
+  { complete: Action.Swap, other: Action.Approve },
   { complete: Action.Approve, other: Action.Supply },
   { complete: Action.Supply, other: Action.Redeem },
   { complete: Action.Redeem, other: Action.Deposit },
