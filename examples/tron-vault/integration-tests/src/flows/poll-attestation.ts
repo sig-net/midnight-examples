@@ -136,7 +136,7 @@ export enum ExpectedOutput {
   TransferResult,
   /** A TRC-20 `approve`'s bool: true. */
   ApproveResult,
-  /** An ERC-4626 `deposit`'s shares or `redeem`'s assets: a uint256, which the flow reads. */
+  /** An ERC-4626 `deposit`'s shares or `redeem`'s assets: any uint256. */
   Uint256,
 }
 
@@ -173,8 +173,8 @@ export function completeOutput(outcome: RespondOutcome, width: number): Uint8Arr
 
 /**
  * Whether an attested call did what the vault asked: a transfer as `transferSucceeded` in
- * `tron-vault.compact` reads it, an approve when it executed and returned true, and never a
- * uint256, whose value the flow reads.
+ * `tron-vault.compact` reads it, an approve when it executed and returned true, and a uint256
+ * when it executed.
  *
  * @param expected - What the request's call returns.
  * @param outputKind - The MPC's verified verdict.
@@ -202,6 +202,6 @@ export function attestedCallSucceeded(
     case ExpectedOutput.ApproveResult:
       return executed && returnedTrue;
     case ExpectedOutput.Uint256:
-      return false;
+      return executed;
   }
 }

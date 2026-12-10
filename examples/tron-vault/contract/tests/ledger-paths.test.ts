@@ -14,8 +14,8 @@ import { compiledFieldIndex } from "./compiled-ledger.ts";
 
 describe("exported ledger paths match the compiled contract-info.json", () => {
   it.each([
-    // Each row checks the path the compiled contract-info.json records and the exported path
-    // against the literal, which is the path each send circuit hand-writes in tron-vault.compact.
+    // Each row reads the field's path from contract-info.json and expects it, and the exported
+    // path, to equal the literal its send circuit writes in tron-vault.compact.
     ["bidirectionalDepositMap", VAULT_DEPOSIT_REQUESTS_PATH, [1, 3]],
     ["bidirectionalWithdrawMap", VAULT_WITHDRAW_REQUESTS_PATH, [1, 5]],
     ["bidirectionalApproveMap", VAULT_APPROVE_REQUESTS_PATH, [1, 10]],
