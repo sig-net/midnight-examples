@@ -291,6 +291,35 @@ export async function getTrc20Balance(
   return BigInt(`0x${word}`);
 }
 
+/**
+ * @param rpcUrl - The node's HTTP API base URL
+ * @param token - The 21-byte TRC-20 contract
+ * @param owner - The 21-byte account that granted the allowance
+ * @param spender - The 21-byte account it was granted to
+ * @returns The allowance, in the token's base units
+ * @throws {Error} If the node returns no result
+ */
+export async function getTrc20Allowance(
+  rpcUrl: string,
+  token: Uint8Array,
+  owner: Uint8Array,
+  spender: Uint8Array,
+): Promise<bigint> {
+  const answer = (await tronPost(rpcUrl, "/wallet/triggerconstantcontract", {
+    owner_address: bytesToHex(owner),
+    contract_address: bytesToHex(token),
+    function_selector: "allowance(address,address)",
+    parameter:
+      bytesToHex(evmAddressAbiWord(owner.slice(1))) +
+      bytesToHex(evmAddressAbiWord(spender.slice(1))),
+  })) as ConstantCallAnswer;
+  const word = answer.constant_result?.[0];
+  if (word === undefined) {
+    throw new Error(`Tron allowance returned no result: ${JSON.stringify(answer)}`);
+  }
+  return BigInt(`0x${word}`);
+}
+
 interface AccountAnswer {
   readonly balance?: number;
 }

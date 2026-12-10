@@ -19,6 +19,7 @@ import { banner, logSkip } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
   ApproveSpender,
+  pureCircuits,
   readVaultLedger,
   VAULT_APPROVE_REQUESTS_PATH,
   VAULT_DEPOSIT_REQUESTS_PATH,
@@ -70,7 +71,7 @@ import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
-import { getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
+import { getTrc20Allowance, getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
 import { SWAP_POOL_FEE } from "../src/tron-sunswap.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -356,11 +357,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   );
 
   it(
-    "startApprove ... completeApprove: the vault's Tron account approves the share token",
+    "startApprove ... completeApprove: the vault's Tron account grants the share token unlimitedAllowance()",
     async () => {
       const context = await session.vaultContext();
       const t = await tron();
-      const { lendUnderlying } = await readVaultLedger(
+      const { lendUnderlying, lendShareToken } = await readVaultLedger(
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
@@ -384,6 +385,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalApproveMap.member(requestIdBytes(approveId))).toBe(false);
+      const allowance = await getTrc20Allowance(
+        t.tronRpcUrl,
+        tronAddressFromEvm(lendUnderlying),
+        t.tronVaultAddress.bytes,
+        tronAddressFromEvm(lendShareToken),
+      );
+      expect(allowance).toBe(pureCircuits.unlimitedAllowance());
     },
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
@@ -512,7 +520,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   );
 
   it(
-    "startApprove ... completeApprove: the vault's Tron account approves the swap router",
+    "startApprove ... completeApprove: the vault's Tron account grants the swap router unlimitedAllowance()",
     async () => {
       const context = await session.vaultContext();
       const t = await tron();
@@ -536,6 +544,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalApproveMap.member(requestIdBytes(approveId))).toBe(false);
+      const allowance = await getTrc20Allowance(
+        t.tronRpcUrl,
+        tronAddressFromEvm(t.usdtAddress),
+        t.tronVaultAddress.bytes,
+        tronAddressFromEvm(after.swapRouter),
+      );
+      expect(allowance).toBe(pureCircuits.unlimitedAllowance());
     },
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
