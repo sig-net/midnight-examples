@@ -28,7 +28,8 @@ interface SendActionCase {
 // Each send is handed the request of the next action round the cycle.
 const SEND_ACTION_CASES: SendActionCase[] = [
   { send: Action.Deposit, other: Action.Withdraw },
-  { send: Action.Withdraw, other: Action.Approve },
+  { send: Action.Withdraw, other: Action.Swap },
+  { send: Action.Swap, other: Action.Approve },
   { send: Action.Approve, other: Action.Supply },
   { send: Action.Supply, other: Action.Redeem },
   { send: Action.Redeem, other: Action.Deposit },

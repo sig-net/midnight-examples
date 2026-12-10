@@ -36,6 +36,7 @@ import {
   pureCircuits,
   type RedeemRequest,
   type SupplyRequest,
+  type SwapRequest,
   type TxFields,
   type TxWindow,
   type VaultFeeLimits,
@@ -201,14 +202,15 @@ export async function attest(
 export enum Action {
   Deposit = "Deposit",
   Withdraw = "Withdraw",
+  Swap = "Swap",
   Approve = "Approve",
   Supply = "Supply",
   Redeem = "Redeem",
 }
 
 /**
- * The vault initialised, its tokens listed and its lend pair set, holding one flushed
- * request of each action.
+ * The vault initialised, its tokens listed and its lend pair and swap router set, holding one
+ * flushed request of each action.
  *
  * @returns The contract, the context the flush left, and each action's request id.
  */
@@ -226,6 +228,7 @@ export async function flushedRequestOfEveryAction(): Promise<{
   next = (
     await contract.circuits.setLendPair(next, PAIR_UNDERLYING, PAIR_SHARE_TOKEN, PAIR_MIN_SUPPLY)
   ).context;
+  next = (await contract.circuits.setSwapRouter(next, SWAP_ROUTER)).context;
 
   const deposit = await contract.circuits.startDeposit(next, TRON_TX, DEPOSIT);
   const withdraw = await contract.circuits.startWithdraw(
@@ -234,8 +237,9 @@ export async function flushedRequestOfEveryAction(): Promise<{
     WINDOW,
     WITHDRAW_COIN,
   );
+  const swap = await contract.circuits.startSwap(withdraw.context, SWAP, WINDOW, SWAP_COIN);
   const approve = await contract.circuits.startApprove(
-    withdraw.context,
+    swap.context,
     WINDOW,
     PAIR_UNDERLYING,
     ApproveSpender.lendShareToken,
@@ -255,6 +259,7 @@ export async function flushedRequestOfEveryAction(): Promise<{
   const requestIds: Record<Action, Uint8Array> = {
     [Action.Deposit]: deposit.result,
     [Action.Withdraw]: withdraw.result,
+    [Action.Swap]: swap.result,
     [Action.Approve]: approve.result,
     [Action.Supply]: supply.result,
     [Action.Redeem]: redeem.result,
@@ -442,6 +447,8 @@ export const WITHDRAW_COIN: EncodedShieldedCoinInfo = {
 
 /** The nonce a complete mints its coin with. */
 export const MINT_NONCE = bytes(32, 0x2e);
+/** The nonce an executed swap's complete mints its change with. */
+export const CHANGE_NONCE = bytes(32, 0x2f);
 /** An empty output. */
 export const OUTPUT_EMPTY = new Uint8Array(0);
 /** A transfer or approval output of true. */
@@ -483,6 +490,19 @@ const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0e),
   color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_SHARE_TOKEN)),
   value: AMOUNT + TOKEN_FEES.redeem,
+};
+// The swap in the vault flushedRequestOfEveryAction builds, selling TRC20 for the underlying.
+const SWAP: SwapRequest = {
+  tokenIn: TRC20,
+  tokenOut: PAIR_UNDERLYING,
+  poolFee: 3_000n,
+  amountOut: AMOUNT,
+  amountInMaximum: AMOUNT,
+};
+const SWAP_COIN: EncodedShieldedCoinInfo = {
+  nonce: bytes(32, 0x0f),
+  color: TRC20_COLOUR,
+  value: AMOUNT + TOKEN_FEES.swap,
 };
 
 // The runtime matches the callee's on-chain verifier keys against the module's expected
