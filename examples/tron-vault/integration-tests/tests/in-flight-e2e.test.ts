@@ -10,7 +10,6 @@ import {
   tronAddressFromEvm,
   TronExecutionResult,
 } from "@sig-net/midnight";
-import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
   readVaultLedger,
@@ -38,6 +37,9 @@ const session = createVaultSession(env, "user");
 
 // USDT-like coin units each of the two withdrawals moves.
 const WITHDRAW_AMOUNT = 100_000n;
+// USDT-like coin units deposited after both completions, whose mint the wallet sees only in a
+// state that also holds them.
+const LATER_DEPOSIT_AMOUNT = 1n;
 
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
@@ -156,13 +158,17 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault in-flight e2e", 
       expect(
         await getTrc20Balance(t.tronRpcUrl, tronAddressFromEvm(t.usdtAddress), recipient),
       ).toBe(2n * WITHDRAW_AMOUNT * config.factor);
-      await waitForFacadeState(
-        wallet.facade,
-        (synced) =>
-          (synced.shielded.balances[colour] ?? 0n) ===
-          coinsBeforeStarts - 2n * (WITHDRAW_AMOUNT + config.fees.withdraw),
-      );
+      const afterBurns = coinsBeforeStarts - 2n * (WITHDRAW_AMOUNT + config.fees.withdraw);
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.usdtAddress,
+        amount: LATER_DEPOSIT_AMOUNT,
+        coinsBefore: afterBurns,
+      });
+      expect(
+        (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,
+        "the completions keep the burns",
+      ).toBe(afterBurns + LATER_DEPOSIT_AMOUNT);
     },
-    4 * POLL_TIMEOUT_MS + 15 * MINUTE,
+    7 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 });

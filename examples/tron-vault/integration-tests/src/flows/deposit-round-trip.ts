@@ -25,7 +25,7 @@ import { startDeposit, type StartDepositOptions } from "./start-deposit.ts";
  *
  * @param vaultSession - The depositor's session.
  * @param tron - The Tron context of the depositor.
- * @param options - The token and amount to deposit.
+ * @param options - The token and amount to deposit, and the caller's base for the wait.
  * @returns The attested outcome the deposit completed with.
  * @throws {Error} If the start is refused, the transfer does not execute or is attested
  *   unsuccessful, a poll or the broadcast times out, or the coins do not arrive.
@@ -33,8 +33,9 @@ import { startDeposit, type StartDepositOptions } from "./start-deposit.ts";
 export async function depositRoundTrip(
   vaultSession: VaultSession,
   tron: TronContext,
-  options: StartDepositOptions,
+  options: DepositRoundTripOptions,
 ): Promise<RespondOutcome> {
+  const { coinsBefore: callerBase, ...startOptions } = options;
   const context = await vaultSession.vaultContext();
   const wallet = await vaultSession.wallet();
   const ledger = await readVaultLedger(
@@ -45,9 +46,10 @@ export async function depositRoundTrip(
     vaultTokenConfig(ledger, options.tokenAddress),
     context.vaultContractAddress,
   );
-  const coinsBefore = (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n;
+  const coinsBefore =
+    callerBase ?? (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n;
 
-  const requestId = await startDeposit(context, tron, options);
+  const requestId = await startDeposit(context, tron, startOptions);
   const outcome = await withTronBlockPusher(tron.tronRpcUrl, tron.funder, async () => {
     const signed = await pollSignedTransaction(context, {
       requestId,
@@ -73,9 +75,26 @@ export async function depositRoundTrip(
   }
 
   await completeDeposit(context, outcome);
-  await waitForFacadeState(
-    wallet.facade,
-    (synced) => (synced.shielded.balances[colour] ?? 0n) >= coinsBefore + options.amount,
-  );
+  const expected = coinsBefore + options.amount;
+  try {
+    await waitForFacadeState(wallet.facade, (synced) => {
+      const coins = synced.shielded.balances[colour] ?? 0n;
+      return callerBase === undefined ? coins >= expected : coins === expected;
+    });
+  } catch (cause) {
+    throw new Error(`deposit ${requestId}: the wallet did not reach ${String(expected)} coins`, {
+      cause,
+    });
+  }
   return outcome;
+}
+
+/** A deposit's options, with the base its wait for the minted coins starts from. */
+export interface DepositRoundTripOptions extends StartDepositOptions {
+  /**
+   * The session's coins of the token before the deposit, as the caller knows them: the wait is
+   * then for exactly this plus `amount`. Without it the wait is for at least `amount` above a
+   * balance read at the start, which can predate a change the wallet has not yet seen.
+   */
+  readonly coinsBefore?: bigint;
 }

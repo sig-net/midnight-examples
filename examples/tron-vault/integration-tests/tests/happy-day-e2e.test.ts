@@ -683,14 +683,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(after.bidirectionalWithdrawMap.member(requestIdBytes(withdrawId))).toBe(false);
       expect(after.lastSeen).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
       const afterBurn = coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw;
-      // The deposit waits for a balance above the one it reads first, so that read must hold the burn.
-      await waitForFacadeState(
-        wallet.facade,
-        (synced) => (synced.shielded.balances[colour] ?? 0n) === afterBurn,
-      );
       await depositRoundTrip(session, t, {
         tokenAddress: t.usdtAddress,
         amount: LATER_DEPOSIT_AMOUNT,
+        coinsBefore: afterBurn,
       });
       expect(
         (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,

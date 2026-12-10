@@ -489,6 +489,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault refund e2e", () 
       await depositRoundTrip(session, t, {
         tokenAddress: t.trc20Address,
         amount: R5_LATER_DEPOSIT_AMOUNT,
+        coinsBefore,
       });
       expect(await coinBalance(colour), "a failed deposit mints nothing").toBe(
         coinsBefore + R5_LATER_DEPOSIT_AMOUNT,
