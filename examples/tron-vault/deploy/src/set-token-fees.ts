@@ -96,5 +96,7 @@ export async function setTokenFeesOnVaultContract(
 }
 
 function sameFees(a: TokenFees, b: TokenFees): boolean {
-  return a.withdraw === b.withdraw && a.supply === b.supply && a.redeem === b.redeem;
+  return (
+    a.withdraw === b.withdraw && a.swap === b.swap && a.supply === b.supply && a.redeem === b.redeem
+  );
 }

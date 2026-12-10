@@ -26,6 +26,7 @@ import { attestRespondBidirectional, secp256k1PublicKeyOf } from "@sig-net/midni
 import * as SignetSigner from "@sig-net/midnight-signer/managed/contract/index.js";
 
 import {
+  ApproveSpender,
   Contract,
   createVaultPrivateState,
   type DepositRequest,
@@ -233,7 +234,12 @@ export async function flushedRequestOfEveryAction(): Promise<{
     WINDOW,
     WITHDRAW_COIN,
   );
-  const approve = await contract.circuits.startApprove(withdraw.context, WINDOW);
+  const approve = await contract.circuits.startApprove(
+    withdraw.context,
+    WINDOW,
+    PAIR_UNDERLYING,
+    ApproveSpender.lendShareToken,
+  );
   const supply = await contract.circuits.startSupply(
     approve.context,
     PAIR_SUPPLY,
@@ -356,6 +362,8 @@ export const bytes = (length: number, fill: number): Uint8Array =>
 export const CPK = "c0".repeat(32);
 /** The address the vault runs at. */
 export const VAULT_ADDRESS = sampleContractAddress();
+/** The SunSwap V3 router `setSwapRouter` pins. */
+export const SWAP_ROUTER = bytes(20, 0x5e);
 /** The address the Signet signer runs at. */
 export const SIGNET_ADDRESS = sampleContractAddress();
 
@@ -380,7 +388,7 @@ export const FEE_RECIPIENT_COIN_KEY = { bytes: bytes(32, 0xfe) };
 /** The fee recipient's encryption public key `initialise` stores. */
 export const FEE_RECIPIENT_ENCRYPTION_KEY = bytes(32, 0xfd);
 /** The fees a test token is listed with, in its coin units. */
-export const TOKEN_FEES = { withdraw: 1_000n, supply: 2_000n, redeem: 3_000n };
+export const TOKEN_FEES = { withdraw: 1_000n, swap: 1_500n, supply: 2_000n, redeem: 3_000n };
 
 /** An unshifted TRC-20 the tests list: its coin unit is its base unit. */
 export const TRC20 = bytes(20, 0x7a);
@@ -402,6 +410,7 @@ export const UNKNOWN_REQUEST_ID = bytes(32, 0x3c);
 export const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
   withdraw: 11_000_000n,
   approve: 22_000_000n,
+  swap: 27_000_000n,
   supply: 33_000_000n,
   redeem: 44_000_000n,
 };

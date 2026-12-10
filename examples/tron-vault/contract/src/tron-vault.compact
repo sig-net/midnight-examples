@@ -11,10 +11,11 @@
 // with a flush.
 //
 // Layout: configuration, the admin circuits (initialisation, fee limits, allowed tokens and
-// fees, the lend pair and the lend approval), the request queue every action shares, then the
-// application's actions. Each action's section holds its request types, its ledger fields and
-// its circuits. The lend pair's fields and the approval's event map are declared with the
-// Lend section's ledger fields, because the order of ledger declarations fixes their paths.
+// fees, the lend pair, the swap router and the approvals), the request queue every action
+// shares, then the application's actions. Each action's section holds its request types, its
+// ledger fields and its circuits, because the order of ledger declarations fixes their paths:
+// the lend pair's fields sit in the Lend section, the swap router's in the Swap section, and
+// the approvals' event map, which serves both, in the Approvals sub-section.
 
 pragma language_version >= 0.25;
 
@@ -42,6 +43,9 @@ export ledger mpcKeyVersion: Uint<8>;
 // deposit recipient, and the account that signs and pays for every vault-signed request.
 export ledger vaultTronAddress: Bytes<20>;
 
+// vaultTronAddress as an ABI address word, stored so that no start circuit computes it.
+export ledger vaultAddressWord: Bytes<32>;
+
 // The one token whose executed transfer transferSucceeded reads as a success, whatever it
 // returned.
 export ledger usdtAddress: Bytes<20>;
@@ -55,6 +59,7 @@ export ledger lastSeen: Uint<64>;
 // that action.
 export struct TokenFees {
   withdraw: Uint<64>;
+  swap: Uint<64>;
   supply: Uint<64>;
   redeem: Uint<64>;
 }
@@ -62,11 +67,13 @@ export struct TokenFees {
 // A token's coins count in units of `factor` base units (10^s, 1 for an unshifted token), so
 // a coin's Uint<64> reaches (2^64 - 1)·factor base units. The factor is fixed at listing:
 // changing it would reprice every coin already minted. colour is coinColour(token, factor),
-// stored so that no minting circuit hashes it.
+// stored so that no minting circuit hashes it. abiWord is the token's address as an ABI
+// address word, stored so that no start circuit computes it.
 export struct AllowedTokenConfig {
   fees: TokenFees;
   factor: Uint<64>;
   colour: Bytes<32>;
+  abiWord: Bytes<32>;
 }
 
 export ledger allowedTokens: Map<Bytes<20>, AllowedTokenConfig>;
@@ -80,6 +87,7 @@ export ledger feeRecipientEncryptionPublicKey: Bytes<32>;
 export struct VaultFeeLimits {
   withdraw: Uint<64>;
   approve: Uint<64>;
+  swap: Uint<64>;
   supply: Uint<64>;
   redeem: Uint<64>;
 }
@@ -147,6 +155,18 @@ export pure circuit baseOfUnits(units: Uint<64>, factor: Uint<64>): Uint<128> {
   return (units * factor) as Uint<128>;
 }
 
+// floor(base / factor) given the caller's quotient q, which this checks: Compact cannot
+// divide. A base whose quotient exceeds Uint<64> has no q to pass.
+export pure circuit unitsOfBaseFloor(base: Uint<128>, factor: Uint<64>, q: Uint<64>): Uint<64> {
+  const low = baseOfUnits(q, factor);
+  assert(low <= base, "Quotient too large");
+  assert(((base - low) as Uint<128>) < (factor as Uint<128>), "Quotient too small");
+  return q;
+}
+
+// floor(base / factor), which unitsOfBaseFloor checks.
+witness unitsOfBase(base: Uint<128>, factor: Uint<64>): Uint<64>;
+
 witness callerSecretKey(): Bytes<32>;
 
 // Identity commitment, doubling as the MPC key-derivation path of deposit requests. A
@@ -190,6 +210,7 @@ export circuit initialise(
   requireDeployer();
   initialised = true;
   vaultTronAddress = disclose(vaultAddress);
+  vaultAddressWord = disclose(evmAddressAbiWord(vaultAddress));
   mpcResponseKey = disclose(responseKey);
   mpcKeyVersion = disclose(responseKeyVersion);
   lastSeen = disclose(tronHeight);
@@ -198,10 +219,11 @@ export circuit initialise(
   feeRecipientEncryptionPublicKey = disclose(feeRecipientEncryptionKey);
   // In sun (100 per unit of energy on mainnet). Mainnet simulations of JustLend V2's USDT
   // vault used ~397k energy for a deposit and ~395k for a redeem, a USDT approve ~34k: the
-  // limits leave room for Tron's dynamic energy penalty to rise.
+  // limits leave room for Tron's dynamic energy penalty to rise. The swap's limit is unmeasured.
   vaultFeeLimits = VaultFeeLimits {
     withdraw: 100000000 as Uint<64>,
     approve: 50000000 as Uint<64>,
+    swap: 300000000 as Uint<64>,
     supply: 150000000 as Uint<64>,
     redeem: 150000000 as Uint<64>
   };
@@ -219,6 +241,7 @@ export circuit setFeeLimits(newFeeLimits: VaultFeeLimits): [] {
   requireDeployer();
   assertFeeLimit(newFeeLimits.withdraw);
   assertFeeLimit(newFeeLimits.approve);
+  assertFeeLimit(newFeeLimits.swap);
   assertFeeLimit(newFeeLimits.supply);
   assertFeeLimit(newFeeLimits.redeem);
   vaultFeeLimits = disclose(newFeeLimits);
@@ -240,6 +263,7 @@ export circuit addAllowedToken(tokenAddress: Bytes<20>, fees: TokenFees, factor:
       fees: fees,
       factor: factor,
       colour: coinColour(tokenAddress, factor),
+      abiWord: evmAddressAbiWord(tokenAddress),
     })
   );
 }
@@ -282,9 +306,23 @@ export circuit setLendPair(underlying: Bytes<20>, shareToken: Bytes<20>, minSupp
   lendMinSupply = disclose(minSupply);
 }
 
-// ==== Lend approval ==================================================================
-// approve(lendShareToken, unlimitedAllowance()) on lendUnderlying, which a supply needs. The
-// spender is pinned: the vault's Tron account holds the underlying that backs users' coins.
+// ==== Swap router ====================================================================
+
+// One-shot and deployer-gated: pins the SunSwap V3 router every swap calls and the router
+// approval names as spender.
+export circuit setSwapRouter(router: Bytes<20>): [] {
+  requireInitialised();
+  requireDeployer();
+  assert(swapRouter as Field == 0 as Field, "Swap router already set");
+  assert(router as Field != 0 as Field, "Router cannot be zero");
+  swapRouter = disclose(router);
+  swapRouterAddressWord = disclose(evmAddressAbiWord(router));
+}
+
+// ==== Approvals ======================================================================
+// approve(spender, unlimitedAllowance()) on a token, signed by the vault's own Tron account,
+// which holds the tokens that back users' coins: the spender is one of the two the contract
+// pins.
 
 // approve(address,uint256).
 export pure circuit approveSelector(): Bytes<4> {
@@ -297,22 +335,36 @@ export pure circuit unlimitedAllowance(): Uint<128> {
   return 340282366920938463463374607431768211455;
 }
 
-// Deployer-gated, in the deployer's window. Refused while an approval with the same window
-// and fee limit is in flight: the deployer picks a fresh timestamp.
-export circuit startApprove(window: TxWindow): RequestId {
+// lendShareToken may spend lendUnderlying, which a supply needs, and swapRouter any listed
+// token, which a swap selling it needs. Keep both variants (see FlushChannel).
+export enum ApproveSpender { lendShareToken, swapRouter }
+
+export ledger bidirectionalApproveMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
+
+// Deployer-gated, in the deployer's window. Refused while an approval with the same token,
+// spender, window and fee limit is in flight: the deployer picks a fresh timestamp.
+export circuit startApprove(window: TxWindow, tokenAddress: Bytes<20>, spender: ApproveSpender): RequestId {
   requireInitialised();
   requireDeployer();
-  requireLendPair();
+  const token = disclose(tokenAddress);
+  const toLend = disclose(spender) == ApproveSpender.lendShareToken;
+  tokenConfig(token);
+  if (toLend) {
+    requireLendPair();
+    assert(token == lendUnderlying, "The share token may spend only the underlying");
+  } else {
+    requireSwapRouter();
+  }
 
   const [signEvent, requestId] = vaultSignedRequest<2, 34>(
     disclose(window),
     vaultFeeLimits.approve,
-    lendUnderlying,
+    token,
     EvmCalldata<2> {
       selector: approveSelector(),
       noWords: 2 as Uint<16>,
       words: [
-        evmAddressAbiWord(lendShareToken),
+        toLend ? tokenConfig(lendShareToken).abiWord : swapRouterAddressWord,
         numericAbiWord(unlimitedAllowance()),
       ]
     },
@@ -598,7 +650,7 @@ export circuit startDeposit(tronTx: TxFields, depositRequest: DepositRequest): R
     selector: transferSelector(),
     noWords: 2 as Uint<16>,
     words: [
-      evmAddressAbiWord(vaultTronAddress),
+      vaultAddressWord,
       numericAbiWord(baseOfUnits(request.amount as Uint<64>, factor)),
     ]
   };
@@ -640,7 +692,7 @@ export circuit sendDeposit(requestId: RequestId): [] {
   signetSigner.signBidirectional(
     disclosedId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [1, 3, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 0, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -836,7 +888,7 @@ export circuit sendWithdraw(requestId: RequestId): [] {
   signetSigner.signBidirectional(
     disclosedId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [1, 5, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 2, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -868,6 +920,200 @@ export circuit completeWithdraw(
   }
 }
 
+// ==== Swap ===========================================================================
+// exactOutputSingle on swapRouter, buying exactly amountOut of tokenOut for at most
+// amountInMaximum of tokenIn into the vault's own Tron account, signed by the MPC with that
+// account under the vault's swap fee limit. The router spends tokenIn from the account's
+// allowance (see Approvals). Requests carry coin units, calldata carries units·factor, and the
+// attested amount spent comes back floored to coin units: the remainder, under one coin unit
+// per swap, stays in the vault's Tron account.
+
+// The router setSwapRouter pins, and its address as an ABI address word.
+export ledger swapRouter: Bytes<20>;
+export ledger swapRouterAddressWord: Bytes<32>;
+
+circuit requireSwapRouter(): [] {
+  assert(swapRouter as Field != 0 as Field, "Swap router not set");
+}
+
+// exactOutputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160)) of
+// SunSwap V3's SwapRouter, whose parameters carry a deadline.
+export pure circuit exactOutputSingleSelector(): Bytes<4> {
+  return Bytes [0xdb, 0x3e, 0x21, 0x98];
+}
+
+// exactOutputSingle returns the input amount it spent as a uint256, which the MPC attests
+// whole, as 32 little-endian bytes.
+export pure circuit swapOutputSchema(): Bytes<38> {
+  return "[{\"name\":\"amountIn\",\"type\":\"uint256\"}]" as Bytes<38>;
+}
+
+export struct SwapRequest {
+  // The token sold, whose coin the start surrenders.
+  tokenIn: Bytes<20>;
+  // The token bought, whose coin the complete mints.
+  tokenOut: Bytes<20>;
+  // The pool's fee tier, in hundredths of a basis point (500, 3000, 10000).
+  poolFee: Uint<24>;
+  // In tokenOut coin units.
+  amountOut: Uint<128>;
+  // In tokenIn coin units: the slippage cap, above which the router reverts.
+  amountInMaximum: Uint<128>;
+}
+
+export ledger bidirectionalSwapMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<8>, 38>;
+
+// What completeSwap mints from, in the request's own units.
+export struct SwapSettleView {
+  tokenIn: Bytes<20>;
+  tokenOut: Bytes<20>;
+  amountOut: Uint<128>;
+  amountInMaximum: Uint<128>;
+}
+
+export ledger swapSettleViews: Map<RequestId, SwapSettleView>;
+
+// Burns the surrendered tokenIn coin and takes tokenIn's swap fee: the coin spend is the
+// authorisation. Refuses a swap whose request is in flight, as startWithdraw.
+export circuit startSwap(
+  swapRequest: SwapRequest,
+  window: TxWindow,
+  coin: ShieldedCoinInfo
+): RequestId {
+  requireInitialised();
+  requireSwapRouter();
+  assert(swapRequest.tokenIn != swapRequest.tokenOut, "Input and output tokens must differ");
+  assert(swapRequest.amountOut > 0 as Uint<128>, "amountOut must be positive");
+  assert(swapRequest.amountInMaximum > 0 as Uint<128>, "amountInMaximum must be positive");
+  // completeSwap mints both amounts via a Uint<64> API, so reject unmintable amounts.
+  assert(swapRequest.amountOut <= 18446744073709551615 as Uint<128>, "amountOut exceeds Uint<64> max");
+  assert(
+    swapRequest.amountInMaximum <= 18446744073709551615 as Uint<128>,
+    "amountInMaximum exceeds Uint<64> max"
+  );
+
+  const request = disclose(swapRequest);
+  const configIn = tokenConfig(request.tokenIn);
+  const configOut = tokenConfig(request.tokenOut);
+  // The pinned recipient keeps the bought tokens in the vault's Tron account, which backs the
+  // minted coins.
+  const [signEvent, requestId] = vaultSignedRequest<8, 38>(
+    disclose(window),
+    vaultFeeLimits.swap,
+    swapRouter,
+    EvmCalldata<8> {
+      selector: exactOutputSingleSelector(),
+      noWords: 8 as Uint<16>,
+      words: [
+        configIn.abiWord,
+        configOut.abiWord,
+        numericAbiWord(request.poolFee as Uint<128>),
+        vaultAddressWord,
+        numericAbiWord(tronInt64Max() as Uint<128>),
+        numericAbiWord(baseOfUnits(request.amountOut as Uint<64>, configOut.factor)),
+        numericAbiWord(baseOfUnits(request.amountInMaximum as Uint<64>, configIn.factor)),
+        numericAbiWord(0 as Uint<128>),
+      ]
+    },
+    swapOutputSchema()
+  );
+  assert(!bidirectionalSwapMap.member(requestId), "Identical request in flight");
+
+  const fee = configIn.fees.swap;
+  assert(
+    coin.color == tokenType(configIn.colour, kernel.self()),
+    "Coin is not the vault token for tokenIn"
+  );
+  assert(
+    coin.value == (request.amountInMaximum + fee) as Uint<128>,
+    "Coin value must equal amountInMaximum plus fee"
+  );
+  takeFee(configIn.colour, coin, fee);
+
+  bidirectionalSwapMap.insert(requestId, signEvent);
+  swapSettleViews.insert(requestId, SwapSettleView {
+    tokenIn: request.tokenIn,
+    tokenOut: request.tokenOut,
+    amountOut: request.amountOut,
+    amountInMaximum: request.amountInMaximum,
+  });
+  queueRequest(requestId);
+  return requestId;
+}
+
+// Permissionless: notifies the MPC of the event startSwap stored, at any block time.
+export circuit sendSwap(requestId: RequestId): [] {
+  requireInitialised();
+  const disclosedId = disclose(requestId);
+  assert(bidirectionalSwapMap.member(disclosedId), "Wrong action");
+  markSent(disclosedId);
+  // The path of bidirectionalSwapMap in compiler/contract-info.json, which
+  // VAULT_SWAP_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
+  signetSigner.signBidirectional(
+    disclosedId,
+    constructSignBidirectionalEventNotificationV1(
+      kernel.self(), 2 as Uint<8>, [2, 6, 0, 0] as Vector<4, Uint<8>>,
+    ),
+  );
+}
+
+// Settles a swap on any verdict. Executed: mints amountOut of tokenOut under mintNonce, and
+// the unspent input floored to tokenIn coin units as change under changeNonce, a zero-value
+// coin on an exact spend. Failed or unviable: the router spent nothing, so amountInMaximum of
+// tokenIn is re-minted under mintNonce. The fee is kept either way, and every mint goes to the
+// caller. Both nonces are caller-chosen and must be random, else no hiding property is
+// guaranteed.
+// Refuses, as the wrong action, a request id that is not a pending swap.
+export circuit completeSwap(
+  requestId: RequestId,
+  serializedOutput: Bytes<32>,
+  mintNonce: Bytes<32>,
+  changeNonce: Bytes<32>,
+): [] {
+  requireInitialised();
+  const disclosedId = disclose(requestId);
+  assert(bidirectionalSwapMap.member(disclosedId), "Wrong action");
+  const record = settleRequest(disclosedId);
+  const view = swapSettleViews.lookup(disclosedId);
+  swapSettleViews.remove(disclosedId);
+  bidirectionalSwapMap.remove(disclosedId);
+
+  const caller = left<ZswapCoinPublicKey, ContractAddress>(ownPublicKey());
+  const configIn = tokenConfig(view.tokenIn);
+  if (record.outputKind == OutputKind.executed) {
+    const output = disclose(serializedOutput);
+    assert(
+      verifyAttestedOutputV1<32>(output, record.serializedOutputLength, record.outputHash),
+      "Output does not match the attestation"
+    );
+    assert(disclose(changeNonce) != disclose(mintNonce), "changeNonce must differ from mintNonce");
+    mintShieldedToken(
+      tokenConfig(view.tokenOut).colour,
+      view.amountOut as Uint<64>,
+      disclose(mintNonce),
+      caller
+    );
+    const spent = checkedTruncationU128(output);
+    const maximum = baseOfUnits(view.amountInMaximum as Uint<64>, configIn.factor);
+    assert(spent <= maximum, "Amount spent exceeds amountInMaximum");
+    const unspent = (maximum - spent) as Uint<128>;
+    mintShieldedToken(
+      configIn.colour,
+      unitsOfBaseFloor(unspent, configIn.factor, disclose(unitsOfBase(unspent, configIn.factor))),
+      disclose(changeNonce),
+      caller
+    );
+  }
+  if (outcomeRefunds(record.outputKind)) {
+    mintShieldedToken(
+      configIn.colour,
+      view.amountInMaximum as Uint<64>,
+      disclose(mintNonce),
+      caller
+    );
+  }
+}
+
 // ==== Lend ===========================================================================
 // Deposit and redeem on an ERC-4626 share token over an underlying, both listed tokens the
 // deployer pairs once, signed by the MPC with the vault's own Tron account under the vault's
@@ -885,20 +1131,6 @@ export ledger lendMinSupply: Uint<64>;
 circuit requireLendPair(): [] {
   assert(lendShareToken as Field != 0 as Field, "Lend pair not set");
 }
-
-// floor(base / factor) given the caller's quotient q, which this checks: Compact cannot
-// divide. A base whose quotient exceeds Uint<64> has no q to pass.
-export pure circuit unitsOfBaseFloor(base: Uint<128>, factor: Uint<64>, q: Uint<64>): Uint<64> {
-  const low = baseOfUnits(q, factor);
-  assert(low <= base, "Quotient too large");
-  assert(((base - low) as Uint<128>) < (factor as Uint<128>), "Quotient too small");
-  return q;
-}
-
-// floor(base / factor), which unitsOfBaseFloor checks.
-witness unitsOfBase(base: Uint<128>, factor: Uint<64>): Uint<64>;
-
-export ledger bidirectionalApproveMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
 
 // -- Supply ---------------------------------------------------------------------------
 // deposit(amount·underlyingFactor, vaultTronAddress) on lendShareToken, which pulls the
@@ -957,7 +1189,7 @@ export circuit startSupply(
       noWords: 2 as Uint<16>,
       words: [
         numericAbiWord(baseOfUnits(request.amount as Uint<64>, config.factor)),
-        evmAddressAbiWord(vaultTronAddress),
+        vaultAddressWord,
       ]
     },
     supplyOutputSchema()
@@ -992,7 +1224,7 @@ export circuit sendSupply(requestId: RequestId): [] {
   signetSigner.signBidirectional(
     disclosedId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [1, 11, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 11, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }
@@ -1088,9 +1320,7 @@ export circuit startRedeem(
   const request = disclose(redeemRequest);
   const config = tokenConfig(lendShareToken);
   // The pinned receiver and owner keep the assets in, and burn the shares from, the vault's
-  // Tron account, which backs the minted coins. One word serves both: each
-  // evmAddressAbiWord costs about 7,000 rows.
-  const vaultWord = evmAddressAbiWord(vaultTronAddress);
+  // Tron account, which backs the minted coins.
   const [signEvent, requestId] = vaultSignedRequest<3, 36>(
     disclose(window),
     vaultFeeLimits.redeem,
@@ -1100,8 +1330,8 @@ export circuit startRedeem(
       noWords: 3 as Uint<16>,
       words: [
         numericAbiWord(baseOfUnits(request.shares as Uint<64>, config.factor)),
-        vaultWord,
-        vaultWord,
+        vaultAddressWord,
+        vaultAddressWord,
       ]
     },
     redeemOutputSchema()
@@ -1136,7 +1366,7 @@ export circuit sendRedeem(requestId: RequestId): [] {
   signetSigner.signBidirectional(
     disclosedId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [1, 13, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 13, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
 }

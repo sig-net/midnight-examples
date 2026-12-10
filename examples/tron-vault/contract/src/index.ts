@@ -47,12 +47,14 @@ export const VAULT_PATH_HEX = bytesToHex(VAULT_PATH_BYTES);
  * `contract-info.json` lists it. Every `VAULT_<ACTION>_REQUESTS_PATH` is chunk then offset,
  * as the vault has more than 15 ledger fields, and a ledger field added moves them.
  */
-export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [1, 3];
+export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 0];
 /** The path of `bidirectionalWithdrawMap`, which `sendWithdraw` packs. */
-export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [1, 5];
+export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [2, 2];
+/** The path of `bidirectionalSwapMap`, which `sendSwap` packs. */
+export const VAULT_SWAP_REQUESTS_PATH: readonly number[] = [2, 6];
 /** The path of `bidirectionalApproveMap`, which `sendApprove` packs. */
 export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [1, 10];
 /** The path of `bidirectionalSupplyMap`, which `sendSupply` packs. */
-export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [1, 11];
+export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [2, 11];
 /** The path of `bidirectionalRedeemMap`, which `sendRedeem` packs. */
-export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [1, 13];
+export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [2, 13];

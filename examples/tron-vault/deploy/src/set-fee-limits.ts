@@ -79,6 +79,7 @@ export async function setFeeLimitsOnVaultContract(
   if (
     limits.withdraw === current.withdraw &&
     limits.approve === current.approve &&
+    limits.swap === current.swap &&
     limits.supply === current.supply &&
     limits.redeem === current.redeem
   ) {
@@ -97,6 +98,7 @@ export async function setFeeLimitsOnVaultContract(
 export const VAULT_FEE_LIMIT_VARIABLES: Readonly<Record<keyof VaultFeeLimits, string>> = {
   withdraw: "VAULT_TRON_FEE_LIMIT_WITHDRAW",
   approve: "VAULT_TRON_FEE_LIMIT_APPROVE",
+  swap: "VAULT_TRON_FEE_LIMIT_SWAP",
   supply: "VAULT_TRON_FEE_LIMIT_SUPPLY",
   redeem: "VAULT_TRON_FEE_LIMIT_REDEEM",
 };
@@ -108,7 +110,7 @@ const INT64_MAX = 2n ** 63n - 1n;
  * The fee limits a run asks for: `current` with each set {@link VAULT_FEE_LIMIT_VARIABLES}
  * variable replacing its limit.
  *
- * @param env - The environment to read the four variables from.
+ * @param env - The environment to read the five variables from.
  * @param current - The limits the vault holds, which every unset variable keeps.
  * @returns The limits to store.
  * @throws {Error} If a set variable is not a positive integer or exceeds Tron's int64.
@@ -133,6 +135,7 @@ export function resolveVaultFeeLimits(
   return {
     withdraw: limit("withdraw"),
     approve: limit("approve"),
+    swap: limit("swap"),
     supply: limit("supply"),
     redeem: limit("redeem"),
   };
@@ -141,6 +144,6 @@ export function resolveVaultFeeLimits(
 function formatVaultFeeLimits(limits: VaultFeeLimits): string {
   return (
     `withdraw ${String(limits.withdraw)}, approve ${String(limits.approve)}, ` +
-    `supply ${String(limits.supply)}, redeem ${String(limits.redeem)} sun`
+    `swap ${String(limits.swap)}, supply ${String(limits.supply)}, redeem ${String(limits.redeem)} sun`
   );
 }

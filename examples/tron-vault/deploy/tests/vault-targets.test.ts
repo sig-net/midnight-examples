@@ -230,8 +230,13 @@ describe("resolveTokenFactors", () => {
 });
 
 describe("resolveTokenListings", () => {
-  const FEES = { withdraw: 1n, supply: 2n, redeem: 3n };
-  const FLAT_FEES_SET = { VAULT_FEE_WITHDRAW: "1", VAULT_FEE_SUPPLY: "2", VAULT_FEE_REDEEM: "3" };
+  const FEES = { withdraw: 1n, swap: 4n, supply: 2n, redeem: 3n };
+  const FLAT_FEES_SET = {
+    VAULT_FEE_WITHDRAW: "1",
+    VAULT_FEE_SWAP: "4",
+    VAULT_FEE_SUPPLY: "2",
+    VAULT_FEE_REDEEM: "3",
+  };
 
   it("lists each token with its fees and named factor, and factor 1 when unnamed", () => {
     const env = {
@@ -252,12 +257,12 @@ describe("resolveTokenListings", () => {
       ...FLAT_FEES_SET,
       TRON_ALLOWED_TOKENS: `${USDT_BASE58},${OTHER_TOKEN}`,
       VAULT_TOKEN_FEES: JSON.stringify({
-        [USDT_BASE58]: { withdraw: "10", supply: "20", redeem: "30" },
+        [USDT_BASE58]: { withdraw: "10", swap: "40", supply: "20", redeem: "30" },
       }),
     };
     expect(resolveTokenListings(env)).toEqual(
       new Map([
-        [USDT_HEX, { fees: { withdraw: 10n, supply: 20n, redeem: 30n }, factor: 1n }],
+        [USDT_HEX, { fees: { withdraw: 10n, swap: 40n, supply: 20n, redeem: 30n }, factor: 1n }],
         [OTHER_TOKEN, { fees: FEES, factor: 1n }],
       ]),
     );

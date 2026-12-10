@@ -1,5 +1,5 @@
 import { bytesToHex, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
-import { readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
+import { ApproveSpender, readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
@@ -41,7 +41,7 @@ export async function startApprove(
   console.log(`fee limit:         ${String(state.vaultFeeLimits.approve)} sun`);
 
   const { started } = await startInWindow(tron, options, (window) =>
-    context.vault.callTx.startApprove(window),
+    context.vault.callTx.startApprove(window, state.lendUnderlying, ApproveSpender.lendShareToken),
   );
   const requestId = started.private.result;
   console.log(`approve started in tx ${started.public.txId}`);
