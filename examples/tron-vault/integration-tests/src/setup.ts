@@ -201,7 +201,7 @@ const STEPS: readonly SetupStep[] = [
   ["setup: deploy SunSwap V3 with a pool of the two test TRC-20s", ensureSunswapRouter],
   ["setup: check/derive vault and user Tron addresses", ensureTronAddresses],
   [
-    "setup: fund the derived Tron accounts (user TRX + USDT-like test TRC-20, vault TRX)",
+    "setup: fund the derived Tron accounts (user TRX + both test TRC-20s, vault TRX)",
     fundTronAccounts,
   ],
   [
