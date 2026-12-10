@@ -11,8 +11,10 @@
 // with a flush.
 //
 // Layout: configuration, the admin circuits (initialisation, fee limits, allowed tokens and
-// fees), the request queue every action shares, then the application's actions. Each
-// action's section holds its request types, its ledger fields and its circuits.
+// fees, the lend pair and the lend approval), the request queue every action shares, then the
+// application's actions. Each action's section holds its request types, its ledger fields and
+// its circuits. The lend pair's fields and the approval's event map are declared with the
+// Lend section's ledger fields, because the order of ledger declarations fixes their paths.
 
 pragma language_version >= 0.25;
 
