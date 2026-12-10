@@ -17,8 +17,8 @@ import {
   readVaultLedger,
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
+import { address20Hex } from "./address-20.ts";
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
-import { tokenAddressHex } from "./token-address.ts";
 
 /** What a {@link setSwapRouterOnVaultContract} or {@link setSwapRouterOnVault} call did. */
 export enum SetSwapRouterOutcome {
@@ -139,7 +139,7 @@ export function swapRouterOutcomeFor(
 export function resolveSwapRouter(env: Record<string, string | undefined>): string {
   const value = envOrUndefined(env, "TRON_SUNSWAP_ROUTER") ?? KNOWN_SWAP_ROUTER[getNetworkId(env)];
   if (!value) return `0x${"00".repeat(20)}`;
-  return tokenAddressHex(value);
+  return address20Hex(value);
 }
 
 const KNOWN_SWAP_ROUTER: Partial<Record<NetworkId, string>> = {

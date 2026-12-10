@@ -7,6 +7,9 @@ import { stripTrailingSlashes, type TronFunder, tronFunder } from "./tron-http.t
 /** The Tron node, accounts and tokens the end-to-end suite reads from its env. */
 export interface TronContext {
   readonly tronRpcUrl: string;
+  /** The USDT-like test token, `TRON_USDT_ADDRESS`. */
+  readonly usdtAddress: Uint8Array;
+  /** The plain test token, `TRC20_ADDRESS`. */
   readonly trc20Address: Uint8Array;
   readonly shareTokenAddress: Uint8Array;
   readonly tronUserAddress: TronAddress;
@@ -58,6 +61,7 @@ export async function createTronContext(env: NodeJS.ProcessEnv): Promise<TronCon
   const vaultBytes = tronAddressFromBase58(requireEnv(env, "TRON_VAULT_ADDRESS"));
   return {
     tronRpcUrl: requireEnv(env, "TRON_RPC_URL"),
+    usdtAddress: addressBytes(requireEnv(env, "TRON_USDT_ADDRESS")),
     trc20Address: addressBytes(requireEnv(env, "TRC20_ADDRESS")),
     shareTokenAddress: addressBytes(requireEnv(env, "TRON_LEND_SHARE_TOKEN")),
     tronUserAddress: { bytes: userBytes, base58: requireEnv(env, "TRON_USER_ADDRESS") },

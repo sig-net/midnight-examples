@@ -1,6 +1,6 @@
-// The setup steps on the Tron chain: the USDT-like test TRC-20 and the test ERC-4626 over it, the
-// lend pair defaults, the tokens the vault lists, the vault's and the user's derived Tron
-// accounts, and their funding.
+// The setup steps on the Tron chain: the USDT-like and the plain test TRC-20, the test ERC-4626
+// over the USDT-like one, the lend pair and factor defaults, the tokens the vault lists, the
+// vault's and the user's derived Tron accounts, and their funding.
 
 import {
   bytesToHex,
@@ -10,7 +10,7 @@ import {
 } from "@sig-net/midnight";
 import { logSkip, optionalEnv, requireEnv } from "@sig-net/midnight-examples-test-harness";
 import { deriveVaultTronAddress } from "@sig-net/midnight-examples-tron-vault-contract";
-import { tokenAddressHex } from "@sig-net/midnight-examples-tron-vault-deploy";
+import { address20Hex } from "@sig-net/midnight-examples-tron-vault-deploy";
 
 import { TEST_ERC4626_ABI, TEST_ERC4626_BYTECODE } from "./test-erc4626.ts";
 import { TEST_TRC20_ABI, TEST_TRC20_BYTECODE } from "./test-trc20.ts";
@@ -21,11 +21,10 @@ import {
   getTrxBalance,
   sendTrc20,
   sendTrx,
+  TRON_TX_TIMEOUT_MS,
   waitForTronTransaction,
 } from "./tron-http.ts";
 import { resolveUserIdentity } from "./vault-identity.ts";
-
-const TRON_TX_TIMEOUT_MS = 60_000;
 
 /**
  * Default `TRON_RPC_URL` to the local docker compose `tron` service when unset, so a fresh
@@ -39,55 +38,58 @@ export function defaultTronRpcUrl(env: NodeJS.ProcessEnv): void {
   console.log(`defaulted TRON_RPC_URL=${env.TRON_RPC_URL} (the local docker compose tron service)`);
 }
 
-const TEST_TRC20_SUPPLY = 10n ** 15n;
-
-// The contract's `usdtLike` constructor flag, on: its `transfer` returns false, as Tron USDT's does.
-const USDT_LIKE_TRANSFER_RESULT_WORD = "1".padStart(64, "0");
-
 /**
- * Deploy the test TRC-20 (`contracts/TestTrc20.sol`, USDT-like, its whole supply to the funder)
- * as both `TRC20_ADDRESS` and `TRON_USDT_ADDRESS`, the one token the vault lists and seals as
- * USDT. When only one of the two is set, the other defaults to it.
+ * Deploy the USDT-like test TRC-20 (`contracts/TestTrc20.sol`, its `transfer` returning false as
+ * Tron USDT's does) as `TRON_USDT_ADDRESS`, unless one is set.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If the deploy is refused or does not land.
  */
-export async function ensureTestTrc20(env: NodeJS.ProcessEnv): Promise<void> {
-  const trc20 = optionalEnv(env, "TRC20_ADDRESS");
-  const usdt = optionalEnv(env, "TRON_USDT_ADDRESS");
-  if (trc20 !== undefined && usdt !== undefined) {
-    logSkip(
-      "deploy test TRC-20",
-      `TRC20_ADDRESS (${trc20}) and TRON_USDT_ADDRESS (${usdt}) are set`,
-    );
+export async function ensureUsdtLikeTestTrc20(env: NodeJS.ProcessEnv): Promise<void> {
+  if (env.TRON_USDT_ADDRESS) {
+    logSkip("deploy USDT-like test TRC-20", `TRON_USDT_ADDRESS is set (${env.TRON_USDT_ADDRESS})`);
     return;
   }
-  const preset = trc20 ?? usdt;
-  if (preset !== undefined) {
-    env.TRC20_ADDRESS = preset;
-    env.TRON_USDT_ADDRESS = preset;
-    console.log(`defaulted TRC20_ADDRESS and TRON_USDT_ADDRESS to ${preset}`);
+  env.TRON_USDT_ADDRESS = await deployTestTrc20(env, true);
+  console.log(`deployed the USDT-like test TRC-20 at TRON_USDT_ADDRESS=${env.TRON_USDT_ADDRESS}`);
+}
+
+/**
+ * Deploy the plain test TRC-20 (`contracts/TestTrc20.sol`, its `transfer` returning true) as
+ * `TRC20_ADDRESS`, unless one is set.
+ *
+ * @param env - The suite's env accumulator.
+ * @throws {Error} If the deploy is refused or does not land.
+ */
+export async function ensurePlainTestTrc20(env: NodeJS.ProcessEnv): Promise<void> {
+  if (env.TRC20_ADDRESS) {
+    logSkip("deploy plain test TRC-20", `TRC20_ADDRESS is set (${env.TRC20_ADDRESS})`);
     return;
   }
+  env.TRC20_ADDRESS = await deployTestTrc20(env, false);
+  console.log(`deployed the plain test TRC-20 at TRC20_ADDRESS=${env.TRC20_ADDRESS}`);
+}
+
+const TEST_TRC20_SUPPLY = 10n ** 15n;
+
+// The funder deploys the token and holds its whole supply.
+async function deployTestTrc20(env: NodeJS.ProcessEnv, usdtLike: boolean): Promise<string> {
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
   const funder = await resolveTronFunder(env);
   const supplyWord = TEST_TRC20_SUPPLY.toString(16).padStart(64, "0");
+  const usdtLikeWord = (usdtLike ? 1n : 0n).toString(16).padStart(64, "0");
   const { address, txid } = await deployTronContract(
     rpcUrl,
     funder,
     "TestTrc20",
     TEST_TRC20_ABI,
-    TEST_TRC20_BYTECODE + supplyWord + USDT_LIKE_TRANSFER_RESULT_WORD,
+    TEST_TRC20_BYTECODE + supplyWord + usdtLikeWord,
   );
   const info = await waitForTronTransaction(rpcUrl, txid, TRON_TX_TIMEOUT_MS);
   if (info.receiptResult !== "SUCCESS") {
     throw new Error(`the test TRC-20 deploy ran ${info.receiptResult}`);
   }
-  env.TRC20_ADDRESS = `0x${bytesToHex(address.slice(1))}`;
-  env.TRON_USDT_ADDRESS = env.TRC20_ADDRESS;
-  console.log(
-    `deployed the USDT-like test TRC-20 at TRC20_ADDRESS=TRON_USDT_ADDRESS=${env.TRC20_ADDRESS}`,
-  );
+  return `0x${bytesToHex(address.slice(1))}`;
 }
 
 /**
@@ -104,9 +106,7 @@ export async function ensureTestErc4626(env: NodeJS.ProcessEnv): Promise<void> {
   }
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
   const funder = await resolveTronFunder(env);
-  const assetWord = tokenAddressHex(requireEnv(env, "TRON_USDT_ADDRESS"))
-    .slice(2)
-    .padStart(64, "0");
+  const assetWord = address20Hex(requireEnv(env, "TRON_USDT_ADDRESS")).slice(2).padStart(64, "0");
   const { address, txid } = await deployTronContract(
     rpcUrl,
     funder,
@@ -125,17 +125,21 @@ export async function ensureTestErc4626(env: NodeJS.ProcessEnv): Promise<void> {
 // The test ERC-4626's shares carry 12 decimals more than its asset.
 const TEST_SHARE_FACTOR = 10n ** 12n;
 
+// One plain test token coin is 1000 base units.
+const TEST_PLAIN_TOKEN_FACTOR = 1000n;
+
 // One USDT-like coin: a smaller supply would mint almost no share coin units.
 const TEST_LEND_MIN_SUPPLY = 1_000_000n;
 
 /**
  * Default the lend pair to `TRON_USDT_ADDRESS` under `TRON_LEND_SHARE_TOKEN` with a minimum
  * supply of one token (`TRON_LEND_UNDERLYING`, `TRON_LEND_MIN_SUPPLY`), and `TRON_TOKEN_FACTORS`
- * to the share token at 10^12, keeping each variable already set.
+ * to the share token at 10^12 and the plain test token `TRC20_ADDRESS` at 1000, keeping each
+ * variable already set.
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If `TRON_LEND_SHARE_TOKEN` is unset, or `TRON_USDT_ADDRESS` is unset while
- *   `TRON_LEND_UNDERLYING` is.
+ * @throws {Error} If `TRON_LEND_SHARE_TOKEN` is unset, `TRON_USDT_ADDRESS` is unset while
+ *   `TRON_LEND_UNDERLYING` is, or `TRC20_ADDRESS` is unset while `TRON_TOKEN_FACTORS` is.
  */
 export function ensureTronLendDefaults(env: NodeJS.ProcessEnv): void {
   const shareToken = requireEnv(env, "TRON_LEND_SHARE_TOKEN");
@@ -145,7 +149,10 @@ export function ensureTronLendDefaults(env: NodeJS.ProcessEnv): void {
     optionalEnv(env, "TRON_LEND_MIN_SUPPLY") ?? String(TEST_LEND_MIN_SUPPLY);
   env.TRON_TOKEN_FACTORS =
     optionalEnv(env, "TRON_TOKEN_FACTORS") ??
-    JSON.stringify({ [shareToken]: String(TEST_SHARE_FACTOR) });
+    JSON.stringify({
+      [shareToken]: String(TEST_SHARE_FACTOR),
+      [requireEnv(env, "TRC20_ADDRESS")]: String(TEST_PLAIN_TOKEN_FACTOR),
+    });
   console.log(
     `lend pair ${env.TRON_LEND_UNDERLYING} -> ${shareToken}, TRON_LEND_MIN_SUPPLY=` +
       `${env.TRON_LEND_MIN_SUPPLY}, TRON_TOKEN_FACTORS=${env.TRON_TOKEN_FACTORS}`,
@@ -153,8 +160,8 @@ export function ensureTronLendDefaults(env: NodeJS.ProcessEnv): void {
 }
 
 /**
- * Default `TRON_ALLOWED_TOKENS`, the TRC-20s `addAllowedToken` lists, to the test TRC-20, the USDT
- * token and the lend share token, each once.
+ * Default `TRON_ALLOWED_TOKENS`, the TRC-20s `addAllowedToken` lists, to the plain test token, the
+ * USDT token and the lend share token, each once.
  *
  * @param env - The suite's env accumulator (reads `TRC20_ADDRESS`, `TRON_USDT_ADDRESS` and
  *   `TRON_LEND_SHARE_TOKEN`).
@@ -170,7 +177,7 @@ export function ensureTronAllowedTokens(env: NodeJS.ProcessEnv): void {
   }
   const tokens = new Set(
     (["TRC20_ADDRESS", "TRON_USDT_ADDRESS", "TRON_LEND_SHARE_TOKEN"] as const).map((name) =>
-      tokenAddressHex(requireEnv(env, name)),
+      address20Hex(requireEnv(env, name)),
     ),
   );
   env.TRON_ALLOWED_TOKENS = [...tokens].join(",");
@@ -221,11 +228,11 @@ const TRX_FLOORS = [
   ["TRON_VAULT_ADDRESS", 2_000_000_000n],
 ] as const;
 
-const USER_TRC20_FLOOR = 100_000_000n;
+const USER_USDT_FLOOR = 100_000_000n;
 
 /**
  * Top the user's and the vault's derived Tron accounts up from the funder to their TRX floors,
- * and the user's to its floor of the test TRC-20 to deposit.
+ * and the user's to its floor of the USDT-like test token to deposit.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If a funding transfer is refused or does not land.
@@ -245,14 +252,16 @@ export async function fundTronAccounts(env: NodeJS.ProcessEnv): Promise<void> {
   }
 
   const user = tronAddressFromBase58(requireEnv(env, "TRON_USER_ADDRESS"));
-  const token = tronAddressFromEvm(tokenAddressHex(requireEnv(env, "TRC20_ADDRESS")));
+  const token = tronAddressFromEvm(address20Hex(requireEnv(env, "TRON_USDT_ADDRESS")));
   const tokens = await getTrc20Balance(rpcUrl, token, user);
-  if (tokens < USER_TRC20_FLOOR) {
-    const txid = await sendTrc20(rpcUrl, funder, token, user, USER_TRC20_FLOOR - tokens);
+  if (tokens < USER_USDT_FLOOR) {
+    const txid = await sendTrc20(rpcUrl, funder, token, user, USER_USDT_FLOOR - tokens);
     const info = await waitForTronTransaction(rpcUrl, txid, TRON_TX_TIMEOUT_MS);
     if (info.receiptResult !== "SUCCESS") {
-      throw new Error(`the TRC20_ADDRESS funding transfer ran ${info.receiptResult}`);
+      throw new Error(`the TRON_USDT_ADDRESS funding transfer ran ${info.receiptResult}`);
     }
-    console.log(`sent ${String(USER_TRC20_FLOOR - tokens)} TRC20_ADDRESS base units to the user`);
+    console.log(
+      `sent ${String(USER_USDT_FLOOR - tokens)} TRON_USDT_ADDRESS base units to the user`,
+    );
   }
 }

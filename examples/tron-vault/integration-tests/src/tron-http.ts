@@ -181,6 +181,33 @@ const FUNDER_FEE_LIMIT = 1_000_000_000;
 /**
  * @param rpcUrl - The node's HTTP API base URL
  * @param funder - The paying account
+ * @param contract - The 21-byte contract
+ * @param functionSelector - The function signature, as `name(type,...)`
+ * @param parameter - The ABI-encoded arguments, as hex
+ * @returns The transaction id
+ * @throws {Error} If the node refuses the call
+ */
+export async function callTronContract(
+  rpcUrl: string,
+  funder: TronFunder,
+  contract: Uint8Array,
+  functionSelector: string,
+  parameter: string,
+): Promise<Uint8Array> {
+  const { txid } = await buildSignAndBroadcast(rpcUrl, funder, "/wallet/triggersmartcontract", {
+    owner_address: bytesToHex(funder.address),
+    contract_address: bytesToHex(contract),
+    function_selector: functionSelector,
+    parameter,
+    fee_limit: FUNDER_FEE_LIMIT,
+    call_value: 0,
+  });
+  return txid;
+}
+
+/**
+ * @param rpcUrl - The node's HTTP API base URL
+ * @param funder - The paying account
  * @param token - The 21-byte TRC-20 contract
  * @param to - The 21-byte recipient
  * @param amount - The amount
@@ -194,15 +221,13 @@ export async function sendTrc20(
   to: Uint8Array,
   amount: bigint,
 ): Promise<Uint8Array> {
-  const { txid } = await buildSignAndBroadcast(rpcUrl, funder, "/wallet/triggersmartcontract", {
-    owner_address: bytesToHex(funder.address),
-    contract_address: bytesToHex(token),
-    function_selector: "transfer(address,uint256)",
-    parameter: bytesToHex(evmAddressAbiWord(to.slice(1))) + bytesToHex(numericAbiWord(amount)),
-    fee_limit: FUNDER_FEE_LIMIT,
-    call_value: 0,
-  });
-  return txid;
+  return callTronContract(
+    rpcUrl,
+    funder,
+    token,
+    "transfer(address,uint256)",
+    bytesToHex(evmAddressAbiWord(to.slice(1))) + bytesToHex(numericAbiWord(amount)),
+  );
 }
 
 /**
@@ -281,6 +306,9 @@ export async function getTrxBalance(rpcUrl: string, address: Uint8Array): Promis
   })) as AccountAnswer;
   return BigInt(answer.balance ?? 0);
 }
+
+/** How long the suite waits for one of its own Tron transactions to land in a block. */
+export const TRON_TX_TIMEOUT_MS = 60_000;
 
 /**
  * @param rpcUrl - The node's HTTP API base URL

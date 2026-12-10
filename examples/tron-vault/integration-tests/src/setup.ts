@@ -1,8 +1,9 @@
 // The example's setup pipeline, composed from the harness's generic steps and
 // the vault's own: environment check -> wallet seeds + funding -> MPC keys ->
 // signet signer + responder -> fakenet responder -> vault zk compile + deploy
-// -> MPC response key -> test TRC-20 + test ERC-4626 + lend defaults +
-// allowed tokens -> derived Tron accounts + funding -> MPC hand-off printout. The vitest globalSetup `setup`
+// -> MPC response key -> USDT-like test TRC-20 + test ERC-4626 + plain test
+// TRC-20 + lend defaults + allowed tokens + SunSwap V3 -> derived Tron accounts
+// + funding -> MPC hand-off printout. The vitest globalSetup `setup`
 // runs it via `runSetupPipeline` in vitest's main process. The MPC response
 // key step runs AFTER the vault deploy: the key derives from the vault's own
 // contract address, and the initialise flow pins it on-chain.
@@ -34,13 +35,15 @@ import type { TestProject } from "vitest/node";
 
 import {
   defaultTronRpcUrl,
+  ensurePlainTestTrc20,
   ensureTestErc4626,
-  ensureTestTrc20,
   ensureTronAddresses,
   ensureTronAllowedTokens,
   ensureTronLendDefaults,
+  ensureUsdtLikeTestTrc20,
   fundTronAccounts,
 } from "./tron-setup.ts";
+import { ensureSunswapRouter } from "./tron-sunswap.ts";
 import { resolveUserIdentity } from "./vault-identity.ts";
 
 /**
@@ -87,13 +90,14 @@ const VAULT_PIPELINE_KEYS = [
   "VAULT_DEPLOYER_SECRET_KEY",
   "MIDNIGHT_VAULT_CONTRACT_ADDRESS",
   "MPC_RESPONSE_KEY",
-  "TRC20_ADDRESS",
   "TRON_USDT_ADDRESS",
   "TRON_LEND_SHARE_TOKEN",
+  "TRC20_ADDRESS",
   "TRON_LEND_UNDERLYING",
   "TRON_LEND_MIN_SUPPLY",
   "TRON_TOKEN_FACTORS",
   "TRON_ALLOWED_TOKENS",
+  "TRON_SUNSWAP_ROUTER",
   "TRON_VAULT_ADDRESS",
   "TRON_USER_ADDRESS",
 ] as const;
@@ -186,15 +190,20 @@ const STEPS: readonly SetupStep[] = [
       ensureMpcResponseKey(env, "MIDNIGHT_VAULT_CONTRACT_ADDRESS");
     },
   ],
-  ["setup: deploy the USDT-like test TRC-20 on the Tron chain", ensureTestTrc20],
-  ["setup: deploy the test ERC-4626 over the test TRC-20", ensureTestErc4626],
-  ["setup: default the lend pair and the share token's factor", ensureTronLendDefaults],
+  ["setup: deploy the USDT-like test TRC-20 on the Tron chain", ensureUsdtLikeTestTrc20],
+  ["setup: deploy the test ERC-4626 over the USDT-like test TRC-20", ensureTestErc4626],
+  ["setup: deploy the plain test TRC-20 on the Tron chain", ensurePlainTestTrc20],
+  ["setup: default the lend pair and the share and plain tokens' factors", ensureTronLendDefaults],
   [
-    "setup: default TRON_ALLOWED_TOKENS to the test TRC-20 and the share token",
+    "setup: default TRON_ALLOWED_TOKENS to the two test TRC-20s and the share token",
     ensureTronAllowedTokens,
   ],
+  ["setup: deploy SunSwap V3 with a pool of the two test TRC-20s", ensureSunswapRouter],
   ["setup: check/derive vault and user Tron addresses", ensureTronAddresses],
-  ["setup: fund the derived Tron accounts (user TRX + test TRC-20, vault TRX)", fundTronAccounts],
+  [
+    "setup: fund the derived Tron accounts (user TRX + USDT-like test TRC-20, vault TRX)",
+    fundTronAccounts,
+  ],
   [
     "setup: print MPC server configuration",
     (env) => {
