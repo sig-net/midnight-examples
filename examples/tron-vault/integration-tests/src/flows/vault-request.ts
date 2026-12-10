@@ -113,9 +113,16 @@ export function swapChangeUnits(
   return pureCircuits.unitsOfBaseFloor(unspent, factor, unspent / factor);
 }
 
-// A window on the solidified head, which cannot be reorganised away: a timestamp of now,
-// expiring `windowMs` later.
-async function freshWindow(tron: TronContext, windowMs: bigint): Promise<TxWindow> {
+/**
+ * A window on the solidified head, which cannot be reorganised away: a timestamp of now,
+ * expiring `windowMs` later.
+ *
+ * @param tron - The Tron context whose node serves the solidified head.
+ * @param windowMs - The window's length, counted from the timestamp.
+ * @returns The reference block fields and the window.
+ * @throws {Error} If the Tron node cannot be reached or answers without a block.
+ */
+export async function freshWindow(tron: TronContext, windowMs: bigint): Promise<TxWindow> {
   const reference = await getSolidifiedTronReferenceBlock(tron.tronRpcUrl);
   const timestamp = BigInt(Date.now());
   return {

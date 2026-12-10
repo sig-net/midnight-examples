@@ -23,6 +23,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { broadcastTron } from "../src/flows/broadcast-tron.ts";
 import { completeDeposit } from "../src/flows/complete-deposit.ts";
 import { completeWithdraw } from "../src/flows/complete-withdraw.ts";
+import { depositRoundTrip } from "../src/flows/deposit-round-trip.ts";
 import {
   ExpectedOutput,
   pollAttestation,
@@ -54,6 +55,10 @@ const secondSession = createVaultSession(
 const DEPOSIT_AMOUNT = 1_000_000n;
 const WITHDRAW_AMOUNT = 400_000n;
 const RECIPIENT_DEPOSIT_AMOUNT = 300_000n;
+
+// USDT-like coin units deposited to the caller after the recipient's deposit, whose mint the
+// caller's wallet sees only in a state that also holds the recipient's completion.
+const CALLER_LATER_DEPOSIT_AMOUNT = 1n;
 
 // The withdraw is left unbroadcast until this window passes and the MPC attests it unviable.
 const EXPIRY_WINDOW_MS = 600_000n;
@@ -206,16 +211,21 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
         (synced) =>
           (synced.shielded.balances[colour] ?? 0n) === recipientBefore + RECIPIENT_DEPOSIT_AMOUNT,
       );
-      expect((await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n).toBe(
-        callerBefore,
-      );
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.usdtAddress,
+        amount: CALLER_LATER_DEPOSIT_AMOUNT,
+      });
+      expect(
+        (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,
+        "the deposit to the recipient mints nothing to the caller",
+      ).toBe(callerBefore + CALLER_LATER_DEPOSIT_AMOUNT);
       const completed = await readVaultLedger(
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
       expect(completed.bidirectionalDepositMap.member(outcome.event.requestId)).toBe(false);
     },
-    3 * POLL_TIMEOUT_MS + 15 * MINUTE,
+    6 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 });
 

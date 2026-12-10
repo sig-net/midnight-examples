@@ -51,6 +51,7 @@ import { completeRedeem } from "../src/flows/complete-redeem.ts";
 import { completeSupply } from "../src/flows/complete-supply.ts";
 import { completeSwap } from "../src/flows/complete-swap.ts";
 import { completeWithdraw } from "../src/flows/complete-withdraw.ts";
+import { depositRoundTrip } from "../src/flows/deposit-round-trip.ts";
 import {
   ExpectedOutput,
   pollAttestation,
@@ -88,6 +89,10 @@ const SHARE_FACTOR = 10n ** 12n;
 const SUPPLY_AMOUNT = 30_000_000n;
 
 const WITHDRAW_AMOUNT = 400_000n;
+
+// USDT-like coin units deposited after the withdrawal's completion, whose mint the wallet sees
+// only in a state that also holds the completion.
+const LATER_DEPOSIT_AMOUNT = 1n;
 
 // The plain test token's factor: one coin unit is 1000 base units.
 const PLAIN_FACTOR = 1000n;
@@ -677,14 +682,22 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
       expect(after.bidirectionalWithdrawMap.member(requestIdBytes(withdrawId))).toBe(false);
       expect(after.lastSeen).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
+      const afterBurn = coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw;
+      // The deposit waits for a balance above the one it reads first, so that read must hold the burn.
       await waitForFacadeState(
         wallet.facade,
-        (synced) =>
-          (synced.shielded.balances[colour] ?? 0n) ===
-          coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw,
+        (synced) => (synced.shielded.balances[colour] ?? 0n) === afterBurn,
       );
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.usdtAddress,
+        amount: LATER_DEPOSIT_AMOUNT,
+      });
+      expect(
+        (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n,
+        "the completion keeps the burn",
+      ).toBe(afterBurn + LATER_DEPOSIT_AMOUNT);
     },
-    2 * POLL_TIMEOUT_MS + 15 * MINUTE,
+    5 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 
   it(

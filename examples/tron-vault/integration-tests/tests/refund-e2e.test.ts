@@ -77,6 +77,10 @@ const WITHDRAW_AMOUNT = 400_000n;
 const SWAP_AMOUNT_OUT = 1000n;
 const SWAP_AMOUNT_IN_MAXIMUM = 500_000n;
 
+// Plain token coin units deposited after R5's completion, whose mint the wallet sees only in a state
+// that also holds the completion.
+const R5_LATER_DEPOSIT_AMOUNT = 1n;
+
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
 
@@ -161,7 +165,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault refund e2e", () 
       const wallet = await session.wallet();
       const usdtBefore = await coinBalance(usdtColour);
       const sharesBefore = await coinBalance(shareColour);
-      expect(sharesBefore, "run the supply test first").toBeGreaterThanOrEqual(mintedShareUnits);
+      expect(mintedShareUnits, "run the supply test first").toBeGreaterThan(share.fees.redeem);
+      expect(sharesBefore, "the wallet holds the minted share coins").toBeGreaterThanOrEqual(
+        mintedShareUnits,
+      );
 
       // Each start waits for its burn to settle in the wallet, so the next draws on the change.
       const withdrawId = await startWithdraw(context, t, {
@@ -479,9 +486,15 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault refund e2e", () 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
-      expect(await coinBalance(colour), "a failed deposit mints nothing").toBe(coinsBefore);
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.trc20Address,
+        amount: R5_LATER_DEPOSIT_AMOUNT,
+      });
+      expect(await coinBalance(colour), "a failed deposit mints nothing").toBe(
+        coinsBefore + R5_LATER_DEPOSIT_AMOUNT,
+      );
     },
-    3 * POLL_TIMEOUT_MS + 15 * MINUTE,
+    6 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 });
 
