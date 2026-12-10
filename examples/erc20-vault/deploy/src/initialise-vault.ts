@@ -37,12 +37,6 @@ import {
   resolveFeeRecipient,
   resolveTokenFeesFor,
 } from "./fee-config.ts";
-import {
-  assertTronUsdtSealedIfAllowed,
-  resolveAllowedTronTokens,
-  resolveTronStartHeight,
-  resolveTronUsdtAddress,
-} from "./tron-targets.ts";
 
 /** What an {@link initialiseVaultContract} call did. */
 export enum InitialiseVaultOutcome {
@@ -70,15 +64,13 @@ export interface VaultInitialiseConfig {
    * else zero.
    */
   readonly evmStartHeight: bigint;
-  readonly tronStartHeight: bigint;
-  readonly tronUsdtAddress: string;
   /**
    * The MPC response key for THIS vault contract (SEC1 hex): `f(MPC root key,
-   * vault contract address, "midnight response key")`. The queue circuit
+   * vault contract address)`, the vault's key of the `attestation` purpose. The queue circuit
    * (`queueAttestation`) accepts only attestations ECDSA-signed by it.
    */
   readonly mpcResponseKey: string;
-  /** The MPC signing key version (1) the response key and every vault request are derived under. */
+  /** The MPC signing key version the response key and every vault request are derived under. */
   readonly mpcKeyVersion: bigint;
   /** The flat per-action fees sealed for the stata underlying, in its base units. */
   readonly stataUnderlyingFees: TokenFees;
@@ -166,8 +158,6 @@ async function resolveAddressFreeInputs(env: Record<string, string | undefined>)
   mpcSecp256k1PublicKey: string;
   evmChainId: bigint;
   evmStartHeight: bigint;
-  tronStartHeight: bigint;
-  tronUsdtAddress: string;
   targets: VaultEvmTargets;
   stataUnderlyingFees: TokenFees;
   stataTokenFees: TokenFees;
@@ -178,9 +168,6 @@ async function resolveAddressFreeInputs(env: Record<string, string | undefined>)
   const mpcSecp256k1PublicKey = resolveMpcRootPublicKey(env).value;
   const evmChainId = await resolveEvmChainId(env);
   const evmStartHeight = await resolveEvmStartHeight(env);
-  const tronStartHeight = await resolveTronStartHeight(env);
-  const tronUsdtAddress = resolveTronUsdtAddress(env);
-  assertTronUsdtSealedIfAllowed(resolveAllowedTronTokens(env), tronUsdtAddress);
 
   // Parse the targets up front: a malformed override must fail before
   // anything is submitted, not mid-initialise.
@@ -195,8 +182,6 @@ async function resolveAddressFreeInputs(env: Record<string, string | undefined>)
     mpcSecp256k1PublicKey,
     evmChainId,
     evmStartHeight,
-    tronStartHeight,
-    tronUsdtAddress,
     targets,
     stataUnderlyingFees,
     stataTokenFees,
@@ -254,8 +239,6 @@ export async function resolveInitialiseConfig(
     mpcSecp256k1PublicKey,
     evmChainId,
     evmStartHeight,
-    tronStartHeight,
-    tronUsdtAddress,
     targets,
     stataUnderlyingFees,
     stataTokenFees,
@@ -279,8 +262,6 @@ export async function resolveInitialiseConfig(
     ...targets,
     evmChainId,
     evmStartHeight,
-    tronStartHeight,
-    tronUsdtAddress,
     mpcResponseKey,
     mpcKeyVersion: SIGNET_DEFAULT_KEY_VERSION,
     stataUnderlyingFees,
@@ -367,8 +348,6 @@ export async function initialiseVaultContract(
   console.log(`stata pair:        ${config.stataUnderlyingAddress} -> ${config.stataTokenAddress}`);
   console.log(`EVM chain id:      ${String(config.evmChainId)}`);
   console.log(`EVM start height:  ${String(config.evmStartHeight)}`);
-  console.log(`Tron start height: ${String(config.tronStartHeight)}`);
-  console.log(`Tron USDT:         ${config.tronUsdtAddress}`);
   console.log(`MPC response key:  ${config.mpcResponseKey}`);
   console.log(`MPC key version:   ${String(config.mpcKeyVersion)}`);
   console.log(`underlying fees:   ${formatTokenFees(config.stataUnderlyingFees)}`);
@@ -385,8 +364,6 @@ export async function initialiseVaultContract(
     parseSecp256k1PublicKey(config.mpcResponseKey),
     config.mpcKeyVersion,
     config.evmStartHeight,
-    config.tronStartHeight,
-    evmAddressBytes(config.tronUsdtAddress),
     config.stataUnderlyingFees,
     config.stataTokenFees,
     { bytes: hexToBytes(config.feeRecipient.coinPublicKey) },
@@ -425,7 +402,6 @@ export async function initialiseVault(
   const config = await resolveInitialiseConfig(env, vaultContractAddress);
 
   const evmRpcUrl = envOrUndefined(env, "EVM_RPC_URL");
-  const tronRpcUrl = envOrUndefined(env, "TRON_RPC_URL");
   return withDeployerVault(
     env,
     vaultContractAddress,
@@ -435,9 +411,6 @@ export async function initialiseVault(
       // The origin alone: an RPC URL can carry its API key in the path.
       EVM_RPC_URL: evmRpcUrl === undefined ? undefined : new URL(evmRpcUrl).origin,
       EVM_START_HEIGHT: String(config.evmStartHeight),
-      TRON_RPC_URL: tronRpcUrl === undefined ? undefined : new URL(tronRpcUrl).origin,
-      TRON_START_HEIGHT: String(config.tronStartHeight),
-      TRON_USDT_ADDRESS: config.tronUsdtAddress,
       EVM_ROUTER: config.routerAddress,
       EVM_STATA_UNDERLYING: config.stataUnderlyingAddress,
       EVM_STATA_TOKEN: config.stataTokenAddress,

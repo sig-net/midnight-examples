@@ -196,10 +196,11 @@ vault's account derives from
 `deriveMidnightResponseKey` derives the response key: they are the concrete
 functions behind the abstract `keyDerivation(...)` notes on the
 [actor map](../../README.md#the-actors), and the diagram above names only
-their inputs, in its footnote. The response key does not use any request's
-derivation path: the MPC derives it for this contract under a
-reserved path that no request may name ("midnight response key" in the SDK),
-and `queueAttestation` verifies the MPC's attestation against it.
+their inputs, in its footnote. The response key takes no derivation path: the
+MPC derives it for this contract under the
+[`attestation`](https://github.com/sig-net/midnight-integration/blob/v0.26.0/README.md#response-key)
+purpose, which shares no key with a request's, and `queueAttestation`
+verifies the MPC's attestation against it.
 
 ---
 

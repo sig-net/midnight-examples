@@ -57,16 +57,6 @@ import { uniswapAvailable } from "./evm-swap.ts";
 import { dealForkEvmAccounts, SEPOLIA_EURC, SEPOLIA_USDC } from "./fork-funding.ts";
 import { assertDebugTraceAvailable } from "./observed-execution.ts";
 import { OutputSource, parseOutputSource } from "./output-source.ts";
-import {
-  ensureTestErc4626,
-  ensureTestTrc20,
-  ensureTestUsdtLikeTrc20,
-  ensureTronAddresses,
-  ensureTronAllowedTokens,
-  ensureTronLendDefaults,
-  fundTronAccounts,
-  TRON_PIPELINE_KEYS,
-} from "./tron-setup.ts";
 import { resolveUserIdentity } from "./vault-identity.ts";
 
 /**
@@ -77,7 +67,6 @@ import { resolveUserIdentity } from "./vault-identity.ts";
  * rerun against a kept address reads them from `.env` or leaves them unset).
  */
 export const VAULT_PIPELINE_KEYS = [
-  "EVM_RPC_URL",
   "EVM_CHAIN_ID",
   "ERC20_ADDRESS",
   "EVM_ALLOWED_TOKENS",
@@ -91,7 +80,6 @@ export const VAULT_PIPELINE_KEYS = [
   "MPC_RESPONSE_KEY",
   "EVM_VAULT_ADDRESS",
   "EVM_USER_ADDRESS",
-  ...TRON_PIPELINE_KEYS,
 ] as const;
 
 /**
@@ -487,27 +475,6 @@ const STEPS: readonly SetupStep[] = [
   [
     "setup: verify Sepolia dependencies (Uniswap router + stataUSDC wrapper)",
     verifyForkDependencies,
-  ],
-  ["setup: deploy the test TRC-20 on the Tron chain (when TRON_RPC_URL is set)", ensureTestTrc20],
-  [
-    "setup: deploy the USDT-like test TRC-20 as TRON_USDT_ADDRESS (when TRON_RPC_URL is set)",
-    ensureTestUsdtLikeTrc20,
-  ],
-  [
-    "setup: deploy the test ERC-4626 over the USDT-like TRC-20 as TRON_LEND_SHARE_TOKEN (when TRON_RPC_URL is set)",
-    ensureTestErc4626,
-  ],
-  [
-    "setup: default the Tron lend pair and its share token's factor",
-    (env) => {
-      ensureTronLendDefaults(env);
-    },
-  ],
-  ["setup: default TRON_ALLOWED_TOKENS to the test TRC-20s", ensureTronAllowedTokens],
-  ["setup: check/derive vault and user Tron addresses", ensureTronAddresses],
-  [
-    "setup: fund the derived Tron accounts (user: TRX + test TRC-20s; vault: TRX)",
-    fundTronAccounts,
   ],
   [
     "setup: print MPC server configuration",
