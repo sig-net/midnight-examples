@@ -28,8 +28,7 @@ import { createResponseReader, type VaultContext } from "../vault-context.ts";
  * @param context - The flow context
  * @param tron - The Tron context: its node serves the receipt the executed output is rebuilt from
  * @param options - What to poll for and how patiently
- * @returns The verified outcome: `succeeded` when the call executed and returned what
- *   `options.expectedOutput` names, never for a uint256
+ * @returns The verified outcome, its `succeeded` read by {@link attestedCallSucceeded}
  * @throws {Error} When the contract has no state on-chain, or on timeout
  */
 export async function pollAttestation(
@@ -46,11 +45,6 @@ export async function pollAttestation(
   const request = await reader.getTronTriggerSmartContractSignatureRequest(options.requestId);
   const { txId } = signBidirectionalEventToUnsignedTronTransaction(request, tron.mpcRootPublicKey);
   const isContractCall = isEvmContractCall(assembleCalldata(request.txParams.calldata));
-  const expectedOutput = expectedSuccessOutput(
-    options.expectedOutput,
-    request.txParams.contractAddress,
-    usdtAddress,
-  );
 
   const progress = new PollProgress(`Tron attestation ${options.requestId}`, options.timeoutMs);
   const giveUp = new AbortController();
@@ -98,15 +92,16 @@ export async function pollAttestation(
             mpcResponseKey,
           );
           if (event?.outputKind === OutputKind.executed) {
-            const succeeded =
-              output.length === expectedOutput?.length &&
-              output.every((byte, index) => byte === expectedOutput[index]);
+            const succeeded = attestedCallSucceeded(
+              options.expectedOutput,
+              event.outputKind,
+              output,
+              request.txParams.contractAddress.subarray(1),
+              usdtAddress,
+            );
             console.log(
               `Tron execution attested executed at block ${String(event.blockHeight)}, ` +
-                `output ${bytesToHex(output)}` +
-                (expectedOutput === undefined
-                  ? " (a value)"
-                  : ` (expected ${bytesToHex(expectedOutput)})`),
+                `output ${bytesToHex(output)}, ${succeeded ? "succeeded" : "did not succeed"}`,
             );
             return { event, serializedOutput: output, succeeded };
           }
@@ -137,7 +132,7 @@ export interface PollAttestationOptions {
 
 /** What a request's executed call returns when it did what the vault asked. */
 export enum ExpectedOutput {
-  /** A TRC-20 `transfer`'s bool: false from the token at `usdtAddress`, true from any other. */
+  /** A TRC-20 `transfer`'s bool, read as `transferSucceeded` in `tron-vault.compact` reads it. */
   TransferResult,
   /** A TRC-20 `approve`'s bool: true. */
   ApproveResult,
@@ -158,10 +153,7 @@ export interface RespondOutcome {
    * serialisation of the call's decoded output, and empty under a failure kind.
    */
   readonly serializedOutput: Uint8Array;
-  /**
-   * True only when the verified kind is executed and the output is the bool the expected
-   * output names, so never for a uint256.
-   */
+  /** Whether the call did what the vault asked, as {@link attestedCallSucceeded} reads it. */
   readonly succeeded: boolean;
 }
 
@@ -179,25 +171,37 @@ export function completeOutput(outcome: RespondOutcome, width: number): Uint8Arr
     : new Uint8Array(width);
 }
 
-// The attested bytes of a call that did what the vault asked, which for a transfer must match
-// the bool `completeDeposit` and `completeWithdraw` settle on: one bool byte for a transfer or
-// an approve, none for a uint256.
-function expectedSuccessOutput(
+/**
+ * Whether an attested call did what the vault asked: a transfer as `transferSucceeded` in
+ * `tron-vault.compact` reads it, an approve when it executed and returned true, and never a
+ * uint256, whose value the flow reads.
+ *
+ * @param expected - What the request's call returns.
+ * @param outputKind - The MPC's verified verdict.
+ * @param serializedOutput - The attested output: a Borsh bool for a transfer or an approve.
+ * @param token - The 20-byte address of the contract the call went to, without the Tron prefix.
+ * @param usdtAddress - The vault's `usdtAddress` ledger field.
+ * @returns True when the call succeeded.
+ */
+export function attestedCallSucceeded(
   expected: ExpectedOutput,
-  contractAddress: Uint8Array,
+  outputKind: OutputKind,
+  serializedOutput: Uint8Array,
+  token: Uint8Array,
   usdtAddress: Uint8Array,
-): Uint8Array | undefined {
+): boolean {
+  const executed = outputKind === OutputKind.executed;
+  const returnedTrue = serializedOutput.length === 1 && serializedOutput.at(0) === 1;
   switch (expected) {
     case ExpectedOutput.TransferResult: {
-      const token = contractAddress.subarray(1);
       const isUsdt =
         token.length === usdtAddress.length &&
         token.every((byte, index) => byte === usdtAddress[index]);
-      return Uint8Array.of(isUsdt ? 0 : 1);
+      return executed && (returnedTrue || isUsdt);
     }
     case ExpectedOutput.ApproveResult:
-      return Uint8Array.of(1);
+      return executed && returnedTrue;
     case ExpectedOutput.Uint256:
-      return undefined;
+      return false;
   }
 }
