@@ -95,7 +95,7 @@ other complete mints to its caller. The contract is
 |---|---|
 | [`contract/`](contract/) | The Compact contract, its witnesses and the browser-safe client surface (ledger reads, the queue's flush helpers, the ledger path of each action's events), with simulator unit tests. |
 | [`deploy/`](deploy/) | The deployer's flows as typed functions taking an environment map, with thin CLI entrypoints over them, plus the Node binding and provider set the tests share. |
-| [`integration-tests/`](integration-tests/) | The flows of every action (`src/flows/`), the setup pipeline that deploys the whole stack, and the happy-day e2e spec. |
+| [`integration-tests/`](integration-tests/) | The flows of every action (`src/flows/`), the setup pipeline that deploys the whole stack, and the e2e specs. |
 
 The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 
@@ -124,7 +124,7 @@ yarn build:tron-vault     # typecheck the three packages
 yarn test:tron-vault      # contract, deploy and integration-tests unit tests
 ```
 
-The e2e spec runs against the local Docker stack: a Midnight node, indexer and
+The e2e specs run against the local Docker stack: a Midnight node, indexer and
 proof server, and a Tron dev chain, with no EVM chain.
 
 ```sh
@@ -141,14 +141,30 @@ test ERC-4626 share token over it, a second, plain test TRC-20, and SunSwap V3
 with a pool of the two test TRC-20s. SunSwap's creation bytecode is read from
 Nile and checked against pinned hashes, so a clean run needs Nile reachable.
 The setup defaults the listing of the three tokens, the lend pair and the router
-in the environment, funds the depositor's derived Tron account with TRX and the
-USDT-like token, and funds the vault's own with TRX.
+in the environment, funds the depositor's derived Tron account with TRX and both
+test TRC-20s, and funds the vault's own with TRX.
 It appends the wallet seeds, the MPC root key and its public key, and the
 addresses of the signer, the responder and the vault to `.env`, so that a later
 run reuses the same contracts.
 
-The spec initialises the vault, lists the tokens, sets the lend pair and the
-router, then deposits, approves the share token, supplies, redeems every share
-coin, approves the router, swaps part of the redeemed coins for the plain
-token, and withdraws the USDT-like token to a fresh Tron address, reading that
-address's TRC-20 balance on Tron. The bought token is not withdrawn.
+The happy-day spec, `happy-day-e2e.test.ts`, runs first. It initialises the
+vault, lists the tokens, sets the lend pair and the router, then deposits,
+approves the share token, supplies, redeems every share coin, approves the
+router, swaps part of the redeemed coins for the plain token, and withdraws the
+USDT-like token to a fresh Tron address, reading that address's TRC-20 balance
+on Tron. The bought token is not withdrawn.
+
+Four specs follow it, in this order, each depositing the coins it spends on the
+vault the happy-day spec leaves:
+
+- `refund-e2e.test.ts`: a withdraw, a supply and a redeem left unbroadcast past
+  their window are refunded, a swap whose maximum input is too small reverts on
+  the router and re-mints that input, and a deposit of more than the Tron
+  account holds mints nothing.
+- `authorisation-e2e.test.ts`: a second identity is refused the completion of
+  another's deposit and withdraw, and a deposit claimed to a recipient other
+  than the caller lands in that recipient's wallet.
+- `plain-token-e2e.test.ts`: the plain token, at factor 1000, is deposited,
+  sold in a swap and withdrawn.
+- `in-flight-e2e.test.ts`: a request identical to one in flight is refused at
+  its start and accepted with a fresh timestamp.

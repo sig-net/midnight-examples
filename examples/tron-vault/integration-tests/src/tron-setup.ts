@@ -228,11 +228,13 @@ const TRX_FLOORS = [
   ["TRON_VAULT_ADDRESS", 2_000_000_000n],
 ] as const;
 
+// 100 tokens of each 6-decimal test TRC-20.
 const USER_USDT_FLOOR = 100_000_000n;
+const USER_PLAIN_TOKEN_FLOOR = 100_000_000n;
 
 /**
  * Top the user's and the vault's derived Tron accounts up from the funder to their TRX floors,
- * and the user's to its floor of the USDT-like test token to deposit.
+ * and the user's to its floors of the USDT-like and the plain test TRC-20 to deposit.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If a funding transfer is refused or does not land.
@@ -252,16 +254,19 @@ export async function fundTronAccounts(env: NodeJS.ProcessEnv): Promise<void> {
   }
 
   const user = tronAddressFromBase58(requireEnv(env, "TRON_USER_ADDRESS"));
-  const token = tronAddressFromEvm(address20Hex(requireEnv(env, "TRON_USDT_ADDRESS")));
-  const tokens = await getTrc20Balance(rpcUrl, token, user);
-  if (tokens < USER_USDT_FLOOR) {
-    const txid = await sendTrc20(rpcUrl, funder, token, user, USER_USDT_FLOOR - tokens);
-    const info = await waitForTronTransaction(rpcUrl, txid, TRON_TX_TIMEOUT_MS);
-    if (info.receiptResult !== "SUCCESS") {
-      throw new Error(`the TRON_USDT_ADDRESS funding transfer ran ${info.receiptResult}`);
+  for (const [name, floor] of [
+    ["TRON_USDT_ADDRESS", USER_USDT_FLOOR],
+    ["TRC20_ADDRESS", USER_PLAIN_TOKEN_FLOOR],
+  ] as const) {
+    const token = tronAddressFromEvm(address20Hex(requireEnv(env, name)));
+    const tokens = await getTrc20Balance(rpcUrl, token, user);
+    if (tokens < floor) {
+      const txid = await sendTrc20(rpcUrl, funder, token, user, floor - tokens);
+      const info = await waitForTronTransaction(rpcUrl, txid, TRON_TX_TIMEOUT_MS);
+      if (info.receiptResult !== "SUCCESS") {
+        throw new Error(`the ${name} funding transfer ran ${info.receiptResult}`);
+      }
+      console.log(`sent ${String(floor - tokens)} ${name} base units to the user`);
     }
-    console.log(
-      `sent ${String(USER_USDT_FLOOR - tokens)} TRON_USDT_ADDRESS base units to the user`,
-    );
   }
 }

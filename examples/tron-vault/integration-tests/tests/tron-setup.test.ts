@@ -1,11 +1,13 @@
-// The Tron setup's defaults that need no chain, read back by the deploy package's resolvers.
+// The Tron setup's defaults that need no chain, read back by the deploy package's resolvers, and
+// the funding of the derived accounts against a stubbed `fetch` standing in for the Tron node.
 
+import { bytesToHex, tronAddressFromEvm, tronAddressToBase58 } from "@sig-net/midnight";
 import {
   assertLendPairListed,
   resolveLendPair,
   resolveTokenListings,
 } from "@sig-net/midnight-examples-tron-vault-deploy";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ensurePlainTestTrc20,
@@ -13,6 +15,7 @@ import {
   ensureTronAllowedTokens,
   ensureTronLendDefaults,
   ensureUsdtLikeTestTrc20,
+  fundTronAccounts,
 } from "../src/tron-setup.ts";
 import { ensureSunswapRouter } from "../src/tron-sunswap.ts";
 
@@ -133,5 +136,97 @@ describe("ensureSunswapRouter", () => {
     const env: NodeJS.ProcessEnv = { ...UNREACHABLE_TRON, TRON_SUNSWAP_ROUTER: OTHER_TOKEN };
     await ensureSunswapRouter(env);
     expect(env.TRON_SUNSWAP_ROUTER).toBe(OTHER_TOKEN);
+  });
+});
+
+describe("fundTronAccounts", () => {
+  const USER = `0x${"11".repeat(20)}`;
+  const VAULT = `0x${"22".repeat(20)}`;
+  const FUNDED_ENV: NodeJS.ProcessEnv = {
+    ...UNREACHABLE_TRON,
+    TRON_FUNDER_PRIVATE_KEY: `0x${"33".repeat(32)}`,
+    TRON_USER_ADDRESS: tronAddressToBase58(tronAddressFromEvm(USER)),
+    TRON_VAULT_ADDRESS: tronAddressToBase58(tronAddressFromEvm(VAULT)),
+    TRON_USDT_ADDRESS: USDT_TOKEN,
+    TRC20_ADDRESS: PLAIN_TOKEN,
+  };
+  const USDT_HEX = bytesToHex(tronAddressFromEvm(USDT_TOKEN));
+  const PLAIN_HEX = bytesToHex(tronAddressFromEvm(PLAIN_TOKEN));
+
+  let tokenBalances: Record<string, bigint>;
+  let transfers: { token: string; to: string; amount: bigint }[];
+
+  beforeEach(() => {
+    transfers = [];
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+          string,
+          string
+        >;
+        const answer = (path: string): object => {
+          switch (path) {
+            // Every account holds its TRX floor, so the only transactions are TRC-20 transfers.
+            case "/wallet/getaccount":
+              return { balance: 2_000_000_000 };
+            case "/wallet/triggerconstantcontract": {
+              const balance = tokenBalances[body.contract_address ?? ""] ?? 0n;
+              return { constant_result: [balance.toString(16).padStart(64, "0")] };
+            }
+            case "/wallet/triggersmartcontract": {
+              const parameter = body.parameter ?? "";
+              transfers.push({
+                token: body.contract_address ?? "",
+                to: parameter.slice(24, 64),
+                amount: BigInt(`0x${parameter.slice(64)}`),
+              });
+              return { transaction: { txID: "ab".repeat(32), raw_data: {}, raw_data_hex: "00" } };
+            }
+            case "/wallet/broadcasttransaction":
+              return { result: true };
+            case "/wallet/gettransactioninfobyid":
+              return { blockNumber: 1, receipt: { result: "SUCCESS" } };
+            default:
+              throw new Error(`the stubbed Tron node does not answer ${path}`);
+          }
+        };
+        return Promise.resolve(new Response(JSON.stringify(answer(new URL(url).pathname))));
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      name: "sends nothing to a user at both floors",
+      usdt: 100_000_000n,
+      plain: 100_000_000n,
+      expected: [],
+    },
+    {
+      name: "tops the user up to its floor of the plain test token",
+      usdt: 100_000_000n,
+      plain: 40_000_000n,
+      expected: [{ token: PLAIN_HEX, to: "11".repeat(20), amount: 60_000_000n }],
+    },
+    {
+      name: "tops the user up to its floors of both test tokens",
+      usdt: 0n,
+      plain: 0n,
+      expected: [
+        { token: USDT_HEX, to: "11".repeat(20), amount: 100_000_000n },
+        { token: PLAIN_HEX, to: "11".repeat(20), amount: 100_000_000n },
+      ],
+    },
+  ])("$name", async ({ usdt, plain, expected }) => {
+    tokenBalances = { [USDT_HEX]: usdt, [PLAIN_HEX]: plain };
+    await fundTronAccounts({ ...FUNDED_ENV });
+    expect(transfers).toEqual(expected);
   });
 });
