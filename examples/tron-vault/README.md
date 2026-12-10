@@ -2,8 +2,9 @@
 
 This example bridges TRC-20 tokens from Tron into shielded tokens on Midnight,
 through a Midnight contract (the vault) whose Tron transactions the Signet MPC
-network signs and executes. Vault coins go back to Tron as a withdraw, or into
-an ERC-4626 share token on Tron as a lend.
+network signs and executes. Vault coins go back to Tron as a withdraw, buy
+another listed token on SunSwap V3 as a swap, or go into an ERC-4626 share token
+on Tron as a lend.
 
 > ## ⚠️ CAUTION ⚠️
 >
@@ -20,9 +21,15 @@ Tron address, the MPC response key, the starting Tron height, the USDT address
 and the fee recipient's keys. It writes default Tron fee limits for the vault's
 own transactions, which `setFeeLimits` replaces.
 `addAllowedToken` lists each token once, with its factor (base units per coin
-unit) and its fees for withdraw, supply and redeem in coin units.
+unit) and its fees for withdraw, swap, supply and redeem in coin units.
 `setTokenFees` reprices a listed token, and `setFeeRecipient` moves the fees to
-another recipient. Every one of these is deployer-gated.
+another recipient. `setSwapRouter` pins, once, the SunSwap V3 router every swap
+calls: until it is set, swaps and router approvals are refused.
+`startApprove` lets the vault's own Tron account grant one of two pinned
+spenders an unlimited allowance over a listed token: the lend share token over
+the lend underlying, which a supply needs, or the swap router over any listed
+token, which a swap selling it needs. It runs the request cycle below and burns
+no coin. Every one of these is deployer-gated.
 
 ### The request cycle
 
@@ -52,14 +59,23 @@ the fee to the fee recipient, and builds a transfer from the vault's Tron
 account to the destination. `completeWithdraw` re-mints the amount to the caller
 unless the transfer succeeded, by the same rule as a deposit.
 
+### Swap
+
+`startSwap` burns a coin of the input token worth the maximum input plus the
+swap fee, mints the fee to the fee recipient, and builds an exact-output
+single-pool swap on the router: it buys exactly the output amount for at most
+the maximum input, into the vault's own Tron account. Amounts are in coin units
+of their token. `sendSwap` notifies the MPC. When the swap executed,
+`completeSwap` mints the output amount of the output token and, as change, the
+unspent input floored to coin units of the input token. When it failed or was
+unviable, it re-mints the whole maximum input. The fee is kept either way.
+
 ### Lend
 
 `setLendPair` pairs a listed underlying with its listed ERC-4626 share token,
-once, with the smallest supply it admits. The vault's own Tron account then
-holds the shares:
+once, with the smallest supply it admits. Once `startApprove` has granted the
+share token its allowance, the vault's own Tron account holds the shares:
 
-- `startApprove`, deployer-gated, grants the share token an allowance over the
-  vault's underlying. It burns no coin.
 - `startSupply` burns an underlying coin, mints the supply fee to the fee
   recipient and deposits the amount into the share token. `completeSupply` mints
   the attested shares, floored to share coin units, or re-mints the amount when
@@ -87,11 +103,12 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 |---|---|
 | `deploy` | The deployer wallet. |
 | `initialise` | The vault's Tron address, the USDT address and the fee recipient (`VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY`, `VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY`), the deployer wallet's own keys when unset. |
-| `add-allowed-tokens` | The tokens, their factors and their fees (`VAULT_TOKEN_FEES`, else `VAULT_FEE_WITHDRAW`, `VAULT_FEE_SUPPLY`, `VAULT_FEE_REDEEM`, which default to 1000 on the local network only). |
+| `add-allowed-tokens` | The tokens, their factors and their fees (`VAULT_TOKEN_FEES`, else `VAULT_FEE_WITHDRAW`, `VAULT_FEE_SWAP`, `VAULT_FEE_SUPPLY`, `VAULT_FEE_REDEEM`, which default to 1000 on the local network only). |
 | `set-token-fees` | Each listed token `VAULT_TOKEN_FEES` names. |
 | `set-fee-recipient` | The two fee recipient keys. |
-| `set-fee-limits` | The four `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
+| `set-fee-limits` | The five `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
 | `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`. |
+| `set-swap-router` | `TRON_SUNSWAP_ROUTER`, else the network's known router (Nile on preprod, mainnet on mainnet). It sets nothing when neither exists. |
 
 ## Running it
 
@@ -119,15 +136,19 @@ The fakenet MPC responder sits behind the `fakenet` profile: the test setup
 starts it itself once its hand-off values are in `.env`.
 The setup also compiles the contract with proving keys and deploys the signer,
 the responder and the vault. On Tron it deploys a USDT-like test TRC-20, whose
-`transfer` returns false and which `initialise` seals as the USDT address, and a
-test ERC-4626 share token over it. It defaults the listing of both and the lend
-pair in the environment, funds the depositor's derived Tron account with TRX and
-the test TRC-20, and funds the vault's own with TRX.
+`transfer` returns false and which `initialise` seals as the USDT address, a
+test ERC-4626 share token over it, a second, plain test TRC-20, and SunSwap V3
+with a pool of the two test TRC-20s. SunSwap's creation bytecode is read from
+Nile and checked against pinned hashes, so a clean run needs Nile reachable.
+The setup defaults the listing of the three tokens, the lend pair and the router
+in the environment, funds the depositor's derived Tron account with TRX and the
+USDT-like token, and funds the vault's own with TRX.
 It appends the wallet seeds, the MPC root key and its public key, and the
 addresses of the signer, the responder and the vault to `.env`, so that a later
 run reuses the same contracts.
 
-The spec initialises the vault, lists the token and the share token, sets the
-lend pair, deposits, approves, supplies, redeems every
-share coin, then withdraws to a fresh Tron address and reads that address's
-TRC-20 balance on Tron.
+The spec initialises the vault, lists the tokens, sets the lend pair and the
+router, then deposits, approves the share token, supplies, redeems every share
+coin, approves the router, swaps part of the redeemed coins for the plain
+token, and withdraws the USDT-like token to a fresh Tron address, reading that
+address's TRC-20 balance on Tron. The bought token is not withdrawn.
