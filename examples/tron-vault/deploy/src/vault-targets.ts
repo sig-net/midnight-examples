@@ -11,8 +11,8 @@ import {
 } from "@sig-net/midnight-contract-deploy";
 import { addressBytes, type TokenFees } from "@sig-net/midnight-examples-tron-vault-contract";
 
+import { address20Bytes, address20Hex } from "./address-20.ts";
 import { resolveTokenFeesFor } from "./fee-config.ts";
-import { tokenAddressBytes, tokenAddressHex } from "./token-address.ts";
 
 /**
  * Resolve the Tron height `initialise` seals as the vault's first `lastSeen`: an attestation at
@@ -100,7 +100,7 @@ export function resolveAllowedTokens(env: Record<string, string | undefined>): r
   for (const entry of listed.split(",")) {
     const trimmed = entry.trim();
     if (trimmed === "") continue;
-    const bytes = tokenAddressBytes(trimmed);
+    const bytes = address20Bytes(trimmed);
     if (bytes.every((byte) => byte === 0)) {
       throw new Error("TRON_ALLOWED_TOKENS lists the zero address, which the vault never allows.");
     }
@@ -139,7 +139,7 @@ export function resolveTokenFactors(
   }
   const factors = new Map<string, bigint>();
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-    const bytes = tokenAddressBytes(key.trim());
+    const bytes = address20Bytes(key.trim());
     if (bytes.every((byte) => byte === 0)) {
       throw new Error("TRON_TOKEN_FACTORS names the zero address, which the vault never allows.");
     }
@@ -218,7 +218,7 @@ export function resolveTokenListings(env: Record<string, string | undefined>): T
   }
   const shareToken = envOrUndefined(env, "TRON_LEND_SHARE_TOKEN");
   if (shareToken !== undefined) {
-    const token = tokenAddressHex(shareToken);
+    const token = address20Hex(shareToken);
     if (listings.has(token) && !factors.has(token)) {
       throw new Error(
         `TRON_TOKEN_FACTORS must name TRON_LEND_SHARE_TOKEN ${token}: its factor is fixed at ` +
@@ -247,7 +247,7 @@ const KNOWN_USDT: Partial<Record<NetworkId, string>> = {
 export function resolveUsdtAddress(env: Record<string, string | undefined>): string {
   const value = envOrUndefined(env, "TRON_USDT_ADDRESS") ?? KNOWN_USDT[getNetworkId(env)];
   if (!value) return `0x${"00".repeat(20)}`;
-  return tokenAddressHex(value);
+  return address20Hex(value);
 }
 
 /**
@@ -264,7 +264,7 @@ export function assertUsdtSealedIfAllowed(
 ): void {
   if (!addressBytes(usdtAddress).every((byte) => byte === 0)) return;
   const knownUsdt = Object.values(KNOWN_USDT).flatMap((base58) =>
-    base58 === undefined ? [] : [tokenAddressHex(base58)],
+    base58 === undefined ? [] : [address20Hex(base58)],
   );
   const listed = allowedTokens.find((token) => knownUsdt.includes(token.toLowerCase()));
   if (listed === undefined) return;

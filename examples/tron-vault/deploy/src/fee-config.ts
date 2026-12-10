@@ -12,8 +12,8 @@ import {
 } from "@sig-net/midnight-contract-deploy";
 import { addressBytes, type TokenFees } from "@sig-net/midnight-examples-tron-vault-contract";
 
+import { address20Hex } from "./address-20.ts";
 import type { VaultRunSettings } from "./deployer-run-report.ts";
-import { tokenAddressHex } from "./token-address.ts";
 
 /** Per-action fees keyed by the TRC-20 they price, in its 20-byte form as lowercased 0x hex. */
 export type TokenFeesByToken = ReadonlyMap<string, TokenFees>;
@@ -146,7 +146,7 @@ export function resolveTokenFeesByToken(env: Record<string, string | undefined>)
   }
   const byToken = new Map<string, TokenFees>();
   for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
-    const token = tokenAddressHex(key.trim());
+    const token = address20Hex(key.trim());
     if (addressBytes(token).every((byte) => byte === 0)) {
       throw new Error("VAULT_TOKEN_FEES prices the zero address, which the vault never allows.");
     }
@@ -178,7 +178,7 @@ export function resolveTokenFeesFor(
   const fees = new Map<string, TokenFees>();
   let flat: TokenFees | undefined;
   for (const listed of tokens) {
-    const token = tokenAddressHex(listed);
+    const token = address20Hex(listed);
     const priced = byToken.get(token);
     if (priced !== undefined) {
       fees.set(token, priced);
