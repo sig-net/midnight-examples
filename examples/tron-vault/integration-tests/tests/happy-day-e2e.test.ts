@@ -591,6 +591,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         SWAP_AMOUNT_IN_MAXIMUM,
         tokenIn.factor,
       );
+      expect(change, "the swap spends less than its maximum").toBeGreaterThan(0n);
 
       await completeSwap(context, swapped);
 
