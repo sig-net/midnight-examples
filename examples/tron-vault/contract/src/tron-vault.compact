@@ -261,6 +261,93 @@ export circuit setFeeRecipient(coinPublicKey: ZswapCoinPublicKey, encryptionPubl
   feeRecipientEncryptionPublicKey = disclose(encryptionPublicKey);
 }
 
+// ==== Lend pair ======================================================================
+
+// One-shot and deployer-gated: pairs a listed underlying with its listed ERC-4626 share
+// token. Fees and factors come from each token's listing.
+export circuit setLendPair(underlying: Bytes<20>, shareToken: Bytes<20>, minSupply: Uint<64>): [] {
+  requireInitialised();
+  requireDeployer();
+  assert(lendShareToken as Field == 0 as Field, "Lend pair already set");
+  assert(underlying as Field != 0 as Field, "Underlying cannot be zero");
+  assert(shareToken as Field != 0 as Field, "Share token cannot be zero");
+  assert(underlying != shareToken, "Underlying and share token must differ");
+  tokenConfig(underlying);
+  tokenConfig(shareToken);
+  assert(minSupply > 0 as Uint<64>, "Minimum supply must be positive");
+  lendUnderlying = disclose(underlying);
+  lendShareToken = disclose(shareToken);
+  lendMinSupply = disclose(minSupply);
+}
+
+// ==== Lend approval ==================================================================
+// approve(lendShareToken, unlimitedAllowance()) on lendUnderlying, which a supply needs. The
+// spender is pinned: the vault's Tron account holds the underlying that backs users' coins.
+
+// Deployer-gated, in the deployer's window. Refused while an approval with the same window
+// and fee limit is in flight: the deployer picks a fresh timestamp.
+export circuit startApprove(window: TxWindow): RequestId {
+  requireInitialised();
+  requireDeployer();
+  requireLendPair();
+
+  const [signEvent, requestId] = vaultSignedRequest<2, 34>(
+    disclose(window),
+    vaultFeeLimits.approve,
+    lendUnderlying,
+    EvmCalldata<2> {
+      selector: approveSelector(),
+      noWords: 2 as Uint<16>,
+      words: [
+        evmAddressAbiWord(lendShareToken),
+        numericAbiWord(unlimitedAllowance()),
+      ]
+    },
+    vaultOutputSchema()
+  );
+  assert(!bidirectionalApproveMap.member(requestId), "Identical request in flight");
+
+  bidirectionalApproveMap.insert(requestId, signEvent);
+  queueRequest(requestId);
+  return requestId;
+}
+
+// Permissionless: notifies the MPC of the event startApprove stored, at any block time.
+export circuit sendApprove(requestId: RequestId): [] {
+  requireInitialised();
+  const disclosedId = disclose(requestId);
+  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
+  markSent(disclosedId);
+  // The path of bidirectionalApproveMap in compiler/contract-info.json, which
+  // VAULT_APPROVE_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
+  signetSigner.signBidirectional(
+    disclosedId,
+    constructSignBidirectionalEventNotificationV1(
+      kernel.self(), 2 as Uint<8>, [1, 10, 0, 0] as Vector<4, Uint<8>>,
+    ),
+  );
+}
+
+// Settles an approval on any verdict: it surrendered nothing, so every verdict only closes
+// the request. Requester-gated (the deployer who started it).
+// Refuses, as the wrong action, a request id that is not a pending approve.
+export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<1>): [] {
+  requireInitialised();
+  const disclosedId = disclose(requestId);
+  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
+  const record = settleRequest(disclosedId);
+  bidirectionalApproveMap.remove(disclosedId);
+
+  if (record.outputKind == OutputKind.executed) {
+    assert(
+      verifyAttestedOutputV1<1>(
+        disclose(serializedOutput), record.serializedOutputLength, record.outputHash
+      ),
+      "Output does not match the attestation"
+    );
+  }
+}
+
 // ==== Request queue ==================================================================
 // Every action runs the same six steps: start, flush the request, send, queue the
 // attestation, flush the attestation, complete. Each request is keyed by the request id its
@@ -787,23 +874,6 @@ circuit requireLendPair(): [] {
   assert(lendShareToken as Field != 0 as Field, "Lend pair not set");
 }
 
-// One-shot and deployer-gated: pairs a listed underlying with its listed ERC-4626 share
-// token. Fees and factors come from each token's listing.
-export circuit setLendPair(underlying: Bytes<20>, shareToken: Bytes<20>, minSupply: Uint<64>): [] {
-  requireInitialised();
-  requireDeployer();
-  assert(lendShareToken as Field == 0 as Field, "Lend pair already set");
-  assert(underlying as Field != 0 as Field, "Underlying cannot be zero");
-  assert(shareToken as Field != 0 as Field, "Share token cannot be zero");
-  assert(underlying != shareToken, "Underlying and share token must differ");
-  tokenConfig(underlying);
-  tokenConfig(shareToken);
-  assert(minSupply > 0 as Uint<64>, "Minimum supply must be positive");
-  lendUnderlying = disclose(underlying);
-  lendShareToken = disclose(shareToken);
-  lendMinSupply = disclose(minSupply);
-}
-
 // floor(base / factor) given the caller's quotient q, which this checks: Compact cannot
 // divide. A base whose quotient exceeds Uint<64> has no q to pass.
 export pure circuit unitsOfBaseFloor(base: Uint<128>, factor: Uint<64>, q: Uint<64>): Uint<64> {
@@ -815,10 +885,6 @@ export pure circuit unitsOfBaseFloor(base: Uint<128>, factor: Uint<64>, q: Uint<
 
 // floor(base / factor), which unitsOfBaseFloor checks.
 witness unitsOfBase(base: Uint<128>, factor: Uint<64>): Uint<64>;
-
-// -- Approve --------------------------------------------------------------------------
-// approve(lendShareToken, unlimitedAllowance()) on lendUnderlying, which a supply needs. The
-// spender is pinned: the vault's Tron account holds the underlying that backs users' coins.
 
 // approve(address,uint256).
 export pure circuit approveSelector(): Bytes<4> {
@@ -832,70 +898,6 @@ export pure circuit unlimitedAllowance(): Uint<128> {
 }
 
 export ledger bidirectionalApproveMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
-
-// Deployer-gated, in the deployer's window. Refused while an approval with the same window
-// and fee limit is in flight: the deployer picks a fresh timestamp.
-export circuit startApprove(window: TxWindow): RequestId {
-  requireInitialised();
-  requireDeployer();
-  requireLendPair();
-
-  const [signEvent, requestId] = vaultSignedRequest<2, 34>(
-    disclose(window),
-    vaultFeeLimits.approve,
-    lendUnderlying,
-    EvmCalldata<2> {
-      selector: approveSelector(),
-      noWords: 2 as Uint<16>,
-      words: [
-        evmAddressAbiWord(lendShareToken),
-        numericAbiWord(unlimitedAllowance()),
-      ]
-    },
-    vaultOutputSchema()
-  );
-  assert(!bidirectionalApproveMap.member(requestId), "Identical request in flight");
-
-  bidirectionalApproveMap.insert(requestId, signEvent);
-  queueRequest(requestId);
-  return requestId;
-}
-
-// Permissionless: notifies the MPC of the event startApprove stored, at any block time.
-export circuit sendApprove(requestId: RequestId): [] {
-  requireInitialised();
-  const disclosedId = disclose(requestId);
-  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
-  markSent(disclosedId);
-  // The path of bidirectionalApproveMap in compiler/contract-info.json, which
-  // VAULT_APPROVE_REQUESTS_PATH and tests/ledger-paths.test.ts pin.
-  signetSigner.signBidirectional(
-    disclosedId,
-    constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [1, 10, 0, 0] as Vector<4, Uint<8>>,
-    ),
-  );
-}
-
-// Settles an approval on any verdict: it surrendered nothing, so every verdict only closes
-// the request. Requester-gated (the deployer who started it).
-// Refuses, as the wrong action, a request id that is not a pending approve.
-export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<1>): [] {
-  requireInitialised();
-  const disclosedId = disclose(requestId);
-  assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
-  const record = settleRequest(disclosedId);
-  bidirectionalApproveMap.remove(disclosedId);
-
-  if (record.outputKind == OutputKind.executed) {
-    assert(
-      verifyAttestedOutputV1<1>(
-        disclose(serializedOutput), record.serializedOutputLength, record.outputHash
-      ),
-      "Output does not match the attestation"
-    );
-  }
-}
 
 // -- Supply ---------------------------------------------------------------------------
 // deposit(amount·underlyingFactor, vaultTronAddress) on lendShareToken, which pulls the
