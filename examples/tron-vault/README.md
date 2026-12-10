@@ -120,8 +120,9 @@ starts it itself once its hand-off values are in `.env`.
 The setup also compiles the contract with proving keys and deploys the signer,
 the responder and the vault. On Tron it deploys a USDT-like test TRC-20, whose
 `transfer` returns false and which `initialise` seals as the USDT address, and a
-test ERC-4626 share token over it. It lists both, sets the lend pair, and funds
-the depositor's derived Tron account and the vault's own with TRX.
+test ERC-4626 share token over it. It defaults the listing of both and the lend
+pair in the environment, funds the depositor's derived Tron account with TRX and
+the test TRC-20, and funds the vault's own with TRX.
 It appends the wallet seeds, the MPC root key and its public key, and the
 addresses of the signer, the responder and the vault to `.env`, so that a later
 run reuses the same contracts.
