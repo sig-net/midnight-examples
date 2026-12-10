@@ -168,8 +168,8 @@ const mpcKeys = (env: NodeJS.ProcessEnv) => deriveMpcKeys(requireEnv(env, "MPC_R
 
 /**
  * Derive (or check) `MPC_RESPONSE_KEY` for a deployed client contract:
- * `MPC_RESPONSE_KEY = f(MPC root key, client contract address, "midnight
- * response key")`, the sender-scoped derivation the real MPC uses for
+ * `MPC_RESPONSE_KEY = f(MPC root key, client contract address)`, the
+ * sender-scoped derivation the real MPC uses for
  * respond-bidirectional signing. The key depends on the client contract's
  * address, so this step MUST run after the client contract deploy; the
  * example's initialise flow then pins the key on-chain via the contract's
