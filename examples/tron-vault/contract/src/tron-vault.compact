@@ -519,6 +519,28 @@ pure circuit outcomeRefunds(outputKind: OutputKind): Boolean {
   return outputKind == OutputKind.failed || outputKind == OutputKind.unviable;
 }
 
+// Whether the settled transfer of tokenAddress moved the tokens: Tron executed it, the output
+// matches the attestation, and it returned true or the token is usdtAddress.
+circuit transferSucceeded(
+  record: AttestationRecord,
+  serializedOutput: Bytes<1>,
+  tokenAddress: Bytes<20>,
+): Boolean {
+  const executed = record.outputKind == OutputKind.executed;
+  const returned = deserialize<VaultResponse, 1>(
+    executed ? serializedOutput : default<Bytes<1>>
+  ).success;
+  if (executed) {
+    assert(
+      verifyAttestedOutputV1<1>(
+        serializedOutput, record.serializedOutputLength, record.outputHash
+      ),
+      "Output does not match the attestation"
+    );
+  }
+  return executed && (returned || tokenAddress == usdtAddress);
+}
+
 // #####################################################################################
 // Actions
 // #####################################################################################
@@ -621,28 +643,6 @@ export circuit sendDeposit(requestId: RequestId): [] {
       kernel.self(), 2 as Uint<8>, [1, 3, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
-}
-
-// Whether the settled transfer of tokenAddress moved the tokens: Tron executed it, the output
-// matches the attestation, and it returned true or the token is usdtAddress.
-circuit transferSucceeded(
-  record: AttestationRecord,
-  serializedOutput: Bytes<1>,
-  tokenAddress: Bytes<20>,
-): Boolean {
-  const executed = record.outputKind == OutputKind.executed;
-  const returned = deserialize<VaultResponse, 1>(
-    executed ? serializedOutput : default<Bytes<1>>
-  ).success;
-  if (executed) {
-    assert(
-      verifyAttestedOutputV1<1>(
-        serializedOutput, record.serializedOutputLength, record.outputHash
-      ),
-      "Output does not match the attestation"
-    );
-  }
-  return executed && (returned || tokenAddress == usdtAddress);
 }
 
 // Mints the deposit's coins when transferSucceeded holds, to `recipient` or, when none is
