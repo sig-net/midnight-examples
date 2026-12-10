@@ -1,11 +1,13 @@
-// The happy-day e2e flow on a vault the globalSetup pipeline (src/setup.ts) deployed, all on the
-// USDT-like test TRC-20 whose `transfer` returns false: initialise, list the token and the test
-// ERC-4626 share token, set the lend pair, deposit, approve, supply, redeem every share coin and
-// withdraw to a fresh Tron address. Tests run in source order and feed each other through
+// The happy-day e2e flow on a vault the globalSetup pipeline (src/setup.ts) deployed: initialise,
+// list the tokens, set the lend pair and the swap router, then deposit the USDT-like test TRC-20
+// (whose `transfer` returns false), approve the share token, supply, redeem every share coin,
+// approve the router, swap part of the redeemed coins for the plain test TRC-20 and withdraw the
+// USDT-like token to a fresh Tron address. Tests run in source order and feed each other through
 // module-scoped state. Run with `yarn test:tron-vault:e2e` from the repo root, and without
 // RUN_INTEGRATION_TESTS the suite skips so plain `yarn test` stays offline.
 import {
   bytesToBigint,
+  bytesToHex,
   OutputKind,
   requestIdBytes,
   type RequestIdHex,
@@ -23,6 +25,7 @@ import {
   VAULT_PATH_BYTES,
   VAULT_REDEEM_REQUESTS_PATH,
   VAULT_SUPPLY_REQUESTS_PATH,
+  VAULT_SWAP_REQUESTS_PATH,
   VAULT_WITHDRAW_REQUESTS_PATH,
   vaultTokenConfig,
 } from "@sig-net/midnight-examples-tron-vault-contract";
@@ -32,9 +35,12 @@ import {
   InitialiseVaultOutcome,
   resolveInitialiseConfig,
   resolveLendPair,
+  resolveSwapRouter,
   resolveTokenListings,
   setLendPairOnVaultContract,
   SetLendPairOutcome,
+  setSwapRouterOnVaultContract,
+  SetSwapRouterOutcome,
 } from "@sig-net/midnight-examples-tron-vault-deploy";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -43,6 +49,7 @@ import { completeApprove } from "../src/flows/complete-approve.ts";
 import { completeDeposit } from "../src/flows/complete-deposit.ts";
 import { completeRedeem } from "../src/flows/complete-redeem.ts";
 import { completeSupply } from "../src/flows/complete-supply.ts";
+import { completeSwap } from "../src/flows/complete-swap.ts";
 import { completeWithdraw } from "../src/flows/complete-withdraw.ts";
 import {
   ExpectedOutput,
@@ -57,12 +64,14 @@ import { startApprove } from "../src/flows/start-approve.ts";
 import { DEPOSIT_FEE_LIMIT, DEPOSIT_WINDOW_MS, startDeposit } from "../src/flows/start-deposit.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
+import { startSwap } from "../src/flows/start-swap.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
-import { attestedUnits } from "../src/flows/vault-request.ts";
+import { attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import { getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
+import { SWAP_POOL_FEE } from "../src/tron-sunswap.ts";
 import { createVaultSession, type VaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
 
@@ -79,7 +88,16 @@ const SUPPLY_AMOUNT = 30_000_000n;
 
 const WITHDRAW_AMOUNT = 400_000n;
 
-// Covers the supply and the withdrawal with their fees at the local default of 1000 units each.
+// The plain test token's factor: one coin unit is 1000 base units.
+const PLAIN_FACTOR = 1000n;
+
+// Plain token coin units the swap buys, and the USDT-like coin units it may spend: the 1:1 pool
+// at fee tier 500 takes about 1,000,503 base units for 1,000,000 out.
+const SWAP_AMOUNT_OUT = 1000n;
+const SWAP_AMOUNT_IN_MAXIMUM = 1_010_000n;
+
+// Covers the supply and the withdrawal with their fees at the local default of 1000 units each:
+// the swap spends redeemed coins.
 const DEPOSIT_AMOUNT = 31_000_000n;
 
 let tronContext: TronContext | undefined;
@@ -113,7 +131,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(state.initialised).toBe(true);
       expect(state.vaultTronAddress).toEqual(config.vaultTronAddress.bytes.slice(1));
       expect(state.usdtAddress, "initialise seals TRON_USDT_ADDRESS").toEqual(
-        (await tron()).trc20Address,
+        (await tron()).usdtAddress,
       );
       expect(state.lastSeen, "initialise read TRON_RPC_URL's height").toBeGreaterThan(0n);
     },
@@ -121,7 +139,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   );
 
   it(
-    "the deployer lists the test TRC-20 and the share token at factor 10^12",
+    "the deployer lists the two test TRC-20s, the plain one at factor 1000, and the share token at factor 10^12",
     async () => {
       const context = await session.vaultContext();
       await addAllowedTokensToVaultContract(
@@ -135,14 +153,15 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       const t = await tron();
-      expect(state.allowedTokens.member(t.trc20Address)).toBe(true);
+      expect(state.allowedTokens.member(t.usdtAddress)).toBe(true);
+      expect(vaultTokenConfig(state, t.trc20Address).factor).toBe(PLAIN_FACTOR);
       expect(vaultTokenConfig(state, t.shareTokenAddress).factor).toBe(SHARE_FACTOR);
     },
     15 * MINUTE,
   );
 
   it(
-    "the deployer pairs the test TRC-20 with the share token",
+    "the deployer pairs the USDT-like test TRC-20 with the share token",
     async () => {
       const context = await session.vaultContext();
       const pair = resolveLendPair(env);
@@ -161,9 +180,32 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       const t = await tron();
-      expect(state.lendUnderlying).toEqual(t.trc20Address);
+      expect(state.lendUnderlying).toEqual(t.usdtAddress);
       expect(state.lendShareToken).toEqual(t.shareTokenAddress);
       expect(state.lendMinSupply).toBe(pair.minSupply);
+    },
+    15 * MINUTE,
+  );
+
+  it(
+    "the deployer pins the SunSwap V3 router the setup deployed",
+    async () => {
+      const context = await session.vaultContext();
+      expect(env.TRON_SUNSWAP_ROUTER, "the setup defaults TRON_SUNSWAP_ROUTER").toBeDefined();
+      const router = resolveSwapRouter(env);
+      expect([SetSwapRouterOutcome.Set, SetSwapRouterOutcome.AlreadySet]).toContain(
+        await setSwapRouterOnVaultContract(
+          context.vault,
+          context.providers.publicDataProvider,
+          context.vaultContractAddress,
+          router,
+        ),
+      );
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(`0x${bytesToHex(state.swapRouter)}`).toBe(router);
     },
     15 * MINUTE,
   );
@@ -172,14 +214,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     "funding preflight: the user's Tron account holds the deposit and the vault's its fee limits",
     async () => {
       const context = await session.vaultContext();
-      const { tronRpcUrl, trc20Address, tronUserAddress, tronVaultAddress } = await tron();
+      const { tronRpcUrl, usdtAddress, tronUserAddress, tronVaultAddress } = await tron();
       const trx = await getTrxBalance(tronRpcUrl, tronUserAddress.bytes);
       expect(trx, `fund ${tronUserAddress.base58} with TRX`).toBeGreaterThanOrEqual(
         DEPOSIT_FEE_LIMIT,
       );
       const tokens = await getTrc20Balance(
         tronRpcUrl,
-        tronAddressFromEvm(trc20Address),
+        tronAddressFromEvm(usdtAddress),
         tronUserAddress.bytes,
       );
       expect(tokens, `fund ${tronUserAddress.base58} with the TRC-20`).toBeGreaterThanOrEqual(
@@ -191,9 +233,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
       const vaultTrx = await getTrxBalance(tronRpcUrl, tronVaultAddress.bytes);
       expect(vaultTrx, `fund ${tronVaultAddress.base58} with TRX`).toBeGreaterThanOrEqual(
-        vaultFeeLimits.approve +
+        2n * vaultFeeLimits.approve +
           vaultFeeLimits.supply +
           vaultFeeLimits.redeem +
+          vaultFeeLimits.swap +
           vaultFeeLimits.withdraw,
       );
     },
@@ -210,7 +253,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       const context = await session.vaultContext();
       const t = await tron();
       requestId = await startDeposit(context, t, {
-        tokenAddress: t.trc20Address,
+        tokenAddress: t.usdtAddress,
         amount: DEPOSIT_AMOUNT,
       });
       const record = await session
@@ -247,7 +290,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     "broadcast: the signed transfer executes on Tron and pays the vault's Tron account",
     async () => {
       const t = await tron();
-      const token = tronAddressFromEvm(t.trc20Address);
+      const token = tronAddressFromEvm(t.usdtAddress);
       const vaultBefore = await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes);
       const info = await withTronBlockPusher(t.tronRpcUrl, t.funder, () =>
         broadcastTron(t, { ...signed, timeoutMs: POLL_TIMEOUT_MS }),
@@ -290,7 +333,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       const colour = vaultTokenType(
-        vaultTokenConfig(ledger, (await tron()).trc20Address),
+        vaultTokenConfig(ledger, (await tron()).usdtAddress),
         context.vaultContractAddress,
       );
       const vaultTokensBefore =
@@ -356,7 +399,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
-      const underlying = vaultTokenConfig(state, t.trc20Address);
+      const underlying = vaultTokenConfig(state, t.usdtAddress);
       const share = vaultTokenConfig(state, t.shareTokenAddress);
       const underlyingColour = vaultTokenType(underlying, context.vaultContractAddress);
       const shareColour = vaultTokenType(share, context.vaultContractAddress);
@@ -416,7 +459,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
-      const underlying = vaultTokenConfig(state, t.trc20Address);
+      const underlying = vaultTokenConfig(state, t.usdtAddress);
       const share = vaultTokenConfig(state, t.shareTokenAddress);
       const underlyingColour = vaultTokenType(underlying, context.vaultContractAddress);
       const shareColour = vaultTokenType(share, context.vaultContractAddress);
@@ -427,7 +470,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(sharesHeld, "run the supply test first").toBe(mintedShareUnits);
       const redeemShares = sharesHeld - share.fees.redeem;
       expect(redeemShares, "the share coins cover the redeem fee").toBeGreaterThan(0n);
-      const token = tronAddressFromEvm(t.trc20Address);
+      const token = tronAddressFromEvm(t.usdtAddress);
       const vaultTokensBefore = await getTrc20Balance(
         t.tronRpcUrl,
         token,
@@ -465,6 +508,109 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
 
+  it(
+    "startApprove ... completeApprove: the vault's Tron account approves the swap router",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const approveId = await startApprove(context, t, {
+        tokenAddress: t.usdtAddress,
+        spender: ApproveSpender.swapRouter,
+      });
+      const approved = await vaultSignedRoundTrip(session, t, {
+        requestId: approveId,
+        requestsPath: VAULT_APPROVE_REQUESTS_PATH,
+        expectedOutput: ExpectedOutput.ApproveResult,
+      });
+      expect(approved.succeeded).toBe(true);
+      expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
+
+      await completeApprove(context, approved);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalApproveMap.member(requestIdBytes(approveId))).toBe(false);
+    },
+    2 * POLL_TIMEOUT_MS + 15 * MINUTE,
+  );
+
+  it(
+    "startSwap ... completeSwap buys the plain token with redeemed coins and mints the change",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const tokenIn = vaultTokenConfig(state, t.usdtAddress);
+      const tokenOut = vaultTokenConfig(state, t.trc20Address);
+      expect(tokenOut.factor).toBe(PLAIN_FACTOR);
+      const inColour = vaultTokenType(tokenIn, context.vaultContractAddress);
+      const outColour = vaultTokenType(tokenOut, context.vaultContractAddress);
+      const wallet = await session.wallet();
+      const before = (await wallet.facade.waitForSyncedState()).shielded.balances;
+      const inBefore = before[inColour] ?? 0n;
+      const outBefore = before[outColour] ?? 0n;
+      expect(inBefore, "the redeemed coins cover the swap and its fee").toBeGreaterThanOrEqual(
+        SWAP_AMOUNT_IN_MAXIMUM + tokenIn.fees.swap,
+      );
+      const usdt = tronAddressFromEvm(t.usdtAddress);
+      const plain = tronAddressFromEvm(t.trc20Address);
+      const vaultUsdtBefore = await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes);
+      const vaultPlainBefore = await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes);
+
+      const swapId = await startSwap(context, t, {
+        request: {
+          tokenIn: t.usdtAddress,
+          tokenOut: t.trc20Address,
+          poolFee: SWAP_POOL_FEE,
+          amountOut: SWAP_AMOUNT_OUT,
+          amountInMaximum: SWAP_AMOUNT_IN_MAXIMUM,
+        },
+      });
+      const swapped = await vaultSignedRoundTrip(session, t, {
+        requestId: swapId,
+        requestsPath: VAULT_SWAP_REQUESTS_PATH,
+        expectedOutput: ExpectedOutput.Uint256,
+      });
+      expect(swapped.event.outputKind).toBe(OutputKind.executed);
+      const spent = bytesToBigint(swapped.serializedOutput);
+      expect(spent).toBeGreaterThan(0n);
+      expect(spent).toBeLessThanOrEqual(SWAP_AMOUNT_IN_MAXIMUM * tokenIn.factor);
+      expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
+        vaultPlainBefore + SWAP_AMOUNT_OUT * PLAIN_FACTOR,
+      );
+      expect(await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes)).toBe(
+        vaultUsdtBefore - spent,
+      );
+      const change = swapChangeUnits(
+        swapped.serializedOutput,
+        SWAP_AMOUNT_IN_MAXIMUM,
+        tokenIn.factor,
+      );
+
+      await completeSwap(context, swapped);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalSwapMap.member(requestIdBytes(swapId))).toBe(false);
+      expect(after.swapSettleViews.member(requestIdBytes(swapId))).toBe(false);
+      await waitForFacadeState(
+        wallet.facade,
+        (synced) =>
+          (synced.shielded.balances[outColour] ?? 0n) === outBefore + SWAP_AMOUNT_OUT &&
+          (synced.shielded.balances[inColour] ?? 0n) ===
+            inBefore - SWAP_AMOUNT_IN_MAXIMUM - tokenIn.fees.swap + change,
+      );
+    },
+    2 * POLL_TIMEOUT_MS + 15 * MINUTE,
+  );
+
   // A fresh Tron address the withdrawal pays, which holds nothing of the token before.
   const recipient = tronAddressFromEvm(crypto.getRandomValues(new Uint8Array(20)));
 
@@ -477,16 +623,16 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
-      const config = vaultTokenConfig(state, t.trc20Address);
+      const config = vaultTokenConfig(state, t.usdtAddress);
       const colour = vaultTokenType(config, context.vaultContractAddress);
       const wallet = await session.wallet();
       const coinsBefore =
         (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n;
-      const token = tronAddressFromEvm(t.trc20Address);
+      const token = tronAddressFromEvm(t.usdtAddress);
       const vaultBefore = await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes);
 
       const withdrawId = await startWithdraw(context, t, {
-        tokenAddress: t.trc20Address,
+        tokenAddress: t.usdtAddress,
         amount: WITHDRAW_AMOUNT,
         destTronAddress: recipient,
       });
@@ -529,8 +675,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(
-        await getTrc20Balance(t.tronRpcUrl, tronAddressFromEvm(t.trc20Address), recipient),
-      ).toBe(WITHDRAW_AMOUNT * vaultTokenConfig(state, t.trc20Address).factor);
+        await getTrc20Balance(t.tronRpcUrl, tronAddressFromEvm(t.usdtAddress), recipient),
+      ).toBe(WITHDRAW_AMOUNT * vaultTokenConfig(state, t.usdtAddress).factor);
     },
     MINUTE,
   );
