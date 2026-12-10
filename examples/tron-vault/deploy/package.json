@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The Tron vault's deploy flows (deploy, the deployer-gated initialise, and the deployer's token listings with their fees, token repricing, fee recipient, fee limits and lend pair), their entrypoint environment, and the Node pieces those flows and the integration tests share. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
+  "description": "The Tron vault's deploy flows (deploy, the deployer-gated initialise, and the deployer's token listings with their fees, token repricing, fee recipient, fee limits, lend pair and swap router), their entrypoint environment, and the Node pieces those flows and the integration tests share. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -16,7 +16,8 @@
     "set-token-fees": "tsx scripts/set-token-fees.ts",
     "set-fee-recipient": "tsx scripts/set-fee-recipient.ts",
     "set-fee-limits": "tsx scripts/set-fee-limits.ts",
-    "set-lend-pair": "tsx scripts/set-lend-pair.ts"
+    "set-lend-pair": "tsx scripts/set-lend-pair.ts",
+    "set-swap-router": "tsx scripts/set-swap-router.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/midnight-js": "5.0.0",

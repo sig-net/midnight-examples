@@ -1,5 +1,5 @@
 // Public surface of the vault's deploy package: the split deploy, `initialise`, the token listing
-// with its fees, the repricing, fee recipient, fee limit and lend pair flows, the fee
+// with its fees, the repricing, fee recipient, fee limit, lend pair and swap router flows, the fee
 // configuration, the environment their entrypoints run against, the compiled-contract binding
 // and the provider set. The browser-safe client surface lives in the contract package.
 export * from "./add-allowed-tokens.ts";
@@ -11,6 +11,7 @@ export * from "./initialise-vault.ts";
 export * from "./set-fee-limits.ts";
 export * from "./set-fee-recipient.ts";
 export * from "./set-lend-pair.ts";
+export * from "./set-swap-router.ts";
 export * from "./set-token-fees.ts";
 export { tokenAddressHex } from "./token-address.ts";
 export * from "./vault-contract-binding.ts";

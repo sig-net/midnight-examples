@@ -63,6 +63,11 @@ describe("resolveFlatTokenFees", () => {
       fees: { ...DEFAULT_FEES, supply: 0n },
     },
     {
+      name: "the swap fee alone set, the rest defaulted on the local stack",
+      env: { VAULT_FEE_SWAP: "25" },
+      fees: { ...DEFAULT_FEES, swap: 25n },
+    },
+    {
       name: "a blank value to the default on the local stack",
       env: { VAULT_FEE_REDEEM: "" },
       fees: DEFAULT_FEES,

@@ -35,6 +35,11 @@ describe("resolveVaultFeeLimits", () => {
       expected: { ...CURRENT, supply: 200_000_000n },
     },
     {
+      name: "replaces the swap limit alone",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "400000000" },
+      expected: { ...CURRENT, swap: 400_000_000n },
+    },
+    {
       name: "replaces every limit",
       env: {
         VAULT_TRON_FEE_LIMIT_WITHDRAW: "1",
@@ -71,6 +76,11 @@ describe("resolveVaultFeeLimits", () => {
       name: "refuses a negative limit",
       env: { VAULT_TRON_FEE_LIMIT_SUPPLY: "-1" },
       error: 'VAULT_TRON_FEE_LIMIT_SUPPLY must be a positive integer, got "-1".',
+    },
+    {
+      name: "refuses a malformed swap limit",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "300 TRX" },
+      error: 'VAULT_TRON_FEE_LIMIT_SWAP must be a positive integer, got "300 TRX".',
     },
     {
       name: "refuses a fractional limit",
