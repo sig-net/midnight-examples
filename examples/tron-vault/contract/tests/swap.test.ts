@@ -941,6 +941,28 @@ describe("completeSwap", () => {
   });
 
   it.each([
+    { name: "2^128", value: 2n ** 128n, throws: /exceeds maximum value \d+ of Uint<0\.\./ },
+    { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
+  ])("rejects an attested amount spent of $name", async ({ value, throws }) => {
+    const { contract, ctx } = await deploySwapVault();
+    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, swapOutput(value), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeSwap(
+        attested,
+        requestId,
+        swapOutput(value),
+        MINT_NONCE,
+        CHANGE_NONCE,
+      ),
+    ).rejects.toThrow(throws);
+  });
+
+  it.each([
     { name: "one too many change units", offset: 1n, throws: /Quotient too large/ },
     { name: "one too few change units", offset: -1n, throws: /Quotient too small/ },
   ])("rejects a witness quotient of $name", async ({ offset, throws }) => {

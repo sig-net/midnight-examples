@@ -1,7 +1,7 @@
 // How TRON_SUNSWAP_ROUTER and NETWORK_ID resolve into the router setSwapRouter pins, and what a run
 // does against the router a vault already holds. Offline: no case opens a wallet.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   resolveSwapRouter,
@@ -96,10 +96,27 @@ describe("swapRouterOutcomeFor", () => {
 });
 
 describe("setSwapRouterOnVault", () => {
-  it("sets nothing when the router resolves to the zero address, before any wallet", async () => {
-    await expect(
-      setSwapRouterOnVault({ MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32) }),
-    ).resolves.toBe(SetSwapRouterOutcome.NotConfigured);
+  it.each([
+    {
+      name: "no router is set or known",
+      env: {},
+      line: "TRON_SUNSWAP_ROUTER is unset and undeployed has no known router, nothing to set",
+    },
+    {
+      name: "TRON_SUNSWAP_ROUTER is the zero address",
+      env: { TRON_SUNSWAP_ROUTER: ZERO_ADDRESS },
+      line: "TRON_SUNSWAP_ROUTER is the zero address, nothing to set",
+    },
+  ])("sets nothing when $name, before any wallet", async ({ env, line }) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await expect(
+        setSwapRouterOnVault({ MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32), ...env }),
+      ).resolves.toBe(SetSwapRouterOutcome.NotConfigured);
+      expect(log).toHaveBeenCalledWith(line);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("refuses a malformed TRON_SUNSWAP_ROUTER before any wallet", async () => {

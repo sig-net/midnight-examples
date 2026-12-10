@@ -59,7 +59,9 @@ export async function setSwapRouterOnVault(
   const router = resolveSwapRouter(env);
   if (addressBytes(router).every((byte) => byte === 0)) {
     console.log(
-      `TRON_SUNSWAP_ROUTER is unset and ${getNetworkId(env)} has no known router, nothing to set`,
+      envOrUndefined(env, "TRON_SUNSWAP_ROUTER")
+        ? "TRON_SUNSWAP_ROUTER is the zero address, nothing to set"
+        : `TRON_SUNSWAP_ROUTER is unset and ${getNetworkId(env)} has no known router, nothing to set`,
     );
     return SetSwapRouterOutcome.NotConfigured;
   }
