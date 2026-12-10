@@ -40,6 +40,7 @@
     "set-fee-recipient:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-deploy set-fee-recipient",
     "set-fee-limits:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-deploy set-fee-limits",
     "set-lend-pair:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-deploy set-lend-pair",
+    "set-swap-router:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-deploy set-swap-router",
     "test:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-contract test && yarn workspace @sig-net/midnight-examples-tron-vault-deploy test && yarn workspace @sig-net/midnight-examples-tron-vault-integration-tests test",
     "test:tron-vault:e2e": "yarn workspace @sig-net/midnight-examples-tron-vault-integration-tests test:e2e",
     "build:tron-vault": "yarn workspace @sig-net/midnight-examples-tron-vault-contract build && yarn workspace @sig-net/midnight-examples-tron-vault-deploy build && yarn workspace @sig-net/midnight-examples-tron-vault-integration-tests build",
