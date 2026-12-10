@@ -974,7 +974,7 @@ export struct SwapSettleView {
 export ledger swapSettleViews: Map<RequestId, SwapSettleView>;
 
 // Burns the surrendered tokenIn coin and takes tokenIn's swap fee: the coin spend is the
-// authorisation. Refuses a swap whose request is in flight, as startWithdraw.
+// authorisation. Refuses a swap whose request is in flight.
 export circuit startSwap(
   swapRequest: SwapRequest,
   window: TxWindow,
@@ -1164,7 +1164,7 @@ export ledger supplySettleViews: Map<RequestId, SupplySettleView>;
 
 // Burns the surrendered underlying coin and takes the supply fee: the coin spend is the
 // authorisation. Refuses an amount below lendMinSupply, and a supply whose request is in
-// flight, as startWithdraw.
+// flight.
 export circuit startSupply(
   supplyRequest: SupplyRequest,
   window: TxWindow,
@@ -1305,7 +1305,7 @@ export struct RedeemSettleView {
 export ledger redeemSettleViews: Map<RequestId, RedeemSettleView>;
 
 // Burns the surrendered share coin and takes the redeem fee: the coin spend is the
-// authorisation. Refuses a redeem whose request is in flight, as startWithdraw.
+// authorisation. Refuses a redeem whose request is in flight.
 export circuit startRedeem(
   redeemRequest: RedeemRequest,
   window: TxWindow,
