@@ -6,8 +6,8 @@ import { queueAndFlushAttestation } from "./queue-attestation.ts";
 
 /**
  * Settle a withdrawal's attested outcome: queue and flush its attestation, then call
- * `completeWithdraw` as the withdrawer, which closes the request and, unless the transfer
- * succeeded, re-mints the surrendered amount to the caller's wallet.
+ * `completeWithdraw` as the withdrawer, which closes the request and, unless
+ * `outcome.succeeded`, re-mints the surrendered amount to the caller's wallet.
  *
  * @param context - The flow context, holding the withdrawer's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
@@ -22,7 +22,7 @@ export async function completeWithdraw(
     outcome.succeeded
       ? "the Tron transfer succeeded: completeWithdraw closes the request"
       : "the MPC attested the Tron transfer " +
-          `${outcome.event.outputKind === OutputKind.executed ? "returned an unexpected result" : OutputKind[outcome.event.outputKind]}: ` +
+          `${outcome.event.outputKind === OutputKind.executed ? "returned false from a token other than usdtAddress" : OutputKind[outcome.event.outputKind]}: ` +
           "completeWithdraw re-mints the surrendered amount to this wallet",
   );
   await queueAndFlushAttestation(context, outcome);

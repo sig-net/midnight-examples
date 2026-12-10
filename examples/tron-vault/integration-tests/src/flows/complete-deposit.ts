@@ -7,7 +7,7 @@ import { queueAndFlushAttestation } from "./queue-attestation.ts";
 /**
  * Settle a deposit's attested outcome: queue and flush its attestation, then call
  * `completeDeposit` as the depositor, which closes the request and mints the vault coin to the
- * caller's wallet when the transfer succeeded.
+ * caller's wallet when `outcome.succeeded`.
  *
  * @param context - The flow context, holding the depositor's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
@@ -21,7 +21,7 @@ export async function completeDeposit(
   if (!outcome.succeeded) {
     console.log(
       "the MPC attested the Tron transfer " +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+        `${outcome.event.outputKind === OutputKind.executed ? "returned false from a token other than usdtAddress" : OutputKind[outcome.event.outputKind]}: ` +
         "completeDeposit closes the request and mints nothing",
     );
   }
