@@ -1,11 +1,17 @@
-// Offline unit test of the retry every vault-signed start shares. No stack, no env
-// gate: it runs in every `yarn test`. The Tron node is a stubbed `fetch` answering the
-// solidified head.
+// Offline unit tests of the retry every vault-signed start shares and of a swap's change. No
+// stack, no env gate: they run in every `yarn test`. The Tron node is a stubbed `fetch`
+// answering the solidified head.
 
+import { bigintToBytes32 } from "@sig-net/midnight";
 import type { TxWindow } from "@sig-net/midnight-examples-tron-vault-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { REQUEST_WINDOW_MS, START_ATTEMPTS, startInWindow } from "../src/flows/vault-request.ts";
+import {
+  REQUEST_WINDOW_MS,
+  START_ATTEMPTS,
+  startInWindow,
+  swapChangeUnits,
+} from "../src/flows/vault-request.ts";
 import type { TronContext } from "../src/tron-context.ts";
 
 const NOW_MS = 1_800_000_000_000;
@@ -117,5 +123,27 @@ describe("startInWindow", () => {
 
     await expect(startInWindow(TRON, {}, start)).rejects.toBe(wrongCoin);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("swapChangeUnits", () => {
+  it.each([
+    { spent: 5000n, amountInMaximum: 5n, factor: 1000n, change: 0n },
+    { spent: 0n, amountInMaximum: 5n, factor: 1000n, change: 5n },
+    { spent: 2000n, amountInMaximum: 5n, factor: 1000n, change: 3n },
+    { spent: 2001n, amountInMaximum: 5n, factor: 1000n, change: 2n },
+    { spent: 3n, amountInMaximum: 5n, factor: 1n, change: 2n },
+    { spent: 1n, amountInMaximum: 2n ** 64n - 1n, factor: 10n ** 12n, change: 2n ** 64n - 2n },
+  ])(
+    "floors amountInMaximum $amountInMaximum at factor $factor less $spent spent to $change",
+    ({ spent, amountInMaximum, factor, change }) => {
+      expect(swapChangeUnits(bigintToBytes32(spent), amountInMaximum, factor)).toBe(change);
+    },
+  );
+
+  it("refuses an amount spent above amountInMaximum", () => {
+    expect(() => swapChangeUnits(bigintToBytes32(5001n), 5n, 1000n)).toThrow(
+      "the swap spent 5001 base units, above its maximum of 5000",
+    );
   });
 });

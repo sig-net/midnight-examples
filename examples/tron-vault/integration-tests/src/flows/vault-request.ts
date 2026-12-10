@@ -1,6 +1,6 @@
 // What every request the vault's own Tron account signs shares on the client side: the window
 // the requester picks, the retry of a start whose request is already in flight, and the coin
-// units an attested supply or redeem mints. Tron has no nonce, so the window's fields name the
+// units an attested supply, redeem or swap mints. Tron has no nonce, so the window's fields name the
 // transaction, and a start naming one already in flight retries with a fresh timestamp.
 import { bytesToBigint, getSolidifiedTronReferenceBlock } from "@sig-net/midnight";
 import { pureCircuits, type TxWindow } from "@sig-net/midnight-examples-tron-vault-contract";
@@ -82,6 +82,35 @@ export interface StartedInWindow<T> {
 export function attestedUnits(serializedOutput: Uint8Array, factor: bigint): bigint {
   const base = bytesToBigint(serializedOutput);
   return pureCircuits.unitsOfBaseFloor(base, factor, base / factor);
+}
+
+/**
+ * The change an executed swap mints in `tokenIn` coin units: the unspent input,
+ * `amountInMaximum·factor` less the attested amount spent, floored to coin units as
+ * `completeSwap` floors it.
+ *
+ * @param serializedOutput - The attested amount spent: a uint256 in `tokenIn` base units, as
+ *   32 little-endian bytes.
+ * @param amountInMaximum - The swap's maximum input, in `tokenIn` coin units.
+ * @param factor - `tokenIn`'s factor.
+ * @returns The coin units of `tokenIn` the complete circuit mints as change.
+ * @throws {Error} If the amount spent exceeds the maximum, which the complete circuit refuses
+ *   too.
+ */
+export function swapChangeUnits(
+  serializedOutput: Uint8Array,
+  amountInMaximum: bigint,
+  factor: bigint,
+): bigint {
+  const spent = bytesToBigint(serializedOutput);
+  const maximum = amountInMaximum * factor;
+  if (spent > maximum) {
+    throw new Error(
+      `the swap spent ${String(spent)} base units, above its maximum of ${String(maximum)}`,
+    );
+  }
+  const unspent = maximum - spent;
+  return pureCircuits.unitsOfBaseFloor(unspent, factor, unspent / factor);
 }
 
 // A window on the solidified head, which cannot be reorganised away: a timestamp of now,

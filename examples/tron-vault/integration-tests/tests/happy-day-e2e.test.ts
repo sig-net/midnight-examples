@@ -16,6 +16,7 @@ import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { banner, logSkip } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
+  ApproveSpender,
   readVaultLedger,
   VAULT_APPROVE_REQUESTS_PATH,
   VAULT_DEPOSIT_REQUESTS_PATH,
@@ -316,7 +317,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     async () => {
       const context = await session.vaultContext();
       const t = await tron();
-      const approveId = await startApprove(context, t, {});
+      const { lendUnderlying } = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const approveId = await startApprove(context, t, {
+        tokenAddress: lendUnderlying,
+        spender: ApproveSpender.lendShareToken,
+      });
       const approved = await vaultSignedRoundTrip(session, t, {
         requestId: approveId,
         requestsPath: VAULT_APPROVE_REQUESTS_PATH,
