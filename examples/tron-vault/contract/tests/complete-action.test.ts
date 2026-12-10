@@ -70,13 +70,7 @@ async function complete(
         .context;
     case Action.Swap:
       return (
-        await circuits.completeSwap(
-          ctx,
-          requestId,
-          OUTPUT_IGNORED_AMOUNT,
-          MINT_NONCE,
-          CHANGE_NONCE,
-        )
+        await circuits.completeSwap(ctx, requestId, OUTPUT_IGNORED_AMOUNT, MINT_NONCE, CHANGE_NONCE)
       ).context;
     case Action.Approve:
       return (await circuits.completeApprove(ctx, requestId, OUTPUT_IGNORED_BOOL)).context;

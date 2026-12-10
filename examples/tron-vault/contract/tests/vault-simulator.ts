@@ -272,6 +272,23 @@ export async function flushedRequestOfEveryAction(): Promise<{
 }
 
 /**
+ * A vault whose `unitsOfBase` witness returns the floor quotient plus `offset`, so a complete
+ * that floors an attested amount meets a dishonest quotient.
+ *
+ * @param offset - What the witness adds to the floor quotient.
+ * @returns The contract.
+ */
+export function offsetQuotient(offset: bigint): Contract<VaultPrivateState> {
+  return new Contract<VaultPrivateState>({
+    ...witnesses,
+    unitsOfBase: ({ privateState }, base, factor): [VaultPrivateState, bigint] => [
+      privateState,
+      base / factor + offset,
+    ],
+  });
+}
+
+/**
  * The zswap outputs of the transaction `ctx` belongs to, in the order the calls made them.
  *
  * @param ctx - A context a circuit call returned.
