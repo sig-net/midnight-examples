@@ -1,0 +1,76 @@
+# Thin per-example caller: paths-filter + one `uses:` of the reusable
+# example-test workflow. PRs/pushes run the gate specs listed below, and the
+# full e2e suite is opt-in via workflow_dispatch. The weekly schedule runs
+# the same gate on the default branch: a pull_request run can restore caches
+# only from its own or the DEFAULT branch's scope, and nothing else runs on
+# dev. Without it every fresh PR misses the zk-keys cache and pays for the
+# keygen. The weekly cadence also outlives GitHub's 7-day unused-cache
+# eviction, and workflow_dispatch on dev repopulates after a key change.
+
+name: tron-vault-test
+
+on:
+  # Schedule trigger always runs on default branch (dev)
+  schedule:
+    # Weekly, Monday 04:17 UTC
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "examples/tron-vault/**"
+      - "packages/**"
+      - "docker-compose.yaml"
+      - "package.json"
+      - "yarn.lock"
+      - ".yarnrc.yml"
+      - "tsconfig.base.json"
+      - "eslint.config.js"
+      - ".prettierrc.json"
+      - ".prettierignore"
+      - ".github/workflows/example-test.yaml"
+      - ".github/workflows/tron-vault-test.yaml"
+      # Prose and diagrams: nothing in compile, lint, build or test reads them.
+      - "!**/*.md"
+      - "!**/*.drawio"
+      - "!**/*.drawio.png"
+  pull_request:
+    paths:
+      - "examples/tron-vault/**"
+      - "packages/**"
+      - "docker-compose.yaml"
+      - "package.json"
+      - "yarn.lock"
+      - ".yarnrc.yml"
+      - "tsconfig.base.json"
+      - "eslint.config.js"
+      - ".prettierrc.json"
+      - ".prettierignore"
+      - ".github/workflows/example-test.yaml"
+      - ".github/workflows/tron-vault-test.yaml"
+      # Prose and diagrams: nothing in compile, lint, build or test reads them.
+      - "!**/*.md"
+      - "!**/*.drawio"
+      - "!**/*.drawio.png"
+  workflow_dispatch:
+    inputs:
+      full-suite:
+        description: "Run the FULL e2e suite, not just the gate specs"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tron-vault-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    uses: ./.github/workflows/example-test.yaml
+    with:
+      example-dir: tron-vault
+      compose-profile: tron
+      # PR/push gate: the happy-day spec and the refund spec.
+      gate-spec: "tests/happy-day-e2e.test.ts tests/refund-e2e.test.ts"
+      full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
