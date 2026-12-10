@@ -800,52 +800,82 @@ describe("completeDeposit", () => {
 });
 
 // An executed USDT transfer succeeds whatever it returned, any other TRC-20's only when it
-// returned true.
+// returned true, and a transfer attested failed or unviable never succeeds.
 describe("completeDeposit expected transfer result", () => {
+  const executed = (output: Uint8Array) => ({
+    outputKind: OutputKind.executed,
+    attested: output,
+    output,
+  });
+  const notExecuted = (outputKind: OutputKind) => ({
+    outputKind,
+    attested: OUTPUT_EMPTY,
+    output: OUTPUT_FALSE,
+  });
   it.each([
-    { name: "USDT returning false mints", token: USDT, output: OUTPUT_FALSE, mints: true },
-    { name: "USDT returning true mints", token: USDT, output: OUTPUT_TRUE, mints: true },
-    { name: "another TRC-20 returning true mints", token: TRC20, output: OUTPUT_TRUE, mints: true },
+    { name: "USDT returning false mints", token: USDT, ...executed(OUTPUT_FALSE), mints: true },
+    { name: "USDT returning true mints", token: USDT, ...executed(OUTPUT_TRUE), mints: true },
+    {
+      name: "another TRC-20 returning true mints",
+      token: TRC20,
+      ...executed(OUTPUT_TRUE),
+      mints: true,
+    },
     {
       name: "another TRC-20 returning false mints nothing",
       token: TRC20,
-      output: OUTPUT_FALSE,
+      ...executed(OUTPUT_FALSE),
       mints: false,
     },
-  ])("$name and closes the request", async ({ token, output, mints }) => {
-    const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, {
-      tokenAddress: token,
-      amount: AMOUNT,
-    });
-    const attested = await attest(
-      contract,
-      sent,
-      respond(requestId, OutputKind.executed, output, TRON_ATTESTED_HEIGHT),
-    );
-    const settled = (
-      await contract.circuits.completeDeposit(
-        attested,
-        requestId,
-        output,
-        MINT_NONCE,
-        CALLER_RECIPIENT,
-      )
-    ).context;
-    expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual(
-      mints
-        ? [
-            {
-              nonce: MINT_NONCE,
-              color: colourOf(pureCircuits.tokenDomainSeparator(token)),
-              value: AMOUNT,
-            },
-          ]
-        : [],
-    );
-    expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
-    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
-  });
+    {
+      name: "USDT attested failed mints nothing",
+      token: USDT,
+      ...notExecuted(OutputKind.failed),
+      mints: false,
+    },
+    {
+      name: "USDT attested unviable mints nothing",
+      token: USDT,
+      ...notExecuted(OutputKind.unviable),
+      mints: false,
+    },
+  ])(
+    "$name and closes the request",
+    async ({ token, outputKind, attested: attestedOutput, output, mints }) => {
+      const { contract, ctx } = await deployListedVault();
+      const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, {
+        tokenAddress: token,
+        amount: AMOUNT,
+      });
+      const attested = await attest(
+        contract,
+        sent,
+        respond(requestId, outputKind, attestedOutput, TRON_ATTESTED_HEIGHT),
+      );
+      const settled = (
+        await contract.circuits.completeDeposit(
+          attested,
+          requestId,
+          output,
+          MINT_NONCE,
+          CALLER_RECIPIENT,
+        )
+      ).context;
+      expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual(
+        mints
+          ? [
+              {
+                nonce: MINT_NONCE,
+                color: colourOf(pureCircuits.tokenDomainSeparator(token)),
+                value: AMOUNT,
+              },
+            ]
+          : [],
+      );
+      expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    },
+  );
 
   it("with the zero address as USDT, every TRC-20 must return true", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
