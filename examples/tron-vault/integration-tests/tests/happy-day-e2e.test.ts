@@ -11,8 +11,8 @@ import {
   OutputKind,
   requestIdBytes,
   type RequestIdHex,
-  signBidirectionalEventToUnsignedTronTransaction,
   tronAddressFromEvm,
+  TronExecutionResult,
 } from "@sig-net/midnight";
 import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { banner, logSkip } from "@sig-net/midnight-examples-test-harness";
@@ -22,7 +22,6 @@ import {
   readVaultLedger,
   VAULT_APPROVE_REQUESTS_PATH,
   VAULT_DEPOSIT_REQUESTS_PATH,
-  VAULT_PATH_BYTES,
   VAULT_REDEEM_REQUESTS_PATH,
   VAULT_SUPPLY_REQUESTS_PATH,
   VAULT_SWAP_REQUESTS_PATH,
@@ -67,12 +66,13 @@ import { startSupply } from "../src/flows/start-supply.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
+import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import { getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
 import { SWAP_POOL_FEE } from "../src/tron-sunswap.ts";
-import { createVaultSession, type VaultSession } from "../src/vault-session.ts";
+import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
 
 const MINUTE = 60_000;
@@ -368,10 +368,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         tokenAddress: lendUnderlying,
         spender: ApproveSpender.lendShareToken,
       });
-      const approved = await vaultSignedRoundTrip(session, t, {
+      const approved = await vaultSignedRoundTrip(context, t, {
         requestId: approveId,
         requestsPath: VAULT_APPROVE_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.ApproveResult,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(approved.succeeded).toBe(true);
       expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
@@ -418,10 +419,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
 
       const supplyId = await startSupply(context, t, { amount: SUPPLY_AMOUNT });
-      const supplied = await vaultSignedRoundTrip(session, t, {
+      const supplied = await vaultSignedRoundTrip(context, t, {
         requestId: supplyId,
         requestsPath: VAULT_SUPPLY_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.Uint256,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(supplied.event.outputKind).toBe(OutputKind.executed);
       const shares = bytesToBigint(supplied.serializedOutput);
@@ -478,10 +480,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
 
       const redeemId = await startRedeem(context, t, { shares: redeemShares });
-      const redeemed = await vaultSignedRoundTrip(session, t, {
+      const redeemed = await vaultSignedRoundTrip(context, t, {
         requestId: redeemId,
         requestsPath: VAULT_REDEEM_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.Uint256,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(redeemed.event.outputKind).toBe(OutputKind.executed);
       const assets = bytesToBigint(redeemed.serializedOutput);
@@ -517,10 +520,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         tokenAddress: t.usdtAddress,
         spender: ApproveSpender.swapRouter,
       });
-      const approved = await vaultSignedRoundTrip(session, t, {
+      const approved = await vaultSignedRoundTrip(context, t, {
         requestId: approveId,
         requestsPath: VAULT_APPROVE_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.ApproveResult,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(approved.succeeded).toBe(true);
       expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
@@ -571,10 +575,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
           amountInMaximum: SWAP_AMOUNT_IN_MAXIMUM,
         },
       });
-      const swapped = await vaultSignedRoundTrip(session, t, {
+      const swapped = await vaultSignedRoundTrip(context, t, {
         requestId: swapId,
         requestsPath: VAULT_SWAP_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.Uint256,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(swapped.event.outputKind).toBe(OutputKind.executed);
       const spent = bytesToBigint(swapped.serializedOutput);
@@ -637,10 +642,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         amount: WITHDRAW_AMOUNT,
         destTronAddress: recipient,
       });
-      const withdrawn = await vaultSignedRoundTrip(session, t, {
+      const withdrawn = await vaultSignedRoundTrip(context, t, {
         requestId: withdrawId,
         requestsPath: VAULT_WITHDRAW_REQUESTS_PATH,
         expectedOutput: ExpectedOutput.TransferResult,
+        expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(withdrawn.succeeded).toBe(true);
       expect(withdrawn.serializedOutput).toEqual(Uint8Array.of(0));
@@ -682,53 +688,3 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     MINUTE,
   );
 });
-
-/** Which vault-signed request {@link vaultSignedRoundTrip} carries to its attestation. */
-interface VaultSignedRoundTripOptions {
-  readonly requestId: RequestIdHex;
-  readonly requestsPath: readonly number[];
-  readonly expectedOutput: ExpectedOutput;
-}
-
-/**
- * Carry a vault-signed request from its send to its attestation: check that the vault's own Tron
- * account owns the transaction, poll the MPC's signature, broadcast it and poll the attestation.
- *
- * @param vaultSession - The session whose wallet started the request.
- * @param t - The Tron context.
- * @param options - The request and what its call returns.
- * @returns The attested outcome, for the action's complete flow.
- * @throws {Error} If a poll times out or the broadcast transaction fails on Tron.
- */
-async function vaultSignedRoundTrip(
-  vaultSession: VaultSession,
-  t: TronContext,
-  options: VaultSignedRoundTripOptions,
-): Promise<RespondOutcome> {
-  const context = await vaultSession.vaultContext();
-  const record = await vaultSession
-    .responseReader(options.requestsPath)
-    .getTronTriggerSmartContractSignatureRequest(options.requestId);
-  expect(record.path).toEqual(VAULT_PATH_BYTES);
-  expect(
-    signBidirectionalEventToUnsignedTronTransaction(record, t.mpcRootPublicKey).owner.base58,
-  ).toBe(t.tronVaultAddress.base58);
-  return withTronBlockPusher(t.tronRpcUrl, t.funder, async () => {
-    const signedTx = await pollSignedTransaction(context, {
-      requestId: options.requestId,
-      requestsPath: options.requestsPath,
-      intervalMs: 1000,
-      timeoutMs: POLL_TIMEOUT_MS,
-      mpcRootPublicKey: t.mpcRootPublicKey,
-    });
-    const info = await broadcastTron(t, { ...signedTx, timeoutMs: POLL_TIMEOUT_MS });
-    expect(info.receiptResult).toBe("SUCCESS");
-    return pollAttestation(context, t, {
-      requestId: options.requestId,
-      requestsPath: options.requestsPath,
-      expectedOutput: options.expectedOutput,
-      intervalMs: 1000,
-      timeoutMs: POLL_TIMEOUT_MS,
-    });
-  });
-}
