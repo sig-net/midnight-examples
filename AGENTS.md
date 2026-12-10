@@ -25,9 +25,10 @@ node-modules`), split between shared machinery and the examples integrators copy
   An example's flows are typed functions in `integration-tests/src/flows/`, run
   in-process by its tests, and its deploy / init flows are typed functions in
   `deploy/src/`: the setup pipeline runs the deploy in-process, and the e2e
-  specs and `setup-local` run the initialise in-process. Both kinds get thin
-  `tsx` entrypoints over those SAME functions for hand-driving a live stack
-  (`integration-tests/scripts/` and `deploy/scripts/`) —
+  specs (and a local bring-up script such as erc20-vault's `setup-local`) run
+  the initialise in-process. An entrypoint for hand-driving a live stack is a
+  thin `tsx` script over those SAME functions (`deploy/scripts/`, and
+  `integration-tests/scripts/` where an example has one) —
   never a subprocess call with its output scraped, which is how the two paths
   silently diverge.
 
@@ -77,8 +78,8 @@ any instinct carried in from product-repo conventions.
   The one package published today is
   `@sig-net/midnight-examples-erc20-vault-contract`, for downstream applications
   that combine many chains. It alone drops `"private"` and carries `files`,
-  `publishConfig` and a `prepack`; every other member, `packages/lib` and the
-  example's `deploy` included, stays private and is consumed only inside this
+  `publishConfig` and a `prepack`; every other member, `packages/lib` and
+  each example's `deploy` included, stays private and is consumed only inside this
   workspace. A contract package ships no `*.prover`: keygen is deterministic
   under the pinned toolchain (independent runs produce byte-identical keys), so
   a consumer regenerates the prover keys locally and verifies them against the
@@ -303,8 +304,7 @@ exception for that specific case.
 
 # Contract packages (`examples/*/contract`)
 
-Every example's contract package is deliberately identical in shape; these rules
-apply to all of them:
+These rules apply to every example's contract package:
 
 - **The export surface is environment-agnostic — it runs unchanged in a browser
   or a backend.** Contract packages are consumed as SDKs by downstream
