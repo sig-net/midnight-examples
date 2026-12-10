@@ -42,8 +42,8 @@ export ledger mpcKeyVersion: Uint<8>;
 // deposit recipient, and the account that signs and pays for every vault-signed request.
 export ledger vaultTronAddress: Bytes<20>;
 
-// The one token whose transfer a deposit or a withdraw reads as successful when it returns
-// false.
+// The one token whose executed transfer transferSucceeded reads as a success, whatever it
+// returned.
 export ledger usdtAddress: Bytes<20>;
 
 // The Tron height initialise() set, raised to the highest block height of any attestation
@@ -623,8 +623,30 @@ export circuit sendDeposit(requestId: RequestId): [] {
   );
 }
 
-// Mints the deposit's coins when Tron executed the transfer and it returned true (false for
-// USDT, whose transfer returns nothing), to `recipient` or, when none is given, the caller.
+// Whether the settled transfer of tokenAddress moved the tokens: Tron executed it, the output
+// matches the attestation, and it returned true or the token is usdtAddress.
+circuit transferSucceeded(
+  record: AttestationRecord,
+  serializedOutput: Bytes<1>,
+  tokenAddress: Bytes<20>,
+): Boolean {
+  const executed = record.outputKind == OutputKind.executed;
+  const returned = deserialize<VaultResponse, 1>(
+    executed ? serializedOutput : default<Bytes<1>>
+  ).success;
+  if (executed) {
+    assert(
+      verifyAttestedOutputV1<1>(
+        serializedOutput, record.serializedOutputLength, record.outputHash
+      ),
+      "Output does not match the attestation"
+    );
+  }
+  return executed && (returned || tokenAddress == usdtAddress);
+}
+
+// Mints the deposit's coins when transferSucceeded holds, to `recipient` or, when none is
+// given, the caller.
 // Refuses, as the wrong action, a request id that is not a pending deposit.
 export circuit completeDeposit(
   requestId: RequestId,
@@ -640,25 +662,16 @@ export circuit completeDeposit(
   depositSettleViews.remove(disclosedId);
   bidirectionalDepositMap.remove(disclosedId);
 
-  const executed = record.outputKind == OutputKind.executed;
-  const output = disclose(serializedOutput);
-  const transferred = deserialize<VaultResponse, 1>(executed ? output : default<Bytes<1>>).success;
-  if (executed) {
-    assert(
-      verifyAttestedOutputV1<1>(output, record.serializedOutputLength, record.outputHash),
-      "Output does not match the attestation"
+  if (transferSucceeded(record, disclose(serializedOutput), view.tokenAddress)) {
+    const claimRecipient = disclose(recipient).is_some
+      ? disclose(recipient).value
+      : left<ZswapCoinPublicKey, ContractAddress>(ownPublicKey());
+    mintShieldedToken(
+      tokenConfig(view.tokenAddress).colour,
+      view.amount as Uint<64>,
+      disclose(mintNonce),
+      claimRecipient
     );
-    if (transferred == (view.tokenAddress != usdtAddress)) {
-      const claimRecipient = disclose(recipient).is_some
-        ? disclose(recipient).value
-        : left<ZswapCoinPublicKey, ContractAddress>(ownPublicKey());
-      mintShieldedToken(
-        tokenConfig(view.tokenAddress).colour,
-        view.amount as Uint<64>,
-        disclose(mintNonce),
-        claimRecipient
-      );
-    }
   }
 }
 
@@ -828,11 +841,9 @@ export circuit sendWithdraw(requestId: RequestId): [] {
   );
 }
 
-// Settles a withdraw on any verdict. A transfer that returned true moved the tokens, so the
-// burn stands, and so did one of usdtAddress that returned false. Any other false return,
-// or a failed or unviable transaction, moved nothing, so the surrendered amount is
-// re-minted to the caller. mintNonce is caller-chosen and must be random, else no hiding
-// property is guaranteed.
+// Settles a withdraw on any verdict: the burn stands when transferSucceeded, and otherwise
+// the surrendered amount is re-minted to the caller. mintNonce is caller-chosen and must be
+// random, else no hiding property is guaranteed.
 // Refuses, as the wrong action, a request id that is not a pending withdraw.
 export circuit completeWithdraw(
   requestId: RequestId,
@@ -847,19 +858,7 @@ export circuit completeWithdraw(
   withdrawSettleViews.remove(disclosedId);
   bidirectionalWithdrawMap.remove(disclosedId);
 
-  const executed = record.outputKind == OutputKind.executed;
-  const output = disclose(serializedOutput);
-  const transferred = deserialize<VaultResponse, 1>(executed ? output : default<Bytes<1>>).success;
-  if (executed) {
-    assert(
-      verifyAttestedOutputV1<1>(output, record.serializedOutputLength, record.outputHash),
-      "Output does not match the attestation"
-    );
-  }
-  if (
-    outcomeRefunds(record.outputKind) ||
-      (!transferred && view.tokenAddress != usdtAddress)
-  ) {
+  if (!transferSucceeded(record, disclose(serializedOutput), view.tokenAddress)) {
     mintShieldedToken(
       tokenConfig(view.tokenAddress).colour,
       view.amount as Uint<64>,

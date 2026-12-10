@@ -799,11 +799,12 @@ describe("completeDeposit", () => {
   });
 });
 
-// USDT's transfer returns false on success, every other TRC-20's true.
+// An executed USDT transfer succeeds whatever it returned, any other TRC-20's only when it
+// returned true.
 describe("completeDeposit expected transfer result", () => {
   it.each([
     { name: "USDT returning false mints", token: USDT, output: OUTPUT_FALSE, mints: true },
-    { name: "USDT returning true mints nothing", token: USDT, output: OUTPUT_TRUE, mints: false },
+    { name: "USDT returning true mints", token: USDT, output: OUTPUT_TRUE, mints: true },
     { name: "another TRC-20 returning true mints", token: TRC20, output: OUTPUT_TRUE, mints: true },
     {
       name: "another TRC-20 returning false mints nothing",

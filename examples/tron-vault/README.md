@@ -42,15 +42,15 @@ retries with a fresh timestamp.
 
 `startDeposit` builds the transfer the MPC signs from the depositor's own
 derived Tron account into the vault's. `completeDeposit` mints the matching
-vault coins when the transfer executed and succeeded.
+vault coins when the transfer succeeded: Tron executed it and it returned true,
+or the token is USDT, whose executed transfer succeeds whatever it returned.
 
 ### Withdraw
 
 `startWithdraw` burns a vault coin worth the amount plus the withdraw fee, mints
 the fee to the fee recipient, and builds a transfer from the vault's Tron
 account to the destination. `completeWithdraw` re-mints the amount to the caller
-when the transaction failed or was unviable, or when the transfer returned false
-on any token but USDT. A USDT transfer that returned false keeps the burn.
+unless the transfer succeeded, by the same rule as a deposit.
 
 ### Lend
 

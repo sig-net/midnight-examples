@@ -591,8 +591,8 @@ interface StaleCase {
 }
 
 describe("completeWithdraw", () => {
-  // USDT's transfer returns false on success, every other token's true. A refund re-mints
-  // the amount, never the fee, to the caller.
+  // An executed USDT transfer succeeds whatever it returned, any other token's only when it
+  // returned true. A refund re-mints the amount, never the fee, to the caller.
   const VERDICT_CASES: VerdictCase[] = [
     {
       name: "an executed transfer returning true keeps the burn",
