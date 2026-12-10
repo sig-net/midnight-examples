@@ -21,7 +21,7 @@ export async function completeDeposit(
   if (!outcome.succeeded) {
     console.log(
       "the MPC attested the Tron transfer " +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned an unexpected result" : OutputKind[outcome.event.outputKind]}: ` +
+        `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
         "completeDeposit closes the request and mints nothing",
     );
   }

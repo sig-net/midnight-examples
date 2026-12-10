@@ -235,8 +235,8 @@ const KNOWN_USDT: Partial<Record<NetworkId, string>> = {
 };
 
 /**
- * Resolve the Tron USDT contract `initialise` seals, the one token whose false transfer result
- * the vault reads as success.
+ * Resolve the Tron USDT contract `initialise` seals, the one token whose executed transfer the
+ * vault reads as a success whatever it returned.
  *
  * @param env - The environment to read `TRON_USDT_ADDRESS` and `NETWORK_ID` from.
  * @returns The USDT contract in its 20-byte form as lowercased 0x hex: `TRON_USDT_ADDRESS` when
