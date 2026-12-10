@@ -23,8 +23,8 @@ const rank = (moduleId: string): number => {
   return index === -1 ? FILE_ORDER.length : index;
 };
 
-// A copy of erc20-vault's sequencer, which moves with it to packages/test-harness once
-// erc20-vault's folder is open to change.
+// A copy of erc20-vault's sequencer: delete it when the sequencer is hoisted to
+// packages/test-harness.
 class PipelineSequencer extends BaseSequencer {
   override sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     return Promise.resolve(
