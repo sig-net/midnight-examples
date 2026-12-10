@@ -1,8 +1,9 @@
 # Local development stack for the examples' integration tests: Midnight (node +
-# indexer + proof server), a local EVM dev chain, and the fakenet MPC
-# responder. `docker compose up -d` starts the Midnight services alone, and each
-# chain an example targets joins through its profile: erc20-vault's stack is
-# `docker compose --profile evm up -d`.
+# indexer + proof server), a local EVM dev chain, a local Tron dev chain, and the
+# fakenet MPC responder. `docker compose up -d` starts the Midnight services
+# alone, and each chain an example targets joins through its profile:
+# erc20-vault's stack is `docker compose --profile evm up -d`, tron-vault's
+# `docker compose --profile tron up -d`.
 #
 # The three midnight image tags are a MATCHED SET on the ledger-9 line: the
 # release set Midnight mainnet runs (node 2.1.101, indexer 4.4.101, proof
