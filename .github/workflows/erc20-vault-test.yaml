@@ -75,6 +75,7 @@ jobs:
       SEPOLIA_FORK_RPC_URL: ${{ secrets.SEPOLIA_FORK_RPC_URL }}
     with:
       example-dir: erc20-vault
+      compose-profile: evm
       # PR/push gate, in FILE_ORDER: happy-day (deposit+withdraw), the withdraw refund,
       # the two approvals (the allowances the swap and supply specs draw on), the swap
       # success path, the Aave lending round trip (supply USDC -> stataUSDC -> redeem),
