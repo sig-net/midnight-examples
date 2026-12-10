@@ -25,8 +25,8 @@ import { flushUntil } from "./vault-queue.ts";
  * @param options - The token and amount to deposit.
  * @returns The request id as 64-char lowercase hex.
  * @throws {Error} If the amount is not positive, the vault is not initialised or does not list
- *   the token, the user's Tron account holds less than the deposit, or a circuit rejects the
- *   call.
+ *   the token, the user's Tron account holds less than the deposit and `options.allowUnfunded`
+ *   is unset, or a circuit rejects the call.
  */
 export async function startDeposit(
   context: VaultContext,
@@ -52,12 +52,14 @@ export async function startDeposit(
     vaultTokenConfig(before, options.tokenAddress).factor,
   );
 
-  const balance = await getTrc20Balance(tron.tronRpcUrl, token, tron.tronUserAddress.bytes);
-  if (balance < baseAmount) {
-    throw new Error(
-      `${tron.tronUserAddress.base58} holds ${String(balance)} base units of the TRC-20, less ` +
-        `than the deposit's ${String(baseAmount)}: fund it on Tron and rerun`,
-    );
+  if (options.allowUnfunded !== true) {
+    const balance = await getTrc20Balance(tron.tronRpcUrl, token, tron.tronUserAddress.bytes);
+    if (balance < baseAmount) {
+      throw new Error(
+        `${tron.tronUserAddress.base58} holds ${String(balance)} base units of the TRC-20, less ` +
+          `than the deposit's ${String(baseAmount)}: fund it on Tron and rerun`,
+      );
+    }
   }
 
   const reference = await getSolidifiedTronReferenceBlock(tron.tronRpcUrl);
@@ -100,4 +102,6 @@ export interface StartDepositOptions {
   readonly tokenAddress: Uint8Array;
   /** Deposit amount in the TRC-20's coin units: the transfer moves amount·factor base units. */
   readonly amount: bigint;
+  /** Start the deposit even when the Tron account holds less than it, so its transfer reverts. */
+  readonly allowUnfunded?: boolean;
 }
