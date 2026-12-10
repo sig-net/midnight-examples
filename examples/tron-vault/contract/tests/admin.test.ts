@@ -21,6 +21,7 @@ import {
   MPC_RESPONSE_KEY,
   OTHER_SECRET_KEY,
   SECRET_KEY,
+  SWAP_ROUTER,
   TOKEN_FEES,
   TRON_START_HEIGHT,
   USDT,
@@ -51,6 +52,19 @@ describe("initialise", () => {
       supply: 150_000_000n,
       redeem: 150_000_000n,
     });
+  });
+
+  it("stores the vault's Tron address as its ABI word, 12 zero bytes then the address", async () => {
+    const { ctx } = await deployInitialisedVault();
+    expect(ledgerOf(ctx).vaultAddressWord).toEqual(
+      Uint8Array.of(...new Uint8Array(12), ...VAULT_TRON),
+    );
+  });
+
+  it("sets the swap fee limit to 300 TRX", async () => {
+    const sunPerTrx = 1_000_000n;
+    const { ctx } = await deployInitialisedVault();
+    expect(ledgerOf(ctx).vaultFeeLimits.swap).toBe(300n * sunPerTrx);
   });
 
   it("runs once", async () => {
@@ -127,6 +141,15 @@ describe("addAllowedToken", () => {
     });
   });
 
+  it("stores the token's ABI word, 12 zero bytes then the address", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, SHIFT_12))
+      .context;
+    expect(ledgerOf(listed).allowedTokens.lookup(TOKEN).abiWord).toEqual(
+      Uint8Array.of(...new Uint8Array(12), ...TOKEN),
+    );
+  });
+
   it.each([
     {
       name: "the zero address",
@@ -193,6 +216,21 @@ describe("setTokenFees", () => {
       factor,
       colour: pureCircuits.coinColour(TOKEN, factor),
       abiWord: evmAddressAbiWord(TOKEN),
+    });
+  });
+
+  it("reprices the swap fee alone and keeps the other fees", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const listed = (await contract.circuits.addAllowedToken(ctx, TOKEN, TOKEN_FEES, UNSHIFTED))
+      .context;
+    const repriced = (
+      await contract.circuits.setTokenFees(listed, TOKEN, { ...TOKEN_FEES, swap: 0n })
+    ).context;
+    expect(ledgerOf(repriced).allowedTokens.lookup(TOKEN).fees).toEqual({
+      withdraw: TOKEN_FEES.withdraw,
+      swap: 0n,
+      supply: TOKEN_FEES.supply,
+      redeem: TOKEN_FEES.redeem,
     });
   });
 
@@ -303,6 +341,11 @@ describe("setFeeLimits", () => {
       throws: /Fee limit must be positive/,
     },
     {
+      name: "a zero swap",
+      limits: { ...NEW_FEE_LIMITS, swap: 0n },
+      throws: /Fee limit must be positive/,
+    },
+    {
       name: "a zero supply",
       limits: { ...NEW_FEE_LIMITS, supply: 0n },
       throws: /Fee limit must be positive/,
@@ -320,6 +363,11 @@ describe("setFeeLimits", () => {
     {
       name: "an approve above int64",
       limits: { ...NEW_FEE_LIMITS, approve: INT64_MAX + 1n },
+      throws: /Fee limit exceeds int64/,
+    },
+    {
+      name: "a swap above int64",
+      limits: { ...NEW_FEE_LIMITS, swap: INT64_MAX + 1n },
       throws: /Fee limit exceeds int64/,
     },
     {
@@ -349,6 +397,61 @@ describe("setFeeLimits", () => {
   it("refuses before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(contract.circuits.setFeeLimits(ctx, NEW_FEE_LIMITS)).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+});
+
+describe("setSwapRouter", () => {
+  const OTHER_ROUTER = bytes(20, 0x5f);
+
+  it("stores the router and its ABI word, 12 zero bytes then the address", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
+    const state = ledgerOf(routed);
+    expect(state.swapRouter).toEqual(SWAP_ROUTER);
+    expect(state.swapRouterAddressWord).toEqual(
+      Uint8Array.of(...new Uint8Array(12), ...SWAP_ROUTER),
+    );
+  });
+
+  it("leaves the router at the zero address until it is set", async () => {
+    const { ctx } = await deployInitialisedVault();
+    expect(ledgerOf(ctx).swapRouter).toEqual(new Uint8Array(20));
+  });
+
+  it("refuses the zero address", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(contract.circuits.setSwapRouter(ctx, new Uint8Array(20))).rejects.toThrow(
+      /Router cannot be zero/,
+    );
+  });
+
+  it.each([
+    { name: "another router", router: OTHER_ROUTER },
+    { name: "the same router", router: SWAP_ROUTER },
+  ])("is one-shot: $name is refused, keeping the first", async ({ router }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
+    await expect(contract.circuits.setSwapRouter(routed, router)).rejects.toThrow(
+      /Swap router already set/,
+    );
+    expect(ledgerOf(routed).swapRouter).toEqual(SWAP_ROUTER);
+    expect(ledgerOf(routed).swapRouterAddressWord).toEqual(
+      Uint8Array.of(...new Uint8Array(12), ...SWAP_ROUTER),
+    );
+  });
+
+  it("is deployer-gated", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.setSwapRouter(asCaller(ctx, OTHER_SECRET_KEY), SWAP_ROUTER),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("refuses before initialise", async () => {
+    const { contract, ctx } = await deployVault(SECRET_KEY);
+    await expect(contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).rejects.toThrow(
       /Not initialised/,
     );
   });

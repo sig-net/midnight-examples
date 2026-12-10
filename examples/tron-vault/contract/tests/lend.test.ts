@@ -62,6 +62,7 @@ import {
   respond,
   SECRET_KEY,
   SIGNET_ADDRESS,
+  SWAP_ROUTER,
   TRON_ATTESTED_HEIGHT,
   TRON_START_HEIGHT,
   UINT64_MAX,
@@ -165,121 +166,207 @@ describe("setLendPair", () => {
 });
 
 describe("approve round trip", () => {
-  it("starts, flushes, sends, attests and completes an approval, minting nothing", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+  it.each([
+    {
+      name: "the share token's approval of the underlying",
+      deploy: () => deployPairedVault(UNDERLYING),
+      token: UNDERLYING,
+      spender: ApproveSpender.lendShareToken,
+      spenderAddress: SHARE_TOKEN,
+    },
+    {
+      name: "the router's approval of a listed token",
+      deploy: deployRoutedVault,
+      token: PLAIN_UNDERLYING,
+      spender: ApproveSpender.swapRouter,
+      spenderAddress: SWAP_ROUTER,
+    },
+  ])(
+    "starts, flushes, sends, attests and completes $name, minting nothing",
+    async ({ deploy, token, spender, spenderAddress }) => {
+      const { contract, ctx } = await deploy();
 
-    const { context: started, result: requestId } = await contract.circuits.startApprove(
-      ctx,
-      WINDOW,
-      UNDERLYING,
-      ApproveSpender.lendShareToken,
-    );
-    const signEvent = ledgerOf(started).bidirectionalApproveMap.lookup(requestId);
-    if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
-    expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
-    expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
-    expect(signEvent.path).toEqual(VAULT_PATH_BYTES);
-    expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
-    expect(signEvent.algo).toBe(MPCSignatureAlgorithm.ecdsa);
-    expect(signEvent.signatureDest).toBe(MPCDestination.unused);
-    expect(signEvent.executionDest).toEqual(signetCircuits.tronCaip2Id());
-    expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.vaultOutputSchema());
-    expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
-    expect(signEvent.txParams).toEqual({
-      ...WINDOW,
-      feeLimit: DEFAULT_FEE_LIMITS.approve,
-      contractAddress: Uint8Array.of(0x41, ...UNDERLYING),
-      callValue: 0n,
-      calldata: {
-        is_some: true,
-        value: {
-          selector: pureCircuits.approveSelector(),
-          noWords: 2n,
-          words: [
-            evmAddressAbiWord(SHARE_TOKEN),
-            numericAbiWord(pureCircuits.unlimitedAllowance()),
-          ],
+      const { context: started, result: requestId } = await contract.circuits.startApprove(
+        ctx,
+        WINDOW,
+        token,
+        spender,
+      );
+      const signEvent = ledgerOf(started).bidirectionalApproveMap.lookup(requestId);
+      if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
+      expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
+      expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
+      expect(signEvent.path).toEqual(VAULT_PATH_BYTES);
+      expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
+      expect(signEvent.algo).toBe(MPCSignatureAlgorithm.ecdsa);
+      expect(signEvent.signatureDest).toBe(MPCDestination.unused);
+      expect(signEvent.executionDest).toEqual(signetCircuits.tronCaip2Id());
+      expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.vaultOutputSchema());
+      expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
+      expect(signEvent.txParams).toEqual({
+        ...WINDOW,
+        feeLimit: DEFAULT_FEE_LIMITS.approve,
+        contractAddress: Uint8Array.of(0x41, ...token),
+        callValue: 0n,
+        calldata: {
+          is_some: true,
+          value: {
+            selector: pureCircuits.approveSelector(),
+            noWords: 2n,
+            words: [
+              evmAddressAbiWord(spenderAddress),
+              numericAbiWord(pureCircuits.unlimitedAllowance()),
+            ],
+          },
         },
-      },
-    });
-    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
-      pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
-    );
-    expect(zswapOutputs(started)).toEqual([]);
+      });
+      expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+        pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
+      );
+      expect(zswapOutputs(started)).toEqual([]);
 
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
-    const rawLedger = readSignetRequestsLedgerFromState(
-      sent.callContext.currentQueryContext.state,
-      VAULT_APPROVE_REQUESTS_PATH,
-    );
-    expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
-    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
-    const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
-    expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
-    expect(decodeSignBidirectionalNotification(post.event)).toEqual({
-      version: 1,
-      callerAddress: bytesToHex(hexToBytes(VAULT_ADDRESS)),
-      requestsPath: [...VAULT_APPROVE_REQUESTS_PATH],
-    });
+      const flushed = await flush(contract, started, {
+        requestIds: [requestId],
+        attestationIds: [],
+      });
+      const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
+      expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+      const rawLedger = readSignetRequestsLedgerFromState(
+        sent.callContext.currentQueryContext.state,
+        VAULT_APPROVE_REQUESTS_PATH,
+      );
+      expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
+      const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+      const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
+      expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
+      expect(decodeSignBidirectionalNotification(post.event)).toEqual({
+        version: 1,
+        callerAddress: bytesToHex(hexToBytes(VAULT_ADDRESS)),
+        requestsPath: [...VAULT_APPROVE_REQUESTS_PATH],
+      });
 
-    const attested = await attest(
-      contract,
-      sent,
-      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
-    );
-    const completed = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
-      .context;
-    expect(coinsMinted(attested, completed)).toEqual([]);
-    const settled = ledgerOf(completed);
-    expect(settled.bidirectionalApproveMap.isEmpty()).toBe(true);
-    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
-    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
-  });
+      const attested = await attest(
+        contract,
+        sent,
+        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+      );
+      const completed = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
+        .context;
+      expect(coinsMinted(attested, completed)).toEqual([]);
+      const settled = ledgerOf(completed);
+      expect(settled.bidirectionalApproveMap.isEmpty()).toBe(true);
+      expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
+      expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
+      expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
+      expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+    },
+  );
 });
 
 describe("startApprove", () => {
-  it("signs under the approve fee limit setFeeLimits last set", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
+  it.each([
+    { name: "the share token", spender: ApproveSpender.lendShareToken },
+    { name: "the router", spender: ApproveSpender.swapRouter },
+  ])(
+    "signs $name's approval under the approve fee limit setFeeLimits last set",
+    async ({ spender }) => {
+      const { contract, ctx } = await deployPairedRoutedVault();
+      const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
+      const { context: started, result: requestId } = await contract.circuits.startApprove(
+        limited,
+        WINDOW,
+        UNDERLYING,
+        spender,
+      );
+      expect(ledgerOf(started).bidirectionalApproveMap.lookup(requestId).txParams.feeLimit).toBe(
+        DISTINCT_FEE_LIMITS.approve,
+      );
+    },
+  );
+
+  it.each([
+    { name: "the lend underlying", token: UNDERLYING },
+    { name: "a listed token outside the lend pair", token: PLAIN_UNDERLYING },
+    { name: "the share token", token: SHARE_TOKEN },
+  ])("lets the router spend $name", async ({ token }) => {
+    const { contract, ctx } = await deployRoutedVault();
     const { context: started, result: requestId } = await contract.circuits.startApprove(
-      limited,
+      ctx,
       WINDOW,
-      UNDERLYING,
-      ApproveSpender.lendShareToken,
+      token,
+      ApproveSpender.swapRouter,
     );
-    expect(ledgerOf(started).bidirectionalApproveMap.lookup(requestId).txParams.feeLimit).toBe(
-      DISTINCT_FEE_LIMITS.approve,
+    const { txParams } = ledgerOf(started).bidirectionalApproveMap.lookup(requestId);
+    expect(txParams.contractAddress).toEqual(Uint8Array.of(0x41, ...token));
+    expect(txParams.calldata.value.words).toEqual([
+      evmAddressAbiWord(SWAP_ROUTER),
+      numericAbiWord(pureCircuits.unlimitedAllowance()),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "the router's approval before the router is set",
+      token: UNDERLYING,
+      spender: ApproveSpender.swapRouter,
+      throws: /Swap router not set/,
+    },
+    {
+      name: "the router's approval of an unlisted token",
+      token: UNLISTED_TOKEN,
+      spender: ApproveSpender.swapRouter,
+      throws: /Token not allowed/,
+    },
+    {
+      name: "the share token's approval of an unlisted token",
+      token: UNLISTED_TOKEN,
+      spender: ApproveSpender.lendShareToken,
+      throws: /Token not allowed/,
+    },
+    {
+      name: "the share token's approval of a listed token other than the underlying",
+      token: PLAIN_UNDERLYING,
+      spender: ApproveSpender.lendShareToken,
+      throws: /The share token may spend only the underlying/,
+    },
+    {
+      name: "the share token's approval of itself",
+      token: SHARE_TOKEN,
+      spender: ApproveSpender.lendShareToken,
+      throws: /The share token may spend only the underlying/,
+    },
+  ])("refuses $name", async ({ token, spender, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    await expect(contract.circuits.startApprove(ctx, WINDOW, token, spender)).rejects.toThrow(
+      throws,
     );
   });
 
-  it("is deployer-gated", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+  it.each([
+    { name: "the share token", spender: ApproveSpender.lendShareToken },
+    { name: "the router", spender: ApproveSpender.swapRouter },
+  ])("is deployer-gated for $name's approval", async ({ spender }) => {
+    const { contract, ctx } = await deployPairedRoutedVault();
     await expect(
-      contract.circuits.startApprove(
-        asCaller(ctx, OTHER_SECRET_KEY),
-        WINDOW,
-        UNDERLYING,
-        ApproveSpender.lendShareToken,
-      ),
+      contract.circuits.startApprove(asCaller(ctx, OTHER_SECRET_KEY), WINDOW, UNDERLYING, spender),
     ).rejects.toThrow(/Not the deployer/);
   });
 
-  it("refuses before the pair is set", async () => {
-    const { contract, ctx } = await deployListedVault();
+  it("refuses the share token's approval before the pair is set", async () => {
+    const { contract, ctx } = await deployRoutedVault();
     await expect(
       contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
     ).rejects.toThrow(/Lend pair not set/);
   });
 
-  it("refuses before initialise", async () => {
+  it.each([
+    { name: "the share token", spender: ApproveSpender.lendShareToken },
+    { name: "the router", spender: ApproveSpender.swapRouter },
+  ])("refuses $name's approval before initialise", async ({ spender }) => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(
-      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
-    ).rejects.toThrow(/Not initialised/);
+    await expect(contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, spender)).rejects.toThrow(
+      /Not initialised/,
+    );
   });
 
   it.each([
@@ -337,6 +424,27 @@ describe("startApprove", () => {
       )
     ).context;
     expect(ledgerOf(again).bidirectionalApproveMap.size()).toBe(1n);
+  });
+
+  it("refuses an identical router approval in flight", async () => {
+    const { contract, ctx } = await deployRoutedVault();
+    const started = (
+      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.swapRouter)
+    ).context;
+    await expect(
+      contract.circuits.startApprove(started, WINDOW, UNDERLYING, ApproveSpender.swapRouter),
+    ).rejects.toThrow(/Identical request in flight/);
+  });
+
+  it("accepts an approval that differs from one in flight only in its spender", async () => {
+    const { contract, ctx } = await deployPairedRoutedVault();
+    const first = (
+      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+    ).context;
+    const second = (
+      await contract.circuits.startApprove(first, WINDOW, UNDERLYING, ApproveSpender.swapRouter)
+    ).context;
+    expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
   });
 
   it.each([
@@ -1702,6 +1810,26 @@ async function deployPairedVault(underlying: Uint8Array): Promise<{
   const paired = (await contract.circuits.setLendPair(ctx, underlying, SHARE_TOKEN, MIN_SUPPLY))
     .context;
   return { contract, ctx: paired };
+}
+
+/** {@link deployListedVault} with the swap router set and no pair. */
+async function deployRoutedVault(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const { contract, ctx } = await deployListedVault();
+  const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
+  return { contract, ctx: routed };
+}
+
+/** {@link deployPairedVault} on {@link UNDERLYING} with the swap router set too. */
+async function deployPairedRoutedVault(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const { contract, ctx } = await deployPairedVault(UNDERLYING);
+  const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
+  return { contract, ctx: routed };
 }
 
 /** Start, flush and send one approval, returning the context and its request id. */
