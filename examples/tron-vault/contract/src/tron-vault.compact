@@ -219,7 +219,7 @@ export circuit initialise(
   feeRecipientEncryptionPublicKey = disclose(feeRecipientEncryptionKey);
   // In sun (100 per unit of energy on mainnet). Mainnet simulations of JustLend V2's USDT
   // vault used ~397k energy for a deposit and ~395k for a redeem, a USDT approve ~34k: the
-  // limits leave room for Tron's dynamic energy penalty to rise. The swap's limit is unmeasured.
+  // limits leave room for Tron's dynamic energy penalty to rise.
   vaultFeeLimits = VaultFeeLimits {
     withdraw: 100000000 as Uint<64>,
     approve: 50000000 as Uint<64>,

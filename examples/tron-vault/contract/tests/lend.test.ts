@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ApproveSpender,
-  Contract,
+  type Contract,
   pureCircuits,
   type RedeemRequest,
   type SupplyRequest,
@@ -34,7 +34,6 @@ import {
   VAULT_SUPPLY_REQUESTS_PATH,
   type VaultFeeLimits,
   type VaultPrivateState,
-  witnesses,
 } from "../src/index.ts";
 import {
   asCaller,
@@ -52,6 +51,7 @@ import {
   ledgerOf,
   MINT_NONCE,
   MPC_KEY_VERSION,
+  offsetQuotient,
   only,
   OTHER_SECRET_KEY,
   OUTPUT_EMPTY,
@@ -1200,6 +1200,22 @@ describe("completeSupply", () => {
   });
 
   it.each([
+    { name: "2^128", value: 2n ** 128n, throws: /exceeds maximum value \d+ of Uint<0\.\./ },
+    { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
+  ])("rejects an attested share count of $name", async ({ value, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(value), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeSupply(attested, requestId, sharesOutput(value), MINT_NONCE),
+    ).rejects.toThrow(throws);
+  });
+
+  it.each([
     { name: "one share base unit more", presented: SUPPLY_SHARES + 1n },
     {
       name: "the same share units without the remainder",
@@ -1650,6 +1666,22 @@ describe("completeRedeem", () => {
     ).rejects.toThrow(throws);
   });
 
+  it.each([
+    { name: "2^128", value: 2n ** 128n, throws: /exceeds maximum value \d+ of Uint<0\.\./ },
+    { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
+  ])("rejects an attested asset amount of $name", async ({ value, throws }) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, assetsOutput(value), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeRedeem(attested, requestId, assetsOutput(value), MINT_NONCE),
+    ).rejects.toThrow(throws);
+  });
+
   it("rejects an output other than the attested one", async () => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
@@ -1771,17 +1803,6 @@ function sharesOutput(shares: bigint): Uint8Array {
 /** The respond bytes the MPC attests for a redeem that paid `assets` underlying base units. */
 function assetsOutput(assets: bigint): Uint8Array {
   return serializeRespondOutput(pureCircuits.redeemOutputSchema(), { assets });
-}
-
-/** A vault whose `unitsOfBase` witness returns the floor quotient plus `offset`. */
-function offsetQuotient(offset: bigint): Contract<VaultPrivateState> {
-  return new Contract<VaultPrivateState>({
-    ...witnesses,
-    unitsOfBase: ({ privateState }, base, factor): [VaultPrivateState, bigint] => [
-      privateState,
-      base / factor + offset,
-    ],
-  });
 }
 
 /** The vault initialised, with every token the lend tests use listed and no pair set. */
