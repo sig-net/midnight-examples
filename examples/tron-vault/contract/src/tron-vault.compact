@@ -284,6 +284,17 @@ export circuit setLendPair(underlying: Bytes<20>, shareToken: Bytes<20>, minSupp
 // approve(lendShareToken, unlimitedAllowance()) on lendUnderlying, which a supply needs. The
 // spender is pinned: the vault's Tron account holds the underlying that backs users' coins.
 
+// approve(address,uint256).
+export pure circuit approveSelector(): Bytes<4> {
+  return Bytes [0x09, 0x5e, 0xa7, 0xb3];
+}
+
+// The allowance every approval grants: 2^128-1, so one approval lasts until 2^128-1 base
+// units have moved through it.
+export pure circuit unlimitedAllowance(): Uint<128> {
+  return 340282366920938463463374607431768211455;
+}
+
 // Deployer-gated, in the deployer's window. Refused while an approval with the same window
 // and fee limit is in flight: the deployer picks a fresh timestamp.
 export circuit startApprove(window: TxWindow): RequestId {
@@ -885,17 +896,6 @@ export pure circuit unitsOfBaseFloor(base: Uint<128>, factor: Uint<64>, q: Uint<
 
 // floor(base / factor), which unitsOfBaseFloor checks.
 witness unitsOfBase(base: Uint<128>, factor: Uint<64>): Uint<64>;
-
-// approve(address,uint256).
-export pure circuit approveSelector(): Bytes<4> {
-  return Bytes [0x09, 0x5e, 0xa7, 0xb3];
-}
-
-// The allowance every approval grants: 2^128-1, so one approval lasts until 2^128-1 base
-// units have moved through it.
-export pure circuit unlimitedAllowance(): Uint<128> {
-  return 340282366920938463463374607431768211455;
-}
 
 export ledger bidirectionalApproveMap: SignBidirectionalEventMapV1<TronTriggerSmartContractTxParams<2>, 34>;
 
