@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertUsdtSealedIfAllowed,
@@ -87,6 +87,32 @@ describe("resolveTronStartHeight", () => {
     await expect(resolveTronStartHeight({ TRON_START_HEIGHT: preset })).rejects.toThrow(
       /TRON_START_HEIGHT/,
     );
+  });
+
+  describe("names only the origin of a TRON_RPC_URL that does not answer", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      { name: "in the path", url: "https://tron.example:8443/v1/PLANTED-KEY/" },
+      { name: "in the query", url: "https://tron.example:8443/?apikey=PLANTED-KEY" },
+      { name: "as userinfo", url: "https://user:PLANTED-KEY@tron.example:8443" },
+    ])("with a key $name", async ({ url }) => {
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+      const error = await resolveTronStartHeight({ TRON_RPC_URL: url }).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain("https://tron.example:8443");
+      expect((error as Error).message).not.toContain("PLANTED-KEY");
+    });
+
+    it("refuses a value that is not a URL without echoing it", async () => {
+      await expect(resolveTronStartHeight({ TRON_RPC_URL: "PLANTED-KEY" })).rejects.toThrow(
+        /^TRON_RPC_URL is not a URL/,
+      );
+    });
   });
 });
 

@@ -21,7 +21,7 @@ import { resolveTokenFeesFor } from "./fee-config.ts";
  * @param env - The environment to read `TRON_START_HEIGHT` and `TRON_RPC_URL` from.
  * @returns `TRON_START_HEIGHT` when set, else the latest block `TRON_RPC_URL` reports.
  * @throws {Error} If `TRON_START_HEIGHT` is malformed, neither variable is set, or
- *   `TRON_RPC_URL` does not answer.
+ *   `TRON_RPC_URL` is not a URL or does not answer, naming only the URL's origin.
  */
 export async function resolveTronStartHeight(
   env: Record<string, string | undefined>,
@@ -40,11 +40,15 @@ export async function resolveTronStartHeight(
         "bounds the attestations the vault accepts, and the RPC lets it be read from the chain.",
     );
   }
+  if (!URL.canParse(rpcUrl)) {
+    throw new Error("TRON_RPC_URL is not a URL, so the Tron start height cannot be read");
+  }
   try {
     return await getTronBlockNumber(rpcUrl);
   } catch (error) {
+    // The origin alone: an RPC URL can carry its API key in the path or the query.
     throw new Error(
-      `TRON_RPC_URL (${rpcUrl}) is not answering, so the Tron start height cannot be read`,
+      `TRON_RPC_URL (${new URL(rpcUrl).origin}) is not answering, so the Tron start height cannot be read`,
       { cause: error },
     );
   }
