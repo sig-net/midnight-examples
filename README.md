@@ -188,7 +188,8 @@ yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts  # one spec file
 docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
 # The setup pipeline generates the vault's zk proving keys itself and reads
 # SunSwap's bytecode from Nile, so a clean run needs Nile reachable.
-yarn test:tron-vault:e2e
+yarn test:tron-vault:e2e                               # every spec in the suite
+yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts   # one spec file
 ```
 
 For more detail on each example and on running its e2e suite, see its README: the [ERC20 Vault README](examples/erc20-vault/README.md) (a fresh-clone walkthrough, expected timings and failure recovery) and the [Tron Vault README](examples/tron-vault/README.md).

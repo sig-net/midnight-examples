@@ -143,28 +143,86 @@ Nile and checked against pinned hashes, so a clean run needs Nile reachable.
 The setup defaults the listing of the three tokens, the lend pair and the router
 in the environment, funds the depositor's derived Tron account with TRX and both
 test TRC-20s, and funds the vault's own with TRX.
-It appends the wallet seeds, the MPC root key and its public key, and the
-addresses of the signer, the responder and the vault to `.env`, so that a later
-run reuses the same contracts.
+It appends to `.env` the wallet seeds, the MPC root key and its public key, the
+addresses of the signer, the responder and the vault, and each Tron contract it
+deployed (`TRON_USDT_ADDRESS`, `TRON_LEND_SHARE_TOKEN`, `TRC20_ADDRESS`,
+`TRON_SUNSWAP_ROUTER`), so that a later run on the same stack reuses the same
+contracts.
 
-The happy-day spec, `happy-day-e2e.test.ts`, runs first. It initialises the
-vault, lists the tokens, sets the lend pair and the router, then deposits,
-approves the share token, supplies, redeems every share coin, approves the
-router, swaps part of the redeemed coins for the plain token, and withdraws the
-USDT-like token to a fresh Tron address, reading that address's TRC-20 balance
-on Tron. The bought token is not withdrawn.
+The five specs run in a fixed order, one at a time, on the one vault the setup
+deploys. The happy-day spec runs first and configures that vault. Each spec
+after it deposits the coins it spends and relies only on what the happy-day
+spec leaves on the vault. Within a spec the tests run in source order, each building on the last.
 
-Four specs follow it, in this order, each depositing the coins it spends on the
-vault the happy-day spec leaves:
+`happy-day-e2e.test.ts`:
 
-- `refund-e2e.test.ts`: a withdraw, a supply and a redeem left unbroadcast past
-  their window are refunded, a swap whose maximum input is too small reverts on
-  the router and re-mints that input, and a deposit of more than the Tron
-  account holds mints nothing.
-- `authorisation-e2e.test.ts`: a second identity is refused the completion of
-  another's deposit and withdraw, and a deposit claimed to a recipient other
-  than the caller lands in that recipient's wallet.
-- `plain-token-e2e.test.ts`: the plain token, at factor 1000, is deposited,
-  sold in a swap and withdrawn.
-- `in-flight-e2e.test.ts`: a request identical to one in flight is refused at
-  its start and accepted with a fresh timestamp.
+- `initialise` seals the vault's Tron address, the MPC response key and the
+  Tron start height.
+- The deployer lists the two test TRC-20s, the plain one at factor 1000, and
+  the share token at factor 10^12.
+- The deployer pairs the USDT-like test TRC-20 with the share token.
+- The deployer pins the SunSwap V3 router the setup deployed.
+- A funding preflight finds the deposit in the user's Tron account and the fee
+  limits in the vault's.
+- A deposit of the USDT-like token: `startDeposit` and `sendDeposit` record the
+  request under the user's derivation path, the MPC signs the Tron transaction
+  with the user's derived Tron key, the broadcast transfer pays the vault's Tron
+  account, the MPC attests that the transfer executed and returned false, and
+  `completeDeposit` mints the vault coin to the user's wallet and consumes the
+  request.
+- The vault's Tron account grants the share token `unlimitedAllowance()`.
+- A supply mints the attested shares, floored to share coin units.
+- A redeem spends every share coin and mints the attested assets.
+- The vault's Tron account grants the swap router `unlimitedAllowance()`.
+- A swap buys the plain token with redeemed coins and mints the change.
+- A withdraw moves the USDT-like token from the vault's Tron account to a fresh
+  Tron address and keeps the burn, and that address then holds the withdrawn
+  TRC-20.
+
+`refund-e2e.test.ts`:
+
+- A deposit and a completed supply give the wallet the coins and share coins
+  the refunds surrender.
+- A withdraw, a supply and a redeem start under a 10-minute window, burn their
+  coins and fees, and the MPC signs each.
+- R1 to R3: the withdraw, the supply and the redeem, left unbroadcast past their
+  window, are each attested unviable and re-mint the amount, the underlying and
+  the shares, fee kept.
+- R4: a swap whose maximum input the pool cannot fill reverts on the router, is
+  attested failed and re-mints the whole maximum, fee kept.
+- R5: a deposit of more than the Tron account holds reverts on Tron, is attested
+  failed and mints nothing.
+
+`authorisation-e2e.test.ts`:
+
+- A second identity's `completeDeposit` of another's attested deposit is
+  refused, and the depositor completes it.
+- A second identity's `completeWithdraw` of another's withdraw attested unviable
+  is refused, and the withdrawer is refunded.
+- A deposit completed to a recipient that is not the caller mints to the
+  recipient's wallet.
+
+`plain-token-e2e.test.ts`, on the plain test TRC-20, whose `transfer` returns
+true:
+
+- A deposit mints its coin units.
+- The vault's Tron account approves the swap router for the plain token.
+- A swap selling the plain token signs its maximum times 1000 and mints the
+  change, floored to coin units.
+- A withdraw delivers its units times 1000 to a fresh Tron address.
+
+`in-flight-e2e.test.ts`:
+
+- A deposit of the USDT-like token covers two withdrawals and their fees.
+- `startWithdraw` refuses the same request in the same window while it is in
+  flight, and accepts it one millisecond later.
+- Both accepted withdrawals execute, complete and pay the recipient twice.
+
+A spec file runs alone when its path follows the command, and the setup still
+runs first. On a fresh stack that is the happy-day spec. A later spec runs alone
+on a stack where the happy-day spec has passed:
+
+```sh
+yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts
+yarn test:tron-vault:e2e tests/refund-e2e.test.ts
+```
