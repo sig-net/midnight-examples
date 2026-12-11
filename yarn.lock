@@ -1999,33 +1999,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sig-net/midnight-contract-deploy@npm:0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-contract-deploy@npm:0.26.0"
-  dependencies:
-    "@effect/platform-node": "npm:^0.108.2"
-    "@midnight-ntwrk/compact-js": "npm:3.0.0"
-    "@midnight-ntwrk/compact-js-node": "npm:3.0.0"
-    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
-    "@midnight-ntwrk/platform-js": "npm:3.0.0"
-    "@midnightntwrk/ledger-v9": "npm:1.0.1"
-    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
-    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.0"
-    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.0"
-    "@midnightntwrk/wallet-sdk-dust-wallet": "npm:5.0.0"
-    "@midnightntwrk/wallet-sdk-facade": "npm:5.0.0"
-    "@midnightntwrk/wallet-sdk-hd": "npm:4.0.0"
-    "@midnightntwrk/wallet-sdk-shielded": "npm:4.0.0"
-    "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.0"
-    "@scure/bip39": "npm:^2.2.0"
-    "@sig-net/midnight": "npm:^0.26.0"
-    "@sig-net/midnight-responder": "npm:^0.26.0"
-    "@sig-net/midnight-signer": "npm:^0.26.0"
-    effect: "npm:^3.22.2"
-  checksum: 10c0/3805b935b3a7a54e76b57ca0ca618be7d59bc515f14e8f73486d1f0bf2d1b6d0acd99b15893a72e48fae5b36403307bb2aab54c4c78c21ec6cacd539574f70ff
-  languageName: node
-  linkType: hard
-
 "@sig-net/midnight-examples-erc20-vault-contract@workspace:*, @sig-net/midnight-examples-erc20-vault-contract@workspace:examples/erc20-vault/contract":
   version: 0.0.0-use.local
   resolution: "@sig-net/midnight-examples-erc20-vault-contract@workspace:examples/erc20-vault/contract"
@@ -2034,8 +2007,8 @@ __metadata:
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-protocol": "npm:5.0.0"
     "@midnightntwrk/onchain-runtime-v4": "npm:4.0.1"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-signer": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0-rc.9"
+    "@sig-net/midnight-signer": "npm:0.27.0-rc.9"
     "@types/node": "npm:^26.1.1"
     tsx: "npm:^4.23.1"
     typescript: "npm:^7.0.2"
@@ -2055,11 +2028,11 @@ __metadata:
     "@midnight-ntwrk/midnight-js-level-private-state-provider": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-node-zk-config-provider": "npm:5.0.0"
     "@midnightntwrk/ledger-v9": "npm:1.0.1"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0-rc.9"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0-rc.9"
     "@sig-net/midnight-examples-erc20-vault-contract": "workspace:*"
     "@sig-net/midnight-examples-lib": "workspace:*"
-    "@sig-net/midnight-signer": "npm:0.26.0"
+    "@sig-net/midnight-signer": "npm:0.27.0-rc.9"
     "@types/node": "npm:^26.1.1"
     tsx: "npm:^4.23.1"
     typescript: "npm:^7.0.2"
@@ -2075,8 +2048,8 @@ __metadata:
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "npm:5.0.0"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0-rc.9"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0-rc.9"
     "@sig-net/midnight-examples-erc20-vault-contract": "workspace:*"
     "@sig-net/midnight-examples-erc20-vault-deploy": "workspace:*"
     "@sig-net/midnight-examples-lib": "workspace:*"
@@ -2206,16 +2179,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight-responder@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-responder@npm:0.26.0"
-  dependencies:
-    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
-    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
-  checksum: 10c0/1bcf18099b23bf93e724a30b6fc74150a75f5b24bc7161003e65469e2ccd0feaa2484df6f67447b54a036e9213c072d17e8f9d3646fafb08b2647410c75dfb11
-  languageName: node
-  linkType: hard
-
 "@sig-net/midnight-responder@npm:^0.27.0-rc.9":
   version: 0.27.0-rc.9
   resolution: "@sig-net/midnight-responder@npm:0.27.0-rc.9"
@@ -2226,31 +2189,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sig-net/midnight-serde@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-serde@npm:0.26.0"
-  dependencies:
-    borsh: "npm:2.0.0"
-  checksum: 10c0/d82948867bd8d4e5342ee6d0f183b60af5d98591072d8b7bdcbe71ac489c82ba9db6f7f7f3bdd29155d2c088a5faac7fc0f64b49cba51e68e09b3e0ae91d4100
-  languageName: node
-  linkType: hard
-
 "@sig-net/midnight-serde@npm:^0.27.0-rc.9":
   version: 0.27.0-rc.9
   resolution: "@sig-net/midnight-serde@npm:0.27.0-rc.9"
   dependencies:
     borsh: "npm:2.0.0"
   checksum: 10c0/ddd3bc21150273ecdd3dc0be266fc51968662c434408754f1b95a314b0855e962e445b0408b123341ca27f0fc7195f61531c4a036cb338b8fca39d66a3cc64f0
-  languageName: node
-  linkType: hard
-
-"@sig-net/midnight-signer@npm:0.26.0, @sig-net/midnight-signer@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-signer@npm:0.26.0"
-  dependencies:
-    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
-    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
-  checksum: 10c0/5d5d870671e894e4e14e59d11bb4fec38faa0f0ced5cfd31dd6667f072cbe819fe67c3d222a25c1fcdb6edbf39c8c5050e00ed7b0fed6528fe211f1103c05f58
   languageName: node
   linkType: hard
 
@@ -2274,19 +2218,6 @@ __metadata:
     "@sig-net/midnight-serde": "npm:^0.27.0-rc.9"
     ethers: "npm:^6.17.0"
   checksum: 10c0/d3b8065fd76b7c8f9f5088a3924dd417b0c2f45c10a341a603ceb5a7e56bec9541d2fe8215823b7327e21f2bc2a19c9cfd9f501736d12386a3d5b74dc04a08c7
-  languageName: node
-  linkType: hard
-
-"@sig-net/midnight@npm:0.26.0, @sig-net/midnight@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight@npm:0.26.0"
-  dependencies:
-    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
-    "@midnight-ntwrk/midnight-js-types": "npm:5.0.0"
-    "@noble/curves": "npm:^2.2.0"
-    "@sig-net/midnight-serde": "npm:^0.26.0"
-    ethers: "npm:^6.17.0"
-  checksum: 10c0/b48c7de4fdf336f2af4b09dc6c067f9fca28409ed8636c2cbd2d6482960628252c6a3f49cd30746350cbaf97f50446e58f8595e4d451bc8cac51ab762a673b54
   languageName: node
   linkType: hard
 

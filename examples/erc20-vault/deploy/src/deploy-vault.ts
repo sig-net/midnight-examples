@@ -18,7 +18,7 @@ import {
   indexerPublicDataProvider,
 } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
-import { contractAddressFromHex, redactUrlQuery } from "@sig-net/midnight";
+import { contractAddressFromHex, redactUrlToOrigin } from "@sig-net/midnight";
 import {
   ensureFeeReady,
   envOrUndefined,
@@ -554,7 +554,7 @@ export async function resumeVaultDeploy(
     const live = await readContractState(pdp, vaultContractAddress);
     if (!live) {
       throw new Error(
-        `no contract at ${vaultContractAddress} on ${networkId} (${redactUrlQuery(nodeConfig.indexerUrl)})`,
+        `no contract at ${vaultContractAddress} on ${networkId} (${redactUrlToOrigin(nodeConfig.indexerUrl)})`,
       );
     }
     installed = installedCircuitIds(live.serialized);
