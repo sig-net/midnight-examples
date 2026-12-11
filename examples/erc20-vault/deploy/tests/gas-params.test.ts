@@ -261,6 +261,11 @@ describe("sameGasParams", () => {
       expected: false,
     },
     {
+      name: "tells a different Tron swap fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, swap: 300_000_001n } },
+      expected: false,
+    },
+    {
       name: "tells a different Tron supply fee limit apart",
       other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, supply: 100_000_001n } },
       expected: false,
