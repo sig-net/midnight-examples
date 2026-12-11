@@ -25,19 +25,24 @@ interface TreAccounts {
 /**
  * @param env - The suite's env accumulator
  * @returns The funder
- * @throws {Error} If neither source yields a key
+ * @throws {Error} If neither source yields a key, naming only the origin of `TRON_RPC_URL`
  */
 export async function resolveTronFunder(env: NodeJS.ProcessEnv): Promise<TronFunder> {
   const preset = env.TRON_FUNDER_PRIVATE_KEY;
   if (preset) return tronFunder(preset.startsWith("0x") ? preset : `0x${preset}`);
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
+  if (!URL.canParse(rpcUrl)) {
+    throw new Error("TRON_RPC_URL is not a URL, so the prefunded Tron keys cannot be listed");
+  }
+  // The origin alone: an RPC URL can carry its API key in the path or the query.
+  const origin = new URL(rpcUrl).origin;
   const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/admin/accounts-json`, {
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) {
     throw new Error(
-      `TRON_FUNDER_PRIVATE_KEY is unset and ${rpcUrl}/admin/accounts-json answered HTTP ` +
-        `${String(response.status)}: set TRON_FUNDER_PRIVATE_KEY or point TRON_RPC_URL at a node ` +
+      `TRON_FUNDER_PRIVATE_KEY is unset and ${origin} answered HTTP ` +
+        `${String(response.status)} on /admin/accounts-json: set TRON_FUNDER_PRIVATE_KEY or point TRON_RPC_URL at a node ` +
         "that lists prefunded keys",
     );
   }
@@ -45,7 +50,7 @@ export async function resolveTronFunder(env: NodeJS.ProcessEnv): Promise<TronFun
   const key = accounts.privateKeys?.[0];
   if (key === undefined) {
     throw new Error(
-      `TRON_FUNDER_PRIVATE_KEY is unset and ${rpcUrl}/admin/accounts-json lists no prefunded key`,
+      `TRON_FUNDER_PRIVATE_KEY is unset and ${origin} lists no prefunded key on /admin/accounts-json`,
     );
   }
   return tronFunder(`0x${key}`);
