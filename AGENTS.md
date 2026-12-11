@@ -316,6 +316,15 @@ exception for that specific case.
   change there runs both e2e suites, while a change inside one example runs only
   its own. A new example gets a new caller in the same shape and is added to
   neither existing caller's filter.
+- **CI checks format, compiles and lints one example at a time.** The reusable
+  job runs `yarn "format:check:${EXAMPLE_DIR}"`, `yarn "compile:${EXAMPLE_DIR}"`
+  and `yarn "lint:${EXAMPLE_DIR}"`, never the workspace-wide `format:check`,
+  `compile` or `lint`, so one example's folder never fails the other's check.
+  The format and lint scripts cover everything outside the other examples'
+  folders through the pattern `examples/!(<example-dir>)/**` (a negated
+  prettier argument, an eslint `--ignore-pattern`), so a further example drops
+  out of both on its own. A new example gets all three root scripts in that
+  same shape in the change that adds it.
 
 - **The phrase is "Night Mode", NEVER "dark mode".** Wherever text describes
   Midnight bringing privacy to another blockchain (taglines, READMEs, docs,
