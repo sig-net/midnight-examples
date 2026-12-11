@@ -131,10 +131,16 @@ yarn format        # rewrite files in place
 yarn lint
 yarn lint:fix      # apply every autofix
 
-## --- Compile, build or test a single example independently ---
+## --- Check, compile, build or test a single example independently ---
+
+# An example's CI job runs its format:check:, compile: and lint: scripts in that
+# order. The format and lint scripts cover the example, packages/ and the root
+# files, never another example's folder.
 
 # The erc20-vault example (contract + deploy + integration-tests packages):
+yarn format:check:erc20-vault  # needs nothing compiled
 yarn compile:erc20-vault
+yarn lint:erc20-vault          # requires 'yarn compile:erc20-vault'
 yarn compile:erc20-vault:zk  # generates the vault contract's zk keys
 yarn test:erc20-vault        # requires at least 'yarn compile:erc20-vault'
 yarn build:erc20-vault       # requires 'yarn compile:erc20-vault'
@@ -148,7 +154,9 @@ yarn initialise:erc20-vault         # initialise an already-deployed vault (reco
 yarn add-allowed-tokens:erc20-vault # allow the ERC20s EVM_ALLOWED_TOKENS lists on an initialised vault
 
 # The tron-vault example (contract + deploy + integration-tests packages):
+yarn format:check:tron-vault   # needs nothing compiled
 yarn compile:tron-vault
+yarn lint:tron-vault           # requires 'yarn compile:tron-vault'
 yarn compile:tron-vault:zk   # generates the vault contract's zk keys
 yarn test:tron-vault         # requires at least 'yarn compile:tron-vault'
 yarn build:tron-vault        # requires 'yarn compile:tron-vault'
@@ -166,7 +174,7 @@ yarn set-lend-pair:tron-vault      # pair a listed underlying with its ERC-4626 
 yarn set-swap-router:tron-vault    # pin the SunSwap V3 router, once
 ```
 
-Scripts targeting a particular example carry that example's directory name in full (e.g. `compile:erc20-vault`, `compile:tron-vault`), so each example's scripts form one family named after it. The task prefix decides which of the example's packages run: `test:` and `build:` fan out over every package the example has, `compile:` reaches only its contract package, and the deploy and configuration tasks (`deploy:`, `initialise:`, `set-token-fees:` and the like) only its deploy package.
+Scripts targeting a particular example carry that example's directory name in full (e.g. `compile:erc20-vault`, `compile:tron-vault`), so each example's scripts form one family named after it, and every example has the `format:check:`, `compile:` and `lint:` scripts its CI job calls. The task prefix decides which of the example's packages run: `test:` and `build:` fan out over every package the example has, `compile:` reaches only its contract package, `format:check:` and `lint:` reach every file outside the other examples' folders, and the deploy and configuration tasks (`deploy:`, `initialise:`, `set-token-fees:` and the like) only its deploy package.
 
 ## Integration Tests
 

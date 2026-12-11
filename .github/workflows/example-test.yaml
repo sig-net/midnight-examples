@@ -1,7 +1,7 @@
 # Reusable per-example CI: one job that runs the SAME commands a developer
 # types, parameterized by the example directory name (the `<example-dir>` in
-# the root `compile:<example-dir>` / `test:<example-dir>` scripts —
-# see AGENTS.md's root-script naming rule).
+# the root `<task>:<example-dir>` scripts, such as `lint:<example-dir>` and
+# `test:<example-dir>`).
 #
 #   compact toolchain → install → format:check → compile (skip-zk) → lint →
 #   zk keys (cached) → build + unit tests (the example and packages/*) →
@@ -125,15 +125,23 @@ jobs:
           echo "version=$(printf '%s' "$version" | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
       - name: Install dependencies (locked by the committed yarn.lock)
         run: yarn install --immutable
+      # Format, compile and lint cover the example, packages/ and the root
+      # files, so another example's folder never fails this example's check.
       # Formatting needs nothing compiled, so it fails fast.
       - name: Check formatting (prettier)
-        run: yarn format:check
+        env:
+          EXAMPLE_DIR: ${{ inputs.example-dir }}
+        run: yarn "format:check:${EXAMPLE_DIR}"
       - name: Compile (skip-zk)
-        run: yarn compile
+        env:
+          EXAMPLE_DIR: ${{ inputs.example-dir }}
+        run: yarn "compile:${EXAMPLE_DIR}"
       # Type-aware lint rules read the generated src/managed/ types the source
       # imports, so lint cannot run on a clean checkout before compile.
       - name: Lint (eslint, type-aware)
-        run: yarn lint
+        env:
+          EXAMPLE_DIR: ${{ inputs.example-dir }}
+        run: yarn "lint:${EXAMPLE_DIR}"
       - name: Hash the Compact sources the contract compiles (part of the zk cache key)
         id: compact-sources
         env:
