@@ -83,16 +83,21 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
  * seal the chain id into their contracts at initialise).
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If the RPC is unreachable or a preset `EVM_CHAIN_ID` mismatches it.
+ * @throws {Error} If `EVM_RPC_URL` is not a URL or is unreachable, naming only its origin, or a
+ *   preset `EVM_CHAIN_ID` mismatches it.
  */
 export async function resolveEvmChain(env: NodeJS.ProcessEnv): Promise<void> {
   const rpcUrl = requireEnv(env, "EVM_RPC_URL");
+  if (!URL.canParse(rpcUrl)) {
+    throw new Error("EVM_RPC_URL is not a URL, so the EVM chain id cannot be read");
+  }
   let chainId: bigint;
   try {
     chainId = await getEvmChainId(rpcUrl);
   } catch (error) {
+    // The origin alone: an RPC URL can carry its API key in the path or the query.
     throw new Error(
-      `EVM_RPC_URL (${rpcUrl}) is not answering — is the EVM node up?` +
+      `EVM_RPC_URL (${new URL(rpcUrl).origin}) is not answering. Is the EVM node up?` +
         ` For the local loop it is the \`evm\` docker compose service: \`docker compose --profile evm up -d\` at the repo root`,
       { cause: error },
     );
@@ -384,8 +389,10 @@ export async function explainDustSpendRejection<T>(
     if (message.includes("Custom error: 170") || message.includes("InvalidDustSpendProof")) {
       throw new Error(
         `${what}: node rejected the dust spend (error 170 = InvalidDustSpendProof). ` +
-          "The local chain has diverged from the wallet's dust state: reset the stack " +
-          "(docker compose down and up, then redeploy) before rerunning. " +
+          "The local chain has diverged from the wallet's dust state: reset the stack before " +
+          "rerunning, with `docker compose down` at the repo root (it removes every service, the " +
+          "example's chain and the responder included), then the example's own " +
+          "`docker compose --profile <evm|tron> up -d`, then redeploy. " +
           `Original error: ${message}`,
         { cause: error },
       );

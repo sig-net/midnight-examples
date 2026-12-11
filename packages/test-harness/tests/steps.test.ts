@@ -1,19 +1,27 @@
 // The setup steps testable without a stack: which MPC a run faces (fakenet
-// root key held, or a real MPC named by its public key) and the one node
-// rejection the steps translate (which errors get the stack-reset hint, and
-// that every other error passes through untouched).
+// root key held, or a real MPC named by its public key), what an unanswering
+// EVM RPC's error shows of its URL, and the one node rejection the steps
+// translate (which errors get the stack-reset hint, and that every other
+// error passes through untouched).
 
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import type * as ExamplesLib from "@sig-net/midnight-examples-lib";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
   explainDustSpendRejection,
+  resolveEvmChain,
 } from "../src/steps.ts";
+
+vi.mock("@sig-net/midnight-examples-lib", async (importOriginal) => ({
+  ...(await importOriginal<typeof ExamplesLib>()),
+  getEvmChainId: () => Promise.reject(new Error("connect ECONNREFUSED")),
+}));
 
 // The secp256k1 generator point: the public key of root key 1, in the
 // canonical spelling the steps write.
@@ -217,6 +225,14 @@ describe("explainDustSpendRejection", () => {
     expect((wrapped as Error).cause).toBe(original);
   });
 
+  it("names the commands that reset the stack under its compose profiles", async () => {
+    const wrapped = await explainDustSpendRejection("deploy", () =>
+      Promise.reject(new Error(EXPLAINED[0])),
+    ).catch((error: unknown) => error);
+    expect((wrapped as Error).message).toContain("`docker compose down`");
+    expect((wrapped as Error).message).toContain("`docker compose --profile <evm|tron> up -d`");
+  });
+
   const PASSED_THROUGH: readonly string[] = [
     "wallet holds 1010 NIGHT",
     "connect ECONNREFUSED 127.0.0.1:1010",
@@ -231,5 +247,26 @@ describe("explainDustSpendRejection", () => {
       (error: unknown) => error,
     );
     expect(thrown).toBe(original);
+  });
+});
+
+describe("resolveEvmChain", () => {
+  it.each([
+    { name: "in the path", url: "https://evm.example:8545/v2/PLANTED-KEY" },
+    { name: "in the query", url: "https://evm.example:8545/?apikey=PLANTED-KEY" },
+  ])(
+    "names only the origin of an EVM_RPC_URL that does not answer, with a key $name",
+    async ({ url }) => {
+      const error = await resolveEvmChain({ EVM_RPC_URL: url }).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain("https://evm.example:8545");
+      expect((error as Error).message).not.toContain("PLANTED-KEY");
+    },
+  );
+
+  it("refuses a value that is not a URL without echoing it", async () => {
+    await expect(resolveEvmChain({ EVM_RPC_URL: "PLANTED-KEY" })).rejects.toThrow(
+      /^EVM_RPC_URL is not a URL/,
+    );
   });
 });
