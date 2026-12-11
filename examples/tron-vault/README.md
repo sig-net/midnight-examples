@@ -18,8 +18,8 @@ on Tron as a lend.
 
 The deployer deploys the vault and runs the one-shot `initialise`: the vault's
 Tron address, the MPC response key and its key version, the starting Tron
-height, the USDT address and the fee recipient's keys. The vault is on MPC key
-version 2: `initialise` admits that version alone. It writes default Tron fee limits for the vault's
+height, the USDT address and the fee recipient's keys. The vault is on MPC
+key version 2: `initialise` admits that version alone. It writes default Tron fee limits for the vault's
 own transactions, which `setFeeLimits` replaces.
 `addAllowedToken` lists each token once, with its factor (base units per coin
 unit) and its fees for withdraw, swap, supply and redeem in coin units.
