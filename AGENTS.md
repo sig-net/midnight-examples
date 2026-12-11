@@ -294,6 +294,28 @@ exception for that specific case.
   `build` / `test`) take no suffix. When adding or renaming a root script, grep
   the WHOLE repo for the old name before finishing — CI workflows and READMEs
   quote script names.
+- **No example is the default: plain `docker compose up -d` starts the Midnight
+  services alone, and each example starts its chain under its own Compose
+  profile.** erc20-vault's stack is `docker compose --profile evm up -d`,
+  tron-vault's is `docker compose --profile tron up -d`, and the fakenet
+  responder sits behind `fakenet`, which each suite's setup starts itself. A
+  service that only one example uses always carries a `profiles:` entry, and an
+  example's README, its CI job and its docs name its profile wherever they
+  start its stack. The repository holds equal examples: a chain started by default
+  makes it read as one example's repository and runs a chain the other example
+  never touches.
+- **Each example has its own caller workflow of
+  `.github/workflows/example-test.yaml`: `erc20-vault-test.yaml` and
+  `tron-vault-test.yaml`.** A caller passes its `example-dir`, its
+  `compose-profile` and its gate specs, and its `paths` filter names its own
+  `examples/<example-dir>/**`, the shared paths both examples build on
+  (`packages/**`, `docker-compose.yaml`, the root `package.json`, `yarn.lock`,
+  the root configuration files, `example-test.yaml` and the caller itself), and
+  NEVER the other example's folder. Both examples import `packages/lib` and
+  `packages/test-harness` and share one lockfile and one compose file, so a
+  change there runs both e2e suites, while a change inside one example runs only
+  its own. A new example gets a new caller in the same shape and is added to
+  neither existing caller's filter.
 
 - **The phrase is "Night Mode", NEVER "dark mode".** Wherever text describes
   Midnight bringing privacy to another blockchain (taglines, READMEs, docs,
