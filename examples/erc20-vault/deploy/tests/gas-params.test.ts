@@ -221,8 +221,23 @@ describe("sameGasParams", () => {
       expected: false,
     },
     {
-      name: "tells a different Tron fee limit apart",
-      other: { ...CURRENT, tronFeeLimit: 100_000_001n },
+      name: "tells a different Tron withdraw fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, withdraw: 100_000_001n } },
+      expected: false,
+    },
+    {
+      name: "tells a different Tron approve fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, approve: 100_000_001n } },
+      expected: false,
+    },
+    {
+      name: "tells a different Tron supply fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, supply: 100_000_001n } },
+      expected: false,
+    },
+    {
+      name: "tells a different Tron redeem fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, redeem: 100_000_001n } },
       expected: false,
     },
   ])("$name", ({ other, expected }) => {
