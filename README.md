@@ -193,8 +193,6 @@ yarn test:erc20-vault:e2e                              # every spec in the suite
 yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts  # one spec file
 
 # --- The tron-vault example ---
-# Its suite needs a locally built fakenet image: see the Tron Vault README.
-export FAKENET_IMAGE=fakenet-local:tron-key-v2
 docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
 # The setup pipeline generates the vault's zk proving keys itself and reads
 # SunSwap's bytecode from Nile, so a clean run needs Nile reachable.
