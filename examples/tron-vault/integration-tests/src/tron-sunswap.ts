@@ -14,7 +14,6 @@ import { address20Bytes } from "@sig-net/midnight-examples-tron-vault-deploy";
 import { keccak256 } from "ethers";
 
 import { resolveTronFunder } from "./tron-context.ts";
-import { appendDeployedTronContract } from "./tron-setup.ts";
 import {
   callTronContract,
   deployTronContract,
@@ -22,6 +21,7 @@ import {
   type TronFunder,
   waitForTronTransaction,
 } from "./tron-http.ts";
+import { appendDeployedTronContract } from "./tron-setup.ts";
 
 /**
  * Deploy SunSwap V3 and a pool of `TRON_USDT_ADDRESS` and `TRC20_ADDRESS` at the fee tier
