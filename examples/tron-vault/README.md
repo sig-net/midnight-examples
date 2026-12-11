@@ -17,8 +17,9 @@ on Tron as a lend.
 ### Configuration
 
 The deployer deploys the vault and runs the one-shot `initialise`: the vault's
-Tron address, the MPC response key, the starting Tron height, the USDT address
-and the fee recipient's keys. It writes default Tron fee limits for the vault's
+Tron address, the MPC response key and its key version, the starting Tron
+height, the USDT address and the fee recipient's keys. The vault is on MPC key
+version 2: `initialise` admits that version alone. It writes default Tron fee limits for the vault's
 own transactions, which `setFeeLimits` replaces.
 `addAllowedToken` lists each token once, with its factor (base units per coin
 unit) and its fees for withdraw, swap, supply and redeem in coin units.
@@ -124,16 +125,49 @@ yarn build:tron-vault     # typecheck the three packages
 yarn test:tron-vault      # contract, deploy and integration-tests unit tests
 ```
 
+### The vendored SDK
+
+`@sig-net/midnight` and `@sig-net/midnight-contract-deploy` at `0.27.0-rc.9`
+resolve to the tarballs under `vendor/sig-net/`, through the root
+`package.json`'s `resolutions`. They are a build of sig-net/midnight-integration
+that differs from the published `0.27.0-rc.9`. `@sig-net/midnight-signer`,
+`@sig-net/midnight-responder` and `@sig-net/midnight-serde` come from npm at
+`0.27.0-rc.9`.
+A published SDK version that carries this build replaces the tarballs in one
+commit: delete `vendor/sig-net/` and the three `resolutions` entries that name it, move every
+manifest that names `0.27.0-rc.9` to the published version, and run
+`yarn install` to rewrite `yarn.lock`.
+
+### The e2e
+
 The e2e specs run against the local Docker stack: a Midnight node, indexer and
 proof server, and a Tron dev chain, with no EVM chain.
+They need a fakenet image that attests an expired Tron request unviable, which
+the image `docker-compose.yaml` defaults to does not. Until one is published,
+build it from the root of a checkout of the `bernard/tron-key-v2` branch of
+sig-net/solana-signet-program, and pass it as `FAKENET_IMAGE`, which
+`docker-compose.yaml` reads:
 
 ```sh
+docker build -f fakenet-signer/Dockerfile -t fakenet-local:tron-key-v2 .
+```
+
+Then, from the root of this repository:
+
+```sh
+export FAKENET_IMAGE=fakenet-local:tron-key-v2
 docker compose --profile tron up -d
 yarn test:tron-vault:e2e
 ```
 
 The fakenet MPC responder sits behind the `fakenet` profile: the test setup
-starts it itself once its hand-off values are in `.env`.
+starts it itself once its hand-off values are in `.env`, and leaves a running
+responder untouched until those values change.
+`docker inspect -f '{{.Config.Image}}' fakenet-responder` prints the image it
+runs.
+The `tron-vault-test` CI job waits on both: a published SDK version that carries
+the vendored build, and a published fakenet image that attests an expired Tron
+request unviable.
 The setup also compiles the contract with proving keys and deploys the signer,
 the responder and the vault. On Tron it deploys a USDT-like test TRC-20, whose
 `transfer` returns false and which `initialise` seals as the USDT address, a
