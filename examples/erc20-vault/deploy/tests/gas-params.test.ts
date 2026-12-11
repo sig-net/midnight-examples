@@ -220,6 +220,11 @@ describe("sameGasParams", () => {
       other: { ...CURRENT, gasLimits: { ...CURRENT.gasLimits, redeem: 500_001n } },
       expected: false,
     },
+    {
+      name: "tells a different Tron fee limit apart",
+      other: { ...CURRENT, tronFeeLimit: 100_000_001n },
+      expected: false,
+    },
   ])("$name", ({ other, expected }) => {
     expect(sameGasParams(CURRENT, other)).toBe(expected);
   });

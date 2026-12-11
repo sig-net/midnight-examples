@@ -2232,11 +2232,13 @@ circuit tronWithdrawEvent(
 // withdraw fee: the coin spend is the authorisation. The vault's account signs and pays, so
 // the fee limit is the vault's own setting at start. The checks refuse fields Tron cannot
 // encode and nothing else: any window is accepted, and one that has closed by the time the
-// transaction could land is attested unviable and refunded. A start whose Tron request (the
-// same token, amount, destination, window and fee limit) is already in flight is refused
-// before the coin is touched, and the client retries with a fresh timestamp. Once that
-// request has completed, an identical start is accepted: Tron took its transaction once
-// already, so its only answer is stale and it settles as unviable, refunded.
+// transaction could land is attested unviable and refunded. A refund re-mints the amount
+// only: the fee is kept, on an expired window as on any other refund. A start whose Tron
+// request (the same token, amount, destination, window and fee limit) is already in flight
+// is refused before the coin is touched, and the client retries with a fresh timestamp.
+// Once that request has completed, an identical start is accepted: Tron took its
+// transaction once already, so its only answer is stale and it settles as unviable,
+// refunded.
 export circuit startTronWithdraw(
   inIndex: Uint<64>,
   withdrawRequest: TronWithdrawRequest,
