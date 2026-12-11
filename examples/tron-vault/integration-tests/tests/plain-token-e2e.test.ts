@@ -183,7 +183,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
       const record = await session
         .responseReader(VAULT_SWAP_REQUESTS_PATH)
         .getTronTriggerSmartContractSignatureRequest(swapId);
-      expect(record.txParams.contractAddress).toEqual(state.swapRouter);
+      expect(record.txParams.contractAddress).toEqual(tronAddressFromEvm(state.swapRouter));
       const calldata = record.txParams.calldata;
       expect(calldata.is_some).toBe(true);
       expect(calldata.value.selector).toEqual(pureCircuits.exactOutputSingleSelector());
