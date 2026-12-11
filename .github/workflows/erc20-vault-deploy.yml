@@ -245,6 +245,7 @@ jobs:
           TRON_START_HEIGHT: ${{ vars.TRON_START_HEIGHT }}
           TRON_ALLOWED_TOKENS: ${{ vars.TRON_ALLOWED_TOKENS }}
           TRON_USDT_ADDRESS: ${{ vars.TRON_USDT_ADDRESS }}
+          TRON_SUNSWAP_ROUTER: ${{ vars.TRON_SUNSWAP_ROUTER }}
           # Optional: each listed TRC-20's factor (blank lists every one at 1)
           # and the Tron lend pair (blank sets none; a set pair needs the
           # share token's factor in TRON_TOKEN_FACTORS).
