@@ -198,6 +198,7 @@ export FAKENET_IMAGE=fakenet-local:tron-key-v2
 docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
 # The setup pipeline generates the vault's zk proving keys itself and reads
 # SunSwap's bytecode from Nile, so a clean run needs Nile reachable.
+# Its CI job runs the happy-day spec alone: the whole suite is local.
 yarn test:tron-vault:e2e                               # every spec in the suite
 yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts   # one spec file
 ```
