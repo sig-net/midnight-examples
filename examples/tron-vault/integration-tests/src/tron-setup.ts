@@ -8,7 +8,12 @@ import {
   tronAddressFromBase58,
   tronAddressFromEvm,
 } from "@sig-net/midnight";
-import { logSkip, optionalEnv, requireEnv } from "@sig-net/midnight-examples-test-harness";
+import {
+  appendRepoDotEnv,
+  logSkip,
+  optionalEnv,
+  requireEnv,
+} from "@sig-net/midnight-examples-test-harness";
 import { deriveVaultTronAddress } from "@sig-net/midnight-examples-tron-vault-contract";
 import { address20Hex } from "@sig-net/midnight-examples-tron-vault-deploy";
 
@@ -40,7 +45,8 @@ export function defaultTronRpcUrl(env: NodeJS.ProcessEnv): void {
 
 /**
  * Deploy the USDT-like test TRC-20 (`contracts/TestTrc20.sol`, its `transfer` returning false as
- * Tron USDT's does) as `TRON_USDT_ADDRESS`, unless one is set.
+ * Tron USDT's does) as `TRON_USDT_ADDRESS`, unless one is set, and append a deployed one to
+ * `.env`.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If the deploy is refused or does not land.
@@ -52,11 +58,12 @@ export async function ensureUsdtLikeTestTrc20(env: NodeJS.ProcessEnv): Promise<v
   }
   env.TRON_USDT_ADDRESS = await deployTestTrc20(env, true);
   console.log(`deployed the USDT-like test TRC-20 at TRON_USDT_ADDRESS=${env.TRON_USDT_ADDRESS}`);
+  appendDeployedTronContract(env, "TRON_USDT_ADDRESS");
 }
 
 /**
  * Deploy the plain test TRC-20 (`contracts/TestTrc20.sol`, its `transfer` returning true) as
- * `TRC20_ADDRESS`, unless one is set.
+ * `TRC20_ADDRESS`, unless one is set, and append a deployed one to `.env`.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If the deploy is refused or does not land.
@@ -68,6 +75,22 @@ export async function ensurePlainTestTrc20(env: NodeJS.ProcessEnv): Promise<void
   }
   env.TRC20_ADDRESS = await deployTestTrc20(env, false);
   console.log(`deployed the plain test TRC-20 at TRC20_ADDRESS=${env.TRC20_ADDRESS}`);
+  appendDeployedTronContract(env, "TRC20_ADDRESS");
+}
+
+/**
+ * Append the Tron contract this run deployed under `key` to the repo-root `.env`, so that the
+ * next run on the kept Tron node skips its deploy and the kept vault still lists it.
+ *
+ * @param env - The suite's env accumulator, holding the deployed address under `key`.
+ * @param key - The env-var naming the deployed contract.
+ * @throws {Error} If `key` is unset in `env`.
+ */
+export function appendDeployedTronContract(env: NodeJS.ProcessEnv, key: string): void {
+  appendRepoDotEnv(
+    { [key]: requireEnv(env, key) },
+    `appended by the tron-vault setup (${new Date().toISOString()}): ${key} deployed`,
+  );
 }
 
 const TEST_TRC20_SUPPLY = 10n ** 15n;
@@ -94,7 +117,8 @@ async function deployTestTrc20(env: NodeJS.ProcessEnv, usdtLike: boolean): Promi
 
 /**
  * Deploy the test ERC-4626 (`contracts/TestErc4626.sol`: 18-decimal shares over the 6-decimal
- * `TRON_USDT_ADDRESS`) as `TRON_LEND_SHARE_TOKEN`, unless one is set.
+ * `TRON_USDT_ADDRESS`) as `TRON_LEND_SHARE_TOKEN`, unless one is set, and append a deployed one
+ * to `.env`.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If `TRON_USDT_ADDRESS` is unset, or the deploy is refused or does not land.
@@ -120,6 +144,7 @@ export async function ensureTestErc4626(env: NodeJS.ProcessEnv): Promise<void> {
   }
   env.TRON_LEND_SHARE_TOKEN = `0x${bytesToHex(address.slice(1))}`;
   console.log(`deployed the test ERC-4626 at TRON_LEND_SHARE_TOKEN=${env.TRON_LEND_SHARE_TOKEN}`);
+  appendDeployedTronContract(env, "TRON_LEND_SHARE_TOKEN");
 }
 
 // The test ERC-4626's shares carry 12 decimals more than its asset.
