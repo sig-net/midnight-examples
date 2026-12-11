@@ -12,8 +12,8 @@
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0",
     "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@sig-net/midnight": "0.27.0-rc.8",
-    "@sig-net/midnight-contract-deploy": "0.27.0-rc.8",
+    "@sig-net/midnight": "0.27.0-rc.9",
+    "@sig-net/midnight-contract-deploy": "0.27.0-rc.9",
     "@sig-net/midnight-examples-lib": "workspace:*",
     "@sig-net/midnight-examples-test-harness": "workspace:*",
     "@sig-net/midnight-examples-tron-vault-contract": "workspace:*",
