@@ -50,23 +50,25 @@ const session = createVaultSession(env, "user");
 
 const PLAIN_FACTOR = 1000n;
 
+// Plain coin units, which cover the swap, the withdraw and their fees at the local default of
+// 1000 units each.
+const DEPOSIT_AMOUNT = 10_000n;
+
+// USDT-like coin units the swap buys, and the plain coin units it may spend: a maximum 1% above
+// the 1:1 pool's price, so that the unspent base units fall between multiples of 1000.
+const SWAP_AMOUNT_OUT = 1_000_000n;
+const SWAP_AMOUNT_IN_MAXIMUM = 1010n;
+
+// Calldata word 6 of exactOutputSingle: amountInMaximum, in tokenIn base units.
+const AMOUNT_IN_MAXIMUM_WORD = 6;
+
+const WITHDRAW_AMOUNT = 400n;
+// Plain coin units deposited after the withdrawal's completion, whose mint the wallet sees only
+// in a state that also holds the completion.
+const LATER_DEPOSIT_AMOUNT = 1n;
+
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
-
-// The wallet's coins of the plain token.
-async function plainCoins(): Promise<bigint> {
-  const context = await session.vaultContext();
-  const state = await readVaultLedger(
-    context.providers.publicDataProvider,
-    context.vaultContractAddress,
-  );
-  const colour = vaultTokenType(
-    vaultTokenConfig(state, (await tron()).trc20Address),
-    context.vaultContractAddress,
-  );
-  const wallet = await session.wallet();
-  return (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n;
-}
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e", () => {
   installFlowHooks();
@@ -74,10 +76,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
   afterAll(async () => {
     await session.stop();
   });
-
-  // Plain coin units, which cover the swap, the withdraw and their fees at the local default of
-  // 1000 units each.
-  const DEPOSIT_AMOUNT = 10_000n;
 
   it(
     "a deposit of the plain token, whose transfer returns true, mints its coin units",
@@ -135,14 +133,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
     },
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
-
-  // USDT-like coin units the swap buys, and the plain coin units it may spend: a maximum 1% above
-  // the 1:1 pool's price, so that the unspent base units fall between multiples of 1000.
-  const SWAP_AMOUNT_OUT = 1_000_000n;
-  const SWAP_AMOUNT_IN_MAXIMUM = 1010n;
-
-  // Calldata word 6 of exactOutputSingle: amountInMaximum, in tokenIn base units.
-  const AMOUNT_IN_MAXIMUM_WORD = 6;
 
   it(
     "a swap selling the plain token signs its maximum times 1000 and mints the change floored to coin units",
@@ -242,11 +232,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
 
-  const WITHDRAW_AMOUNT = 400n;
-  // Plain coin units deposited after the withdrawal's completion, whose mint the wallet sees only
-  // in a state that also holds the completion.
-  const LATER_DEPOSIT_AMOUNT = 1n;
-
   it(
     "a withdraw of the plain token delivers its units times 1000 to a fresh Tron address",
     async () => {
@@ -309,3 +294,18 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
     5 * POLL_TIMEOUT_MS + 30 * MINUTE,
   );
 });
+
+// The wallet's coins of the plain token.
+async function plainCoins(): Promise<bigint> {
+  const context = await session.vaultContext();
+  const state = await readVaultLedger(
+    context.providers.publicDataProvider,
+    context.vaultContractAddress,
+  );
+  const colour = vaultTokenType(
+    vaultTokenConfig(state, (await tron()).trc20Address),
+    context.vaultContractAddress,
+  );
+  const wallet = await session.wallet();
+  return (await wallet.facade.waitForSyncedState()).shielded.balances[colour] ?? 0n;
+}
