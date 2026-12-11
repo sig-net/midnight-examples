@@ -145,7 +145,7 @@ export function formatVaultGasParams(params: VaultGasParams): string {
  *
  * @param a - One set of settings.
  * @param b - The settings to compare it with.
- * @returns True when both fees and every kind's gas limit are equal.
+ * @returns True when both fees, every kind's gas limit and the Tron fee limit are equal.
  */
 export function sameGasParams(a: VaultGasParams, b: VaultGasParams): boolean {
   return (
@@ -155,7 +155,8 @@ export function sameGasParams(a: VaultGasParams, b: VaultGasParams): boolean {
     a.gasLimits.approve === b.gasLimits.approve &&
     a.gasLimits.swap === b.gasLimits.swap &&
     a.gasLimits.supply === b.gasLimits.supply &&
-    a.gasLimits.redeem === b.gasLimits.redeem
+    a.gasLimits.redeem === b.gasLimits.redeem &&
+    a.tronFeeLimit === b.tronFeeLimit
   );
 }
 
