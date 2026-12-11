@@ -99,20 +99,23 @@ describe("initialise", () => {
     ).rejects.toThrow(/Not the deployer/);
   });
 
-  it("refuses a key version other than 1", async () => {
+  it.each([
+    { name: "key version 1, which predates bidirectional keys", keyVersion: 1n },
+    { name: "key version 3, beyond the latest the MPC serves", keyVersion: 3n },
+  ])("refuses $name", async ({ keyVersion }) => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
       contract.circuits.initialise(
         ctx,
         VAULT_TRON,
         MPC_RESPONSE_KEY,
-        2n,
+        keyVersion,
         TRON_START_HEIGHT,
         USDT,
         FEE_RECIPIENT_COIN_KEY,
         FEE_RECIPIENT_ENCRYPTION_KEY,
       ),
-    ).rejects.toThrow(/keyVersion must be 1/);
+    ).rejects.toThrow(/keyVersion must be 2/);
   });
 });
 

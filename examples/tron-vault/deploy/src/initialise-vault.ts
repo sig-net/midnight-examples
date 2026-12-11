@@ -58,14 +58,12 @@ export async function initialiseVault(
   // Resolved before a wallet starts, so a missing variable fails ahead of a sync.
   const config = await resolveInitialiseConfig(env, vaultContractAddress);
 
-  const tronRpcUrl = envOrUndefined(env, "TRON_RPC_URL");
   return withDeployerVault(
     env,
     vaultContractAddress,
     "initialising",
     {
-      // The origin alone: an RPC URL can carry its API key in the path.
-      TRON_RPC_URL: tronRpcUrl === undefined ? undefined : new URL(tronRpcUrl).origin,
+      TRON_RPC_URL: envOrUndefined(env, "TRON_RPC_URL"),
       TRON_START_HEIGHT: String(config.tronStartHeight),
       TRON_USDT_ADDRESS: config.usdtAddress,
       MPC_SECP256K1_PUBKEY: resolveMpcRootPublicKey(env).value,
@@ -96,8 +94,8 @@ export interface VaultInitialiseConfig {
   readonly usdtAddress: string;
   /**
    * The MPC response key for THIS vault contract (SEC1 hex): `f(MPC root key, vault contract
-   * address, "midnight response key")`. `queueAttestation` accepts only attestations
-   * ECDSA-signed by it.
+   * address)`, the vault's key of the `attestation` purpose. `queueAttestation` accepts only
+   * attestations ECDSA-signed by it.
    */
   readonly mpcResponseKey: string;
   /** The MPC signing key version the response key and every vault request are derived under. */
