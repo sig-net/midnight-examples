@@ -25,9 +25,10 @@ node-modules`), split between shared machinery and the examples integrators copy
   An example's flows are typed functions in `integration-tests/src/flows/`, run
   in-process by its tests, and its deploy / init flows are typed functions in
   `deploy/src/`: the setup pipeline runs the deploy in-process, and the e2e
-  specs and `setup-local` run the initialise in-process. Both kinds get thin
-  `tsx` entrypoints over those SAME functions for hand-driving a live stack
-  (`integration-tests/scripts/` and `deploy/scripts/`) —
+  specs (and a local bring-up script such as erc20-vault's `setup-local`) run
+  the initialise in-process. An entrypoint for hand-driving a live stack is a
+  thin `tsx` script over those SAME functions (`deploy/scripts/`, and
+  `integration-tests/scripts/` where an example has one) —
   never a subprocess call with its output scraped, which is how the two paths
   silently diverge.
 
@@ -77,8 +78,8 @@ any instinct carried in from product-repo conventions.
   The one package published today is
   `@sig-net/midnight-examples-erc20-vault-contract`, for downstream applications
   that combine many chains. It alone drops `"private"` and carries `files`,
-  `publishConfig` and a `prepack`; every other member, `packages/lib` and the
-  example's `deploy` included, stays private and is consumed only inside this
+  `publishConfig` and a `prepack`; every other member, `packages/lib` and
+  each example's `deploy` included, stays private and is consumed only inside this
   workspace. A contract package ships no `*.prover`: keygen is deterministic
   under the pinned toolchain (independent runs produce byte-identical keys), so
   a consumer regenerates the prover keys locally and verifies them against the
@@ -293,6 +294,37 @@ exception for that specific case.
   `build` / `test`) take no suffix. When adding or renaming a root script, grep
   the WHOLE repo for the old name before finishing — CI workflows and READMEs
   quote script names.
+- **No example is the default: plain `docker compose up -d` starts the Midnight
+  services alone, and each example starts its chain under its own Compose
+  profile.** erc20-vault's stack is `docker compose --profile evm up -d`,
+  tron-vault's is `docker compose --profile tron up -d`, and the fakenet
+  responder sits behind `fakenet`, which each suite's setup starts itself. A
+  service that only one example uses always carries a `profiles:` entry, and an
+  example's README, its CI job and its docs name its profile wherever they
+  start its stack. The repository holds equal examples: a chain started by default
+  makes it read as one example's repository and runs a chain the other example
+  never touches.
+- **Each example has its own caller workflow of
+  `.github/workflows/example-test.yaml`: `erc20-vault-test.yaml` and
+  `tron-vault-test.yaml`.** A caller passes its `example-dir`, its
+  `compose-profile` and its gate specs, and its `paths` filter names its own
+  `examples/<example-dir>/**`, the shared paths both examples build on
+  (`packages/**`, `docker-compose.yaml`, the root `package.json`, `yarn.lock`,
+  the root configuration files, `example-test.yaml` and the caller itself), and
+  NEVER the other example's folder. Both examples import `packages/lib` and
+  `packages/test-harness` and share one lockfile and one compose file, so a
+  change there runs both e2e suites, while a change inside one example runs only
+  its own. A new example gets a new caller in the same shape and is added to
+  neither existing caller's filter.
+- **CI checks format, compiles and lints one example at a time.** The reusable
+  job runs `yarn "format:check:${EXAMPLE_DIR}"`, `yarn "compile:${EXAMPLE_DIR}"`
+  and `yarn "lint:${EXAMPLE_DIR}"`, never the workspace-wide `format:check`,
+  `compile` or `lint`, so one example's folder never fails the other's check.
+  The format and lint scripts cover everything outside the other examples'
+  folders through the pattern `examples/!(<example-dir>)/**` (a negated
+  prettier argument, an eslint `--ignore-pattern`), so a further example drops
+  out of both on its own. A new example gets all three root scripts in that
+  same shape in the change that adds it.
 
 - **The phrase is "Night Mode", NEVER "dark mode".** Wherever text describes
   Midnight bringing privacy to another blockchain (taglines, READMEs, docs,
@@ -303,8 +335,7 @@ exception for that specific case.
 
 # Contract packages (`examples/*/contract`)
 
-Every example's contract package is deliberately identical in shape; these rules
-apply to all of them:
+These rules apply to every example's contract package:
 
 - **The export surface is environment-agnostic — it runs unchanged in a browser
   or a backend.** Contract packages are consumed as SDKs by downstream

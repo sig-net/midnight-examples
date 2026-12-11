@@ -1,6 +1,6 @@
 # Midnight Contracts Calling Foreign Chains with Sig Network
 
-> **Night Mode for other blockchains.** Midnight contracts act on foreign chains through the Sig Network MPC, bringing Midnight's privacy to applications already deployed elsewhere. The first example is an ERC20 vault that holds, swaps and lends tokens on an EVM chain.
+> **Night Mode for other blockchains.** Midnight contracts act on foreign chains through the Sig Network MPC, bringing Midnight's privacy to applications already deployed elsewhere. The examples are two vaults: one holds, swaps and lends ERC20 tokens on an EVM chain, the other TRC-20 tokens on Tron.
 
 This project is built on the Midnight Network.
 
@@ -42,6 +42,7 @@ The examples are what integrators read and copy. Shared repo-private plumbing li
 | Example | What it demonstrates | Flow walkthroughs |
 |---|---|---|
 | [ERC20 Vault](examples/erc20-vault/README.md) | A Midnight vault holding, swapping (Uniswap) and lending (Aave) ERC20 tokens on an EVM chain. | [deposit](examples/erc20-vault/docs/deposit/deposit.md), [withdraw](examples/erc20-vault/docs/withdraw/withdraw.md), [swap](examples/erc20-vault/docs/swap/swap.md), [supply](examples/erc20-vault/docs/supply/supply.md), [redeem](examples/erc20-vault/docs/redeem/redeem.md) |
+| [Tron Vault](examples/tron-vault/README.md) | A Midnight vault holding, swapping (SunSwap V3) and lending (an ERC-4626 share token) TRC-20 tokens on Tron. | |
 
 # Sign Bidirectional Protocol Flow
 
@@ -130,10 +131,16 @@ yarn format        # rewrite files in place
 yarn lint
 yarn lint:fix      # apply every autofix
 
-## --- Compile, build or test a single example independently ---
+## --- Check, compile, build or test a single example independently ---
+
+# An example's CI job runs its format:check:, compile: and lint: scripts in that
+# order. The format and lint scripts cover the example, packages/ and the root
+# files, never another example's folder.
 
 # The erc20-vault example (contract + deploy + integration-tests packages):
+yarn format:check:erc20-vault  # needs nothing compiled
 yarn compile:erc20-vault
+yarn lint:erc20-vault          # requires 'yarn compile:erc20-vault'
 yarn compile:erc20-vault:zk  # generates the vault contract's zk keys
 yarn test:erc20-vault        # requires at least 'yarn compile:erc20-vault'
 yarn build:erc20-vault       # requires 'yarn compile:erc20-vault'
@@ -145,28 +152,56 @@ yarn deploy:erc20-vault             # deploy a vault, requires 'yarn compile:erc
 yarn deploy-initialise:erc20-vault  # deploy + the deployer-gated initialise and allowed ERC20s (remote networks)
 yarn initialise:erc20-vault         # initialise an already-deployed vault (recovers a half-done run)
 yarn add-allowed-tokens:erc20-vault # allow the ERC20s EVM_ALLOWED_TOKENS lists on an initialised vault
+
+# The tron-vault example (contract + deploy + integration-tests packages):
+yarn format:check:tron-vault   # needs nothing compiled
+yarn compile:tron-vault
+yarn lint:tron-vault           # requires 'yarn compile:tron-vault'
+yarn compile:tron-vault:zk   # generates the vault contract's zk keys
+yarn test:tron-vault         # requires at least 'yarn compile:tron-vault'
+yarn build:tron-vault        # requires 'yarn compile:tron-vault'
+
+# The tron-vault example can also be deployed and configured. Like the
+# erc20-vault deploy commands, these need a full local stack running and a
+# populated .env: see the 'Integration Tests' section below for that setup.
+yarn deploy:tron-vault             # deploy a vault, requires 'yarn compile:tron-vault:zk'
+yarn initialise:tron-vault         # the deployer-gated one-shot initialise of a deployed vault
+yarn add-allowed-tokens:tron-vault # list the TRC-20s TRON_ALLOWED_TOKENS names on an initialised vault
+yarn set-token-fees:tron-vault     # reprice a listed token
+yarn set-fee-recipient:tron-vault  # move the fees to another recipient
+yarn set-fee-limits:tron-vault     # replace the Tron fee limits of the vault's own transactions
+yarn set-lend-pair:tron-vault      # pair a listed underlying with its ERC-4626 share token, once
+yarn set-swap-router:tron-vault    # pin the SunSwap V3 router, once
 ```
 
-Scripts targeting a particular example carry that example's directory name in full (e.g. `compile:erc20-vault`), so every example gains the same family of scripts. The task prefix decides which of the example's packages run: `test:` and `build:` fan out over every package the example has, `compile:` reaches only its contract package, and `deploy:` or `deploy-initialise:` only its deploy package.
+Scripts targeting a particular example carry that example's directory name in full (e.g. `compile:erc20-vault`, `compile:tron-vault`), so each example's scripts form one family named after it, and every example has the `format:check:`, `compile:` and `lint:` scripts its CI job calls. The task prefix decides which of the example's packages run: `test:` and `build:` fan out over every package the example has, `compile:` reaches only its contract package, `format:check:` and `lint:` reach every file outside the other examples' folders, and the deploy and configuration tasks (`deploy:`, `initialise:`, `set-token-fees:` and the like) only its deploy package.
 
 ## Integration Tests
 
-The e2e integration test suites need a local stack of services. To bring it up:
+The e2e integration test suites need a local stack of services. Plain `docker compose up -d` from the root of the repository starts the Midnight services alone (node, indexer and proof server). Each example adds the chain it targets through its Compose profile, and its test setup starts the fakenet MPC responder itself.
 
-1. Populate a minimal `.env` file at the root of the repository with at least the `SEPOLIA_FORK_RPC_URL` variable, an archive-capable Sepolia RPC (see [`.env.example`](.env.example)).
-2. Run `docker compose up -d` from the root of the repository.
-
-With the stack running, each example's e2e suite runs from the root:
+With an example's stack running, its e2e suite runs from the root:
 
 ```sh
 # --- The erc20-vault example ---
+# Its stack forks Sepolia: first populate a minimal .env at the repository root
+# with at least SEPOLIA_FORK_RPC_URL, an archive-capable Sepolia RPC (see .env.example).
+docker compose --profile evm up -d                     # Midnight plus the local EVM chain
 # The first run's setup pipeline generates the vault's zk proving keys itself
 # (~10 min), so there is no need to run 'yarn compile:erc20-vault:zk' first.
 yarn test:erc20-vault:e2e                              # every spec in the suite
 yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts  # one spec file
+
+# --- The tron-vault example ---
+docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
+# The setup pipeline generates the vault's zk proving keys itself and reads
+# SunSwap's bytecode from Nile, so a clean run needs Nile reachable.
+# Its CI job runs the happy-day spec alone: the whole suite is local.
+yarn test:tron-vault:e2e                               # every spec in the suite
+yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts   # one spec file
 ```
 
-For more detail on the ERC20 vault example and on running its e2e suite (a fresh-clone walkthrough, expected timings and failure recovery), see the [ERC20 Vault README](examples/erc20-vault/README.md).
+For more detail on each example and on running its e2e suite, see its README: the [ERC20 Vault README](examples/erc20-vault/README.md) (a fresh-clone walkthrough, expected timings and failure recovery) and the [Tron Vault README](examples/tron-vault/README.md).
 
 # Prerequisites
 

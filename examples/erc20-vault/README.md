@@ -256,8 +256,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnight-ntwrk/compact-runtime": "0.21.0",
   "@midnight-ntwrk/midnight-js": "5.0.0",
   "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.26.0",
-  "@sig-net/midnight-signer": "0.26.0"
+  "@sig-net/midnight": "0.27.0-rc.10",
+  "@sig-net/midnight-signer": "0.27.0-rc.10"
 }
 ```
 
@@ -371,7 +371,7 @@ nonce replacement: its settle verifies at width 0 and closes the request on
 every verdict.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.26.0/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0-rc.10/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -540,7 +540,7 @@ yarn install
 cp .env.example .env                # then set SEPOLIA_FORK_RPC_URL to an archive Sepolia RPC
 compact update 0.36.0               # Exact version required.
 yarn compile:erc20-vault            # no zk keys: the first e2e run generates them itself (~10 min)
-docker compose up -d                # node, indexer, proof server, anvil forking
+docker compose --profile evm up -d  # node, indexer, proof server, anvil forking
                                     # Sepolia (NOT the fakenet responder: it is
                                     # behind the `fakenet` profile, the test setup
                                     # starts it mid-run)
@@ -549,7 +549,7 @@ yarn test:erc20-vault:e2e           # the full e2e suite, serially, bail on firs
 
 To bring the same stack up WITHOUT running the suite (a local development
 environment for a client, or for hand-driving the flows), run the setup
-pipeline on its own after `docker compose up -d`:
+pipeline on its own after `docker compose --profile evm up -d`:
 
 ```sh
 yarn setup-local:erc20-vault        # deploy signet + vault, initialise, allow EVM_ALLOWED_TOKENS, persist to .env

@@ -1,0 +1,29 @@
+{
+  "name": "@sig-net/midnight-examples-tron-vault-integration-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Integration tests that drive the tron-vault example in-process (src/flows/) against a running local stack. Env-gated: skips entirely unless RUN_INTEGRATION_TESTS is set.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "RUN_INTEGRATION_TESTS=1 vitest run --disable-console-intercept --bail 1"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/midnight-js": "5.0.0",
+    "@sig-net/midnight": "0.27.0-rc.10",
+    "@sig-net/midnight-contract-deploy": "0.27.0-rc.10",
+    "@sig-net/midnight-examples-lib": "workspace:*",
+    "@sig-net/midnight-examples-test-harness": "workspace:*",
+    "@sig-net/midnight-examples-tron-vault-contract": "workspace:*",
+    "@sig-net/midnight-examples-tron-vault-deploy": "workspace:*",
+    "ethers": "^6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2",
+    "vite": "8.1.4",
+    "vitest": "^5.0.0"
+  }
+}

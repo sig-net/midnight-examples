@@ -4,8 +4,8 @@
 // stack's shape without running any protocol traffic. Run via
 // `yarn workspace @sig-net/midnight-examples-test-harness smoke:stack`.
 //
-// NOTE: `docker compose down` DESTROYS the containers — and with them the
-// dev chain's state (deployed contracts, funded accounts). This script is
+// NOTE: `docker compose --profile evm down` DESTROYS the containers, and with
+// them the dev chain's state (deployed contracts, funded accounts). This script is
 // for verifying the stack machinery, not for managing a stack you are
 // testing against.
 
@@ -51,9 +51,9 @@ const nodeConfig = getMidnightNodeConfig(env);
 const evmRpcUrl = env.EVM_RPC_URL ?? "http://127.0.0.1:8545";
 
 console.log(
-  "bringing the compose stack up (node, indexer, proof server, EVM — fakenet is profile-gated) …",
+  "bringing the compose stack up (node, indexer, proof server, and EVM through its profile, with fakenet off) …",
 );
-await runCommand("docker", ["compose", "up", "-d"], env, 10 * MINUTE);
+await runCommand("docker", ["compose", "--profile", "evm", "up", "-d"], env, 10 * MINUTE);
 
 try {
   await waitUntilReachable(
@@ -81,7 +81,7 @@ try {
   );
 } finally {
   console.log("tearing the compose stack down …");
-  await runCommand("docker", ["compose", "down"], env, 5 * MINUTE);
+  await runCommand("docker", ["compose", "--profile", "evm", "down"], env, 5 * MINUTE);
 }
 
 console.log("stack smoke check passed: up, reachable, down.");

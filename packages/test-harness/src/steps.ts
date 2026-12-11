@@ -19,7 +19,7 @@ import {
   formatSecp256k1PublicKey,
   getResponderContractAddress,
   normaliseSecp256k1PublicKey,
-  redactUrlQuery,
+  redactUrlToOrigin,
 } from "@sig-net/midnight";
 import {
   CounterpartyOrigin,
@@ -59,12 +59,12 @@ function mpcKeyOrigin(origin: CounterpartyOrigin): string {
 
 /**
  * Assert the environment is workable before anything spends time or money:
- * the Midnight stack answers, the compact compiler is on PATH, and
- * `EVM_RPC_URL` is set. The wallets in play are resolved (and printed) by
- * the wallet steps in wallets.ts, which run right after this.
+ * the Midnight stack answers and the compact compiler is on PATH. The wallets
+ * in play are resolved (and printed) by the wallet steps in wallets.ts, which
+ * run right after this.
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If a service is unreachable, compact is missing, or `EVM_RPC_URL` is unset.
+ * @throws {Error} If a service is unreachable or compact is missing.
  */
 export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   const nodeConfig = getMidnightNodeConfig(env);
@@ -72,9 +72,8 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   await assertHttpReachable("indexer", nodeConfig.indexerUrl);
   await assertHttpReachable("proof server", nodeConfig.proofServerUrl);
   await assertCommandAvailable("compact", ["--version"]);
-  requireEnv(env, "EVM_RPC_URL");
   console.log(
-    `targeting the ${nodeConfig.networkId} network at ${redactUrlQuery(nodeConfig.nodeUrl)}`,
+    `targeting the ${nodeConfig.networkId} network at ${redactUrlToOrigin(nodeConfig.nodeUrl)}`,
   );
 }
 
@@ -84,17 +83,22 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
  * seal the chain id into their contracts at initialise).
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If the RPC is unreachable or a preset `EVM_CHAIN_ID` mismatches it.
+ * @throws {Error} If `EVM_RPC_URL` is not a URL or is unreachable, naming only its origin, or a
+ *   preset `EVM_CHAIN_ID` mismatches it.
  */
 export async function resolveEvmChain(env: NodeJS.ProcessEnv): Promise<void> {
   const rpcUrl = requireEnv(env, "EVM_RPC_URL");
+  if (!URL.canParse(rpcUrl)) {
+    throw new Error("EVM_RPC_URL is not a URL, so the EVM chain id cannot be read");
+  }
   let chainId: bigint;
   try {
     chainId = await getEvmChainId(rpcUrl);
   } catch (error) {
+    // The origin alone: an RPC URL can carry its API key in the path or the query.
     throw new Error(
-      `EVM_RPC_URL (${rpcUrl}) is not answering — is the EVM node up?` +
-        ` For the local loop it is the \`evm\` docker compose service: \`docker compose up -d\` at the repo root`,
+      `EVM_RPC_URL (${new URL(rpcUrl).origin}) is not answering. Is the EVM node up?` +
+        ` For the local loop it is the \`evm\` docker compose service: \`docker compose --profile evm up -d\` at the repo root`,
       { cause: error },
     );
   }
@@ -385,8 +389,10 @@ export async function explainDustSpendRejection<T>(
     if (message.includes("Custom error: 170") || message.includes("InvalidDustSpendProof")) {
       throw new Error(
         `${what}: node rejected the dust spend (error 170 = InvalidDustSpendProof). ` +
-          "The local chain has diverged from the wallet's dust state: reset the stack " +
-          "(docker compose down and up, then redeploy) before rerunning. " +
+          "The local chain has diverged from the wallet's dust state: reset the stack before " +
+          "rerunning, with `docker compose down` at the repo root (it removes every service, the " +
+          "example's chain and the responder included), then the example's own " +
+          "`docker compose --profile <evm|tron> up -d`, then redeploy. " +
           `Original error: ${message}`,
         { cause: error },
       );
@@ -592,6 +598,7 @@ export async function startFakenetResponder(env: NodeJS.ProcessEnv): Promise<voi
     "fakenet",
     "up",
     "-d",
+    "--no-deps",
     ...(fakenetHandoffAppended ? ["--force-recreate"] : []),
     "fakenet",
   ];
@@ -637,7 +644,6 @@ export function printMpcServerConfig(
     "Minimal .env block for THIS suite:",
     "",
     ...pipelineKeys.map((key) => `  ${key}=${env[key] ?? ""}`),
-    `  EVM_RPC_URL=${env.EVM_RPC_URL ?? ""}`,
   ];
   if (mpcKind(env) === MpcKind.Real) {
     banner([
