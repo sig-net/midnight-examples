@@ -4,7 +4,7 @@
 // formatting are the deploy SDK's, shared with the protocol contract deploys.
 // The vault's own rows arrive from the flow that reads them.
 
-import { redactUrlQuery } from "@sig-net/midnight";
+import { redactUrlToOrigin } from "@sig-net/midnight";
 import {
   accountFunding,
   type AccountKeys,
@@ -88,7 +88,7 @@ export function logDeployerBalance(
 
 /**
  * Tabulate the settings of a deployer-wallet run: the deploy SDK's node-config
- * rows followed by one row per vault setting, every URL's query values masked.
+ * rows followed by one row per vault setting, a setting named `*_URL` cut to its origin.
  * A vault row's source is the environment when its variable is set there, and
  * the default otherwise.
  *
@@ -106,7 +106,8 @@ export function deployerRunSettingsTable(
     ([name, value]): [string, DeploySettingRow] => [
       name,
       {
-        value: redactUrlQuery(value ?? "(none)"),
+        value:
+          value === undefined ? "(none)" : name.endsWith("_URL") ? redactUrlToOrigin(value) : value,
         source:
           envOrUndefined(env, name) === undefined
             ? DeploySettingSource.Default

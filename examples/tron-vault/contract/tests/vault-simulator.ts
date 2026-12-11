@@ -398,7 +398,7 @@ export const MPC_RESPONSE_SECRET = bytes(32, 0x42);
 /** The MPC response key `initialise` stores. */
 export const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 /** The MPC key version `initialise` stores. */
-export const MPC_KEY_VERSION = 1n;
+export const MPC_KEY_VERSION = 2n;
 /** The Tron height `initialise` sets `lastSeen` to. */
 export const TRON_START_HEIGHT = 5_000n;
 /** The vault's own Tron account, a deposit's transfer recipient. */

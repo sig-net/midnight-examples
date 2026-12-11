@@ -47,14 +47,30 @@ describe("deployerRunSettingsTable", () => {
       expected: { TRON_TOKEN_FACTORS: { value: "(none)", source: DeploySettingSource.Default } },
     },
     {
-      name: "a URL, whose query values are masked",
-      env: { ...LOCAL_ENV, TRON_RPC_URL: "https://rpc.example/?key=secret" },
-      vaultSettings: { TRON_RPC_URL: "https://rpc.example/?key=secret" },
+      name: "a URL, cut to its origin",
+      env: { ...LOCAL_ENV, TRON_RPC_URL: "https://rpc.example/v1/apikey?key=secret" },
+      vaultSettings: { TRON_RPC_URL: "https://rpc.example/v1/apikey?key=secret" },
       expected: {
         TRON_RPC_URL: {
-          value: "https://rpc.example/?key=REDACTED",
+          value: "https://rpc.example",
           source: DeploySettingSource.Environment,
         },
+      },
+    },
+    {
+      name: "a URL that does not parse, shown as redacted",
+      env: { ...LOCAL_ENV, TRON_RPC_URL: "rpc.example/apikey" },
+      vaultSettings: { TRON_RPC_URL: "rpc.example/apikey" },
+      expected: {
+        TRON_RPC_URL: { value: "<redacted URL>", source: DeploySettingSource.Environment },
+      },
+    },
+    {
+      name: "a setting that is not a URL, shown as it is",
+      env: LOCAL_ENV,
+      vaultSettings: { TRON_TOKEN_FACTORS: "TXYZ:3" },
+      expected: {
+        TRON_TOKEN_FACTORS: { value: "TXYZ:3", source: DeploySettingSource.Default },
       },
     },
   ])("tabulates $name", ({ env, vaultSettings, expected }) => {
