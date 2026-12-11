@@ -19,7 +19,7 @@ import {
   formatSecp256k1PublicKey,
   getResponderContractAddress,
   normaliseSecp256k1PublicKey,
-  redactUrlQuery,
+  redactUrlToOrigin,
 } from "@sig-net/midnight";
 import {
   CounterpartyOrigin,
@@ -73,7 +73,7 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   await assertHttpReachable("proof server", nodeConfig.proofServerUrl);
   await assertCommandAvailable("compact", ["--version"]);
   console.log(
-    `targeting the ${nodeConfig.networkId} network at ${redactUrlQuery(nodeConfig.nodeUrl)}`,
+    `targeting the ${nodeConfig.networkId} network at ${redactUrlToOrigin(nodeConfig.nodeUrl)}`,
   );
 }
 
