@@ -259,3 +259,6 @@ on a stack where the happy-day spec has passed:
 yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts
 yarn test:tron-vault:e2e tests/refund-e2e.test.ts
 ```
+
+The `tron-vault-test` CI job runs the happy-day spec alone. The whole suite runs
+locally, with `yarn test:tron-vault:e2e`.

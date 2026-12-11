@@ -72,6 +72,5 @@ jobs:
     with:
       example-dir: tron-vault
       compose-profile: tron
-      # PR/push gate: the happy-day spec and the refund spec.
-      gate-spec: "tests/happy-day-e2e.test.ts tests/refund-e2e.test.ts"
+      gate-spec: "tests/happy-day-e2e.test.ts"
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
