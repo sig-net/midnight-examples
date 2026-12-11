@@ -166,10 +166,8 @@ posts responses to the signet responder through the proof server.
   resets the responder's container-local LevelDB state). A running responder
   with current values is left untouched.
 - **The service is profiled**, as is `evm` (profile `evm`): a plain
-  `docker compose up -d` starts neither, and a plain `docker compose down`
-  removes neither: use
-  `docker compose --profile evm --profile fakenet down` to tear the whole
-  erc20-vault stack down.
+  `docker compose up -d` starts neither. A plain `docker compose down`
+  removes every service of the project, both of these included.
 - **Healthy startup check:** `docker logs fakenet-responder` prints
   `MidnightMonitor: polling signet signer events at <signet address>`.
   Verify the address matches your `.env`.
