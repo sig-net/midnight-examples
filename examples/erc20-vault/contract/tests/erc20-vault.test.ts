@@ -91,6 +91,7 @@ import {
   VAULT_WITHDRAW_REQUESTS_PATH,
   type VaultLedgerState,
   type VaultPrivateState,
+  type VaultTronFeeLimits,
   witnesses,
 } from "../src/index.ts";
 import { compiledFieldIndex } from "./compiled-ledger.ts";
@@ -6122,7 +6123,7 @@ const VAULT_NONCE_CASES: VaultNonceCase[] = [
 // differs in a transaction field (here the timestamp) unless it is meant to collide.
 const MATRIX_TRC20 = bytes(20, 0x7a);
 const MATRIX_TRON_COLOR = hexToBytes(
-  rawTokenType(pureCircuits.vaultTronTokenDomainSeparator(MATRIX_TRC20), VAULT_ADDRESS),
+  rawTokenType(pureCircuits.tronCoinColour(MATRIX_TRC20, 1n), VAULT_ADDRESS),
 );
 const MATRIX_TRON_WITHDRAW = {
   inIndex: 900n,
@@ -6139,7 +6140,47 @@ const withMatrixTrc20 = async (
   contract: Contract<VaultPrivateState>,
   ctx: CircuitContext<VaultPrivateState>,
 ): Promise<CircuitContext<VaultPrivateState>> =>
-  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES)).context;
+  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES, 1n)).context;
+// The lend pair of the Tron lend rows: MATRIX_TRC20 under a share token, both at factor 1.
+const MATRIX_SHARE_TOKEN = bytes(20, 0x5a);
+const MATRIX_SHARE_COLOR = hexToBytes(
+  rawTokenType(pureCircuits.tronCoinColour(MATRIX_SHARE_TOKEN, 1n), VAULT_ADDRESS),
+);
+const withMatrixLendPair = async (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+): Promise<CircuitContext<VaultPrivateState>> => {
+  const listed = await withMatrixTrc20(contract, ctx);
+  const shares = (
+    await contract.circuits.addAllowedTronToken(listed, MATRIX_SHARE_TOKEN, NO_FEES, 1n)
+  ).context;
+  return (await contract.circuits.setTronLendPair(shares, MATRIX_TRC20, MATRIX_SHARE_TOKEN, 1n))
+    .context;
+};
+const startMatrixTronSupply = (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+  inIndex: bigint,
+  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
+  coinNonce: Uint8Array,
+) =>
+  contract.circuits.startTronSupply(ctx, inIndex, { amount: AMOUNT }, tronTx, {
+    ...vaultCoin(AMOUNT, MATRIX_TRON_COLOR),
+    nonce: coinNonce,
+  });
+const startMatrixTronRedeem = (
+  contract: Contract<VaultPrivateState>,
+  ctx: CircuitContext<VaultPrivateState>,
+  inIndex: bigint,
+  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
+  coinNonce: Uint8Array,
+) =>
+  contract.circuits.startTronRedeem(ctx, inIndex, { shares: AMOUNT }, tronTx, {
+    ...vaultCoin(AMOUNT, MATRIX_SHARE_COLOR),
+    nonce: coinNonce,
+  });
+const MATRIX_LATER_TX = { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n };
+
 const startMatrixTronWithdraw = (
   contract: Contract<VaultPrivateState>,
   ctx: CircuitContext<VaultPrivateState>,
@@ -6254,8 +6295,43 @@ const CONCURRENT_STARTS_CASES: ConcurrentStartsCase[] = [
       startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
         ...MATRIX_TRON_WITHDRAW,
         inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
-        tronTx: { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n },
+        tronTx: MATRIX_LATER_TX,
       }),
+  },
+  {
+    name: "startTronApprove, two different Tron approvals by the deployer",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
+    second: (contract, ctx) => contract.circuits.startTronApprove(ctx, 901n, MATRIX_LATER_TX),
+  },
+  {
+    name: "startTronSupply, two different Tron deposits by the supplier and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronSupply(
+        contract,
+        strangerContext("startTronSupply", ctx),
+        901n,
+        MATRIX_LATER_TX,
+        bytes(32, 0x0d),
+      ),
+  },
+  {
+    name: "startTronRedeem, two different Tron redeems by the redeemer and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronRedeem(
+        contract,
+        strangerContext("startTronRedeem", ctx),
+        901n,
+        MATRIX_LATER_TX,
+        bytes(32, 0x0d),
+      ),
   },
 ];
 
@@ -6291,6 +6367,42 @@ const IDENTICAL_TRON_STARTS_CASES: IdenticalTronStartsCase[] = [
         inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
         coin: { ...MATRIX_TRON_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
       }),
+  },
+  {
+    name: "startTronApprove, twice by the deployer",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
+    second: (contract, ctx) =>
+      contract.circuits.startTronApprove(ctx, 901n, MATRIX_TRON_WITHDRAW.tronTx),
+  },
+  {
+    name: "startTronSupply, by the supplier and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronSupply(
+        contract,
+        strangerContext("startTronSupply", ctx),
+        901n,
+        MATRIX_TRON_WITHDRAW.tronTx,
+        bytes(32, 0x0d),
+      ),
+  },
+  {
+    name: "startTronRedeem, by the redeemer and a stranger",
+    arrange: withMatrixLendPair,
+    first: (contract, ctx) =>
+      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
+    second: (contract, ctx) =>
+      startMatrixTronRedeem(
+        contract,
+        strangerContext("startTronRedeem", ctx),
+        901n,
+        MATRIX_TRON_WITHDRAW.tronTx,
+        bytes(32, 0x0d),
+      ),
   },
 ];
 
@@ -6519,7 +6631,12 @@ const DEFAULT_APPROVE_GAS_LIMIT = 200_000n;
 const DEFAULT_SWAP_GAS_LIMIT = 700_000n;
 const DEFAULT_SUPPLY_GAS_LIMIT = 500_000n;
 const DEFAULT_REDEEM_GAS_LIMIT = 500_000n;
-const DEFAULT_TRON_FEE_LIMIT = 100_000_000n;
+const DEFAULT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
+  withdraw: 100_000_000n,
+  approve: 50_000_000n,
+  supply: 150_000_000n,
+  redeem: 150_000_000n,
+};
 
 const NEW_MAX_FEE_PER_GAS = 750_000_000_000n;
 const NEW_MAX_PRIORITY_FEE_PER_GAS = 3_000_000_000n;
@@ -6528,7 +6645,12 @@ const NEW_APPROVE_GAS_LIMIT = 122_000n;
 const NEW_SWAP_GAS_LIMIT = 733_000n;
 const NEW_SUPPLY_GAS_LIMIT = 544_000n;
 const NEW_REDEEM_GAS_LIMIT = 555_000n;
-const NEW_TRON_FEE_LIMIT = 66_000_000n;
+const NEW_TRON_FEE_LIMITS: VaultTronFeeLimits = {
+  withdraw: 66_000_000n,
+  approve: 67_000_000n,
+  supply: 68_000_000n,
+  redeem: 69_000_000n,
+};
 
 interface GasParamArgs {
   maxFeePerGas: bigint;
@@ -6538,7 +6660,7 @@ interface GasParamArgs {
   swapGasLimit: bigint;
   supplyGasLimit: bigint;
   redeemGasLimit: bigint;
-  tronFeeLimit: bigint;
+  tronFeeLimits: VaultTronFeeLimits;
 }
 
 const NEW_GAS_PARAMS: GasParamArgs = {
@@ -6549,7 +6671,7 @@ const NEW_GAS_PARAMS: GasParamArgs = {
   swapGasLimit: NEW_SWAP_GAS_LIMIT,
   supplyGasLimit: NEW_SUPPLY_GAS_LIMIT,
   redeemGasLimit: NEW_REDEEM_GAS_LIMIT,
-  tronFeeLimit: NEW_TRON_FEE_LIMIT,
+  tronFeeLimits: NEW_TRON_FEE_LIMITS,
 };
 
 const setGasParams = (
@@ -6566,7 +6688,7 @@ const setGasParams = (
     args.swapGasLimit,
     args.supplyGasLimit,
     args.redeemGasLimit,
-    args.tronFeeLimit,
+    args.tronFeeLimits,
   );
 
 const envelopeOf = (
@@ -6825,7 +6947,7 @@ describe("gas parameters: initialise defaults", () => {
     expect(state.vaultGasLimits.swap).toBe(DEFAULT_SWAP_GAS_LIMIT);
     expect(state.vaultGasLimits.supply).toBe(DEFAULT_SUPPLY_GAS_LIMIT);
     expect(state.vaultGasLimits.redeem).toBe(DEFAULT_REDEEM_GAS_LIMIT);
-    expect(state.vaultTronFeeLimit).toBe(DEFAULT_TRON_FEE_LIMIT);
+    expect(state.vaultTronFeeLimits).toEqual(DEFAULT_TRON_FEE_LIMITS);
   });
 
   it("the default cap clears the highest base fee of the last year", async () => {
@@ -6884,7 +7006,7 @@ describe("setGasParams", () => {
     expect(state.vaultGasLimits.swap).toBe(NEW_SWAP_GAS_LIMIT);
     expect(state.vaultGasLimits.supply).toBe(NEW_SUPPLY_GAS_LIMIT);
     expect(state.vaultGasLimits.redeem).toBe(NEW_REDEEM_GAS_LIMIT);
-    expect(state.vaultTronFeeLimit).toBe(NEW_TRON_FEE_LIMIT);
+    expect(state.vaultTronFeeLimits).toEqual(NEW_TRON_FEE_LIMITS);
   });
 
   it("is repeatable: the fee envelope tracks the market, unlike one-shot initialise", async () => {
@@ -6907,8 +7029,46 @@ describe("setGasParams", () => {
     ["a zero supply gas limit", { supplyGasLimit: 0n }, /Gas limit must be positive/],
     ["a zero redeem gas limit", { redeemGasLimit: 0n }, /Gas limit must be positive/],
     ["a zero fee cap", { maxFeePerGas: 0n }, /maxFeePerGas must be positive/],
-    ["a zero Tron fee limit", { tronFeeLimit: 0n }, /Tron fee limit must be positive/],
-    ["a Tron fee limit past int64", { tronFeeLimit: 2n ** 63n }, /Tron fee limit exceeds int64/],
+    [
+      "a zero Tron withdraw fee limit",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, withdraw: 0n } },
+      /Tron fee limit must be positive/,
+    ],
+    [
+      "a zero Tron approve fee limit",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, approve: 0n } },
+      /Tron fee limit must be positive/,
+    ],
+    [
+      "a zero Tron supply fee limit",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, supply: 0n } },
+      /Tron fee limit must be positive/,
+    ],
+    [
+      "a zero Tron redeem fee limit",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, redeem: 0n } },
+      /Tron fee limit must be positive/,
+    ],
+    [
+      "a Tron withdraw fee limit past int64",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, withdraw: 2n ** 63n } },
+      /Tron fee limit exceeds int64/,
+    ],
+    [
+      "a Tron approve fee limit past int64",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, approve: 2n ** 63n } },
+      /Tron fee limit exceeds int64/,
+    ],
+    [
+      "a Tron supply fee limit past int64",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, supply: 2n ** 63n } },
+      /Tron fee limit exceeds int64/,
+    ],
+    [
+      "a Tron redeem fee limit past int64",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, redeem: 2n ** 63n } },
+      /Tron fee limit exceeds int64/,
+    ],
     [
       "a tip above the cap",
       { maxFeePerGas: 1_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n },
