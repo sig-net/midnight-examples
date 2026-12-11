@@ -21,10 +21,12 @@ import {
   type TronFunder,
   waitForTronTransaction,
 } from "./tron-http.ts";
+import { appendDeployedTronContract } from "./tron-setup.ts";
 
 /**
  * Deploy SunSwap V3 and a pool of `TRON_USDT_ADDRESS` and `TRC20_ADDRESS` at the fee tier
- * {@link SWAP_POOL_FEE}, with the funder's liquidity, as `TRON_SUNSWAP_ROUTER`, unless one is set.
+ * {@link SWAP_POOL_FEE}, with the funder's liquidity, as `TRON_SUNSWAP_ROUTER`, unless one is set,
+ * and append a deployed one to `.env`.
  * The funder must hold 10^12 base units of each token.
  *
  * @param env - The suite's env accumulator.
@@ -105,6 +107,7 @@ export async function ensureSunswapRouter(env: NodeJS.ProcessEnv): Promise<void>
 
   env.TRON_SUNSWAP_ROUTER = `0x${bytesToHex(router)}`;
   console.log(`deployed SunSwap V3 with TRON_SUNSWAP_ROUTER=${env.TRON_SUNSWAP_ROUTER}`);
+  appendDeployedTronContract(env, "TRON_SUNSWAP_ROUTER");
 }
 
 /** The fee tier of the test pool, in hundredths of a basis point. */
