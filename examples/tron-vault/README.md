@@ -142,8 +142,8 @@ manifest that names `0.27.0-rc.9` to the published version, and run
 
 The e2e specs run against the local Docker stack: a Midnight node, indexer and
 proof server, and a Tron dev chain, with no EVM chain.
-They need a fakenet image that attests an expired Tron request unviable, which
-the image `docker-compose.yaml` defaults to does not. Until one is published,
+They need a fakenet image that signs at key version 2, which the image
+`docker-compose.yaml` defaults to does not. Until one is published,
 build it from the root of a checkout of the `bernard/tron-key-v2` branch of
 sig-net/solana-signet-program, and pass it as `FAKENET_IMAGE`, which
 `docker-compose.yaml` reads:
@@ -166,8 +166,7 @@ responder untouched until those values change.
 `docker inspect -f '{{.Config.Image}}' fakenet-responder` prints the image it
 runs.
 The `tron-vault-test` CI job waits on both: a published SDK version that carries
-the vendored build, and a published fakenet image that attests an expired Tron
-request unviable.
+the vendored build, and a published fakenet image that signs at key version 2.
 The setup also compiles the contract with proving keys and deploys the signer,
 the responder and the vault. On Tron it deploys a USDT-like test TRC-20, whose
 `transfer` returns false and which `initialise` seals as the USDT address, a
