@@ -19,6 +19,7 @@ import {
 import {
   feeRecipientEncryptionMapping,
   newInputIndex,
+  pureCircuits,
   queuedRequestIndex,
   readVaultLedger,
   VAULT_PRIVATE_STATE_ID,
@@ -52,9 +53,12 @@ export interface StartTronSwapOptions extends TronWindowOptions {
   readonly tokenAddressOut: Uint8Array;
   /** The SunSwap pool fee tier of the swapped pair. */
   readonly fee: bigint;
-  /** The exact bought amount the swap mints. */
+  /** The exact bought amount the swap mints, in the bought token's coin units. */
   readonly amountOut: bigint;
-  /** The most sold token the swap spends; the unspent input returns as change. */
+  /**
+   * The most sold token the swap spends, in the sold token's coin units; the unspent
+   * input returns as change.
+   */
   readonly amountInMaximum: bigint;
 }
 
@@ -92,7 +96,7 @@ export async function queueTronSwap(
   const feeLimit = state.vaultTronFeeLimits.swap;
   console.log(`vault contract:    ${context.vaultContractAddress}`);
   console.log(`Tron owner:        ${tron.tronVaultAddress.base58}`);
-  console.log(`swap fee:          ${String(fee)} base units`);
+  console.log(`swap fee:          ${String(fee)} coin units`);
   console.log(`Tron fee limit:    ${String(feeLimit)} sun`);
 
   const coin = {
@@ -132,8 +136,11 @@ export async function queueTronSwap(
   );
   const outIndex = queuedRequestIndex(queuedState, inIndex);
   const stored = queuedState.tronSwapArgsMap.lookup(inIndex);
+  const tokenOut = vaultTronTokenConfig(queuedState, options.tokenAddressOut);
   // The record `sendTronSwap` stores: `exactOutputSingle` on the pinned router under the
-  // window and fee limit the start stored, both read back from its args.
+  // window and fee limit the start stored, both read back from its args. The amounts are
+  // the request's coin units scaled to base units by each token's factor, as the circuit
+  // does.
   const requestId = requestIdHex(
     calculateRequestId(
       tronVaultRequestRecord(context, TRON_SWAP_MPC_ROUTING, {
@@ -151,8 +158,8 @@ export async function queueTronSwap(
               numericAbiWord(options.fee),
               evmAddressAbiWord(state.vaultEvmAddress),
               numericAbiWord(TRON_INT64_MAX),
-              numericAbiWord(options.amountOut),
-              numericAbiWord(options.amountInMaximum),
+              numericAbiWord(pureCircuits.tronBaseOfUnits(options.amountOut, tokenOut.factor)),
+              numericAbiWord(pureCircuits.tronBaseOfUnits(options.amountInMaximum, tokenIn.factor)),
               numericAbiWord(0n),
             ],
           },

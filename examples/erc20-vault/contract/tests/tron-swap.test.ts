@@ -95,6 +95,13 @@ const FEE_RECIPIENT_CPK = bytes(32, 0xfe);
 const ERC20_APPROVE_SELECTOR = new Uint8Array([0x09, 0x5e, 0xa7, 0xb3]);
 const SUNSWAP_EXACT_OUTPUT_SINGLE_SELECTOR = new Uint8Array([0xdb, 0x3e, 0x21, 0x98]);
 const UNSHIFTED_FACTOR = 1n;
+const TRC20_SHIFTED = bytes(20, 0x7c);
+const SHIFTED_FACTOR = 10n ** 3n;
+const SHIFTED_FEES = { withdraw: 91n, swap: 97n, supply: 101n, redeem: 103n };
+const SHIFTED_COLOR = hexToBytes(
+  rawTokenType(pureCircuits.tronCoinColour(TRC20_SHIFTED, SHIFTED_FACTOR), VAULT_ADDRESS),
+);
+const SHIFTED_MINT_KEY = bytesToHex(pureCircuits.tronCoinColour(TRC20_SHIFTED, SHIFTED_FACTOR));
 
 const DEFAULT_TRON_FEE_LIMITS = {
   withdraw: 100_000_000n,
@@ -288,6 +295,14 @@ const deployInitialisedWith = async (sunswapRouter: Uint8Array) => {
 };
 
 const deployInitialised = () => deployInitialisedWith(SUNSWAP_ROUTER);
+
+const deployShifted = async () => {
+  const { contract, ctx } = await deployInitialised();
+  const next = (
+    await contract.circuits.addAllowedTronToken(ctx, TRC20_SHIFTED, SHIFTED_FEES, SHIFTED_FACTOR)
+  ).context;
+  return { contract, ctx: next };
+};
 
 const flush = async (
   contract: Contract<VaultPrivateState>,
@@ -598,6 +613,11 @@ const TRON_APPROVE_REJECTION_CASES: TronApproveRejectionCase[] = [
     name: "the zero address",
     args: { ...VALID_TRON_APPROVE, tokenAddress: ZERO_ADDRESS },
     throws: /TRC-20 address cannot be zero/,
+  },
+  {
+    name: "an unlisted TRC-20",
+    args: { ...VALID_TRON_APPROVE, tokenAddress: UNLISTED_TRC20 },
+    throws: /TRC-20 not allowed/,
   },
   {
     name: "an expiration equal to the timestamp",
@@ -1130,6 +1150,114 @@ describe("Tron swap round-trip", () => {
     await expect(contract.circuits.sendTronSwap(queued, outIndex)).rejects.toThrow(
       /Request not flushed/,
     );
+  });
+});
+
+describe("Tron swap with a shifted token", () => {
+  it("scales calldata to base units and accepts the listing colour for a shifted input", async () => {
+    const { contract, ctx } = await deployShifted();
+    const args: TronSwapCallArgs = {
+      ...VALID_TRON_SWAP,
+      swap: { ...VALID_TRON_SWAP.swap, tokenAddressIn: TRC20_SHIFTED },
+      coin: tronCoin(SWAP_AMOUNT_IN_MAX + SHIFTED_FEES.swap, SHIFTED_COLOR),
+    };
+    const { context: sent, requestId } = await tronSwap(contract, ctx, args);
+    const record = first(ledgerOf(sent).bidirectionalTronSwapMap, "Tron swap request")[1];
+    expect(record.txParams.calldata.value.words[5]).toEqual(numericAbiWord(SWAP_AMOUNT_OUT));
+    expect(record.txParams.calldata.value.words[6]).toEqual(
+      numericAbiWord(SWAP_AMOUNT_IN_MAX * SHIFTED_FACTOR),
+    );
+    expect(requestIdHex(requestId)).toHaveLength(64);
+  });
+
+  it("mints the bought amount exact under a shifted output colour", async () => {
+    const { contract, ctx } = await deployShifted();
+    const args: TronSwapCallArgs = {
+      ...VALID_TRON_SWAP,
+      swap: { ...VALID_TRON_SWAP.swap, tokenAddressOut: TRC20_SHIFTED },
+    };
+    const { context: sent, requestId } = await tronSwap(contract, ctx, args);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(
+        MPC_RESPONSE_SECRET,
+        requestId,
+        OutputKind.executed,
+        OUTPUT_SWAP,
+        TRON_ATTESTED_HEIGHT,
+      ),
+    );
+    const next = (
+      await contract.circuits.completeTronSwap(
+        attested,
+        requestId,
+        OUTPUT_SWAP,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      )
+    ).context;
+    expect(new Map(shieldedMintsSince(attested, next))).toEqual(
+      new Map([
+        [SHIFTED_MINT_KEY, SWAP_AMOUNT_OUT],
+        [TRON_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX - SWAP_AMOUNT_IN_SPENT],
+      ]),
+    );
+  });
+
+  it("floors change to input coin units, leaving dust below one unit", async () => {
+    const { contract, ctx } = await deployShifted();
+    const spentUnits = 1_000n;
+    const spentBase = spentUnits * SHIFTED_FACTOR + 503n;
+    const args: TronSwapCallArgs = {
+      ...VALID_TRON_SWAP,
+      swap: { ...VALID_TRON_SWAP.swap, tokenAddressIn: TRC20_SHIFTED },
+      coin: tronCoin(SWAP_AMOUNT_IN_MAX + SHIFTED_FEES.swap, SHIFTED_COLOR),
+    };
+    const { context: sent, requestId } = await tronSwap(contract, ctx, args);
+    const output = swapOutput(spentBase);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, output, TRON_ATTESTED_HEIGHT),
+    );
+    const next = (
+      await contract.circuits.completeTronSwap(
+        attested,
+        requestId,
+        output,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      )
+    ).context;
+    expect(new Map(shieldedMintsSince(attested, next))).toEqual(
+      new Map([
+        [TRON_TOKEN_OUT_MINT_KEY, SWAP_AMOUNT_OUT],
+        [SHIFTED_MINT_KEY, SWAP_AMOUNT_IN_MAX - spentUnits],
+      ]),
+    );
+  });
+
+  it.each([
+    [
+      "its unshifted colour",
+      hexToBytes(
+        rawTokenType(pureCircuits.vaultTronTokenDomainSeparator(TRC20_SHIFTED), VAULT_ADDRESS),
+      ),
+    ],
+    [
+      "its colour at another factor",
+      hexToBytes(rawTokenType(pureCircuits.tronCoinColour(TRC20_SHIFTED, 10n), VAULT_ADDRESS)),
+    ],
+  ])("refuses a shifted input coin in %s", async (_name, colour) => {
+    const { contract, ctx } = await deployShifted();
+    await expect(
+      queueTronSwap(contract, ctx, {
+        ...VALID_TRON_SWAP,
+        swap: { ...VALID_TRON_SWAP.swap, tokenAddressIn: TRC20_SHIFTED },
+        coin: tronCoin(SWAP_AMOUNT_IN_MAX + SHIFTED_FEES.swap, colour),
+      }),
+    ).rejects.toThrow(/Coin is not the vault token for tokenAddressIn/);
   });
 });
 

@@ -2517,6 +2517,7 @@ export circuit startTronApproveRouter(
   requireDeployer();
   assert(sunswapRouter as Field != 0 as Field, "SunSwap router not set");
   assert(tokenAddress as Field != 0 as Field, "TRC-20 address cannot be zero");
+  requireTronTokenAllowed(tokenAddress);
 
   const disclosedIndex = disclose(inIndex);
   assert(
@@ -2597,7 +2598,10 @@ export circuit completeTronApprove(requestId: RequestId, serializedOutput: Bytes
 // -- Tron swap ------------------------------------------------------------------------
 // exactOutputSingle on the pinned SunSwap router, signed by the MPC with the vault's
 // own Tron account under the vault's swap fee limit. Exact-output, so completeTronSwap
-// mints amountOut plus the unspent input as change.
+// mints amountOut plus the unspent input as change. Requests carry coin units;
+// calldata carries units·factor. The attested spend comes back floored to input
+// coin units, so the vault never mints more than its Tron account holds; the
+// remainder, under one coin unit per request, stays in that account.
 
 export ledger sunswapRouter: Bytes<20>;
 
@@ -2605,7 +2609,9 @@ export struct TronSwapRequest {
   tokenAddressIn: Bytes<20>;
   tokenAddressOut: Bytes<20>;
   fee: Uint<128>;
+  // In tokenAddressOut coin units.
   amountOut: Uint<128>;
+  // In tokenAddressIn coin units.
   amountInMaximum: Uint<128>;
 }
 
@@ -2659,6 +2665,8 @@ circuit tronSupplyArgsHash(args: TronSupplyArgs): Bytes<32> {
 }
 
 circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTriggerSmartContractTxParams<8>, 38, 0> {
+  const factorIn = tronTokenConfig(args.request.tokenAddressIn).factor;
+  const factorOut = tronTokenConfig(args.request.tokenAddressOut).factor;
   const calldata = EvmCalldata<8> {
     selector: Bytes [0xdb, 0x3e, 0x21, 0x98],
     noWords: 8 as Uint<16>,
@@ -2668,8 +2676,8 @@ circuit tronSwapEvent(args: TronSwapArgs): SignBidirectionalEventV1<TronTriggerS
       numericAbiWord(args.request.fee),
       evmAddressAbiWord(vaultEvmAddress),
       numericAbiWord(tronInt64Max()),
-      numericAbiWord(args.request.amountOut),
-      numericAbiWord(args.request.amountInMaximum),
+      numericAbiWord(tronBaseOfUnits(args.request.amountOut as Uint<64>, factorOut)),
+      numericAbiWord(tronBaseOfUnits(args.request.amountInMaximum as Uint<64>, factorIn)),
       numericAbiWord(0 as Uint<128>),
     ]
   };
@@ -2720,7 +2728,8 @@ export circuit startTronSwap(
     "Index already in use"
   );
 
-  const fee = tronTokenConfig(tronSwapRequest.tokenAddressIn).fees.swap;
+  const config = tronTokenConfig(tronSwapRequest.tokenAddressIn);
+  const fee = config.fees.swap;
   const args = disclose(TronSwapArgs {
     request: tronSwapRequest,
     tx: TronTxFields {
@@ -2738,16 +2747,16 @@ export circuit startTronSwap(
   assert(!openTronRequestIds.member(swapRequestId), "Identical request in flight");
   openTronRequestIds.insert(swapRequestId);
 
-  const domainSeparator = vaultTronTokenDomainSeparator(disclose(tronSwapRequest.tokenAddressIn));
+  const colour = config.colour;
   assert(
-    coin.color == tokenType(domainSeparator, kernel.self()),
+    coin.color == tokenType(colour, kernel.self()),
     "Coin is not the vault token for tokenAddressIn"
   );
   assert(
     coin.value == (tronSwapRequest.amountInMaximum + fee) as Uint<128>,
     "Coin value must equal amountInMaximum plus fee"
   );
-  takeFee(domainSeparator, coin, fee);
+  takeFee(colour, coin, fee);
 
   tronSwapArgsMap.insert(disclosedIndex, args);
   inputRequestBuffer.insert(disclosedIndex, disclose(RequestBufferEntry {
@@ -2786,11 +2795,12 @@ export circuit sendTronSwap(outIndex: Bytes<32>): [] {
 }
 
 // Settles a Tron swap on any verdict. Executed: checks the output against the
-// attestation, then mints the exact amountOut plus the unspent input as change. Failed
-// or unviable: the router moved nothing, so the surrendered amountInMaximum is
-// re-minted, and serializedOutput is ignored. The fee is kept either way. Either mint
-// goes to the caller. Swapper-gated, one settle per request. mintNonce and changeNonce
-// are caller-chosen and must be random, else no hiding property is guaranteed.
+// attestation, then mints the exact amountOut plus the unspent input as change, floored
+// to input coin units. Failed or unviable: the router moved nothing, so the surrendered
+// amountInMaximum is re-minted, and serializedOutput is ignored. The fee is kept either
+// way. Either mint goes to the caller. Swapper-gated, one settle per request. mintNonce
+// and changeNonce are caller-chosen and must be random, else no hiding property is
+// guaranteed.
 export circuit completeTronSwap(
   requestId: RequestId,
   serializedOutput: Bytes<32>,
@@ -2816,23 +2826,30 @@ export circuit completeTronSwap(
       "Output does not match the attestation"
     );
     assert(changeNonce != mintNonce, "changeNonce must differ from mintNonce");
+    const configOut = tronTokenConfig(args.request.tokenAddressOut);
+    const configIn = tronTokenConfig(args.request.tokenAddressIn);
     mintShieldedToken(
-      vaultTronTokenDomainSeparator(args.request.tokenAddressOut),
+      configOut.colour,
       args.request.amountOut as Uint<64>,
       disclose(mintNonce),
       recipient
     );
-    const amountIn = swapAmountIn(output);
+    const amountInBase = checkedTruncationU128(output);
+    const spentUnits = tronUnitsOfBaseFloor(
+      amountInBase,
+      configIn.factor,
+      disclose(unitsOfBase(amountInBase, configIn.factor))
+    );
     mintShieldedToken(
-      vaultTronTokenDomainSeparator(args.request.tokenAddressIn),
-      (args.request.amountInMaximum - amountIn) as Uint<64>,
+      configIn.colour,
+      (args.request.amountInMaximum - spentUnits) as Uint<64>,
       disclose(changeNonce),
       recipient
     );
   }
   if (outcomeRefunds(record.outputKind)) {
     mintShieldedToken(
-      vaultTronTokenDomainSeparator(args.request.tokenAddressIn),
+      tronTokenConfig(args.request.tokenAddressIn).colour,
       args.request.amountInMaximum as Uint<64>,
       disclose(mintNonce),
       recipient

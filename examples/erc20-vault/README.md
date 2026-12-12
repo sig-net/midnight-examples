@@ -126,6 +126,7 @@ of its call:
 |---|---|---|
 | `withdraw` | 100 TRX | a TRC-20 transfer |
 | `approve` | 50 TRX | ~34k energy for a USDT approve |
+| `swap` | 300 TRX | a SunSwap V3 exactOutputSingle swap |
 | `supply` | 150 TRX | ~397k energy for a JustLend V2 USDT vault deposit |
 | `redeem` | 150 TRX | ~395k energy for a JustLend V2 USDT vault redeem |
 
@@ -220,8 +221,15 @@ answer is the earlier one, at or below its `lastSeen`, so it settles as
 unviable and is refunded, fee kept.
 
 Each swap may burn at most `vaultTronFeeLimits.swap` (300 TRX from
-`initialise`) and each approval `vaultTronFeeLimits.approve` (100 TRX), both
+`initialise`) and each approval `vaultTronFeeLimits.approve` (50 TRX), both
 in sun, reset with `setGasParams` and copied by each request at its start.
+
+Requests carry coin units and calldata carries base units, as everywhere on
+Tron: `amountOut` and `amountInMaximum` are coin units of the bought and sold
+tokens, scaled by each token's factor on the way to the router. The attested
+spend comes back floored to sold coin units, so the vault never mints more
+than its Tron account holds; the remainder, under one coin unit per swap,
+stays in that account.
 
 The four starts whose EVM transaction the vault's own account pays for
 (`startWithdraw`, `startSwap`, `startSupply`, `startRedeem`) take a flat,
