@@ -226,9 +226,10 @@ in sun, reset with `setGasParams` and copied by each request at its start.
 
 Requests carry coin units and calldata carries base units, as everywhere on
 Tron: `amountOut` and `amountInMaximum` are coin units of the bought and sold
-tokens, scaled by each token's factor on the way to the router. The attested
-spend comes back floored to sold coin units, so the vault never mints more
-than its Tron account holds; the remainder, under one coin unit per swap,
+tokens, scaled by each token's factor on the way to the router. The change is
+the scaled cap minus the base spend, floored to sold coin units: flooring the
+spend first would understate it and over-mint change. The vault never mints
+more than its Tron account holds; the remainder, under one coin unit per swap,
 stays in that account.
 
 The four starts whose EVM transaction the vault's own account pays for

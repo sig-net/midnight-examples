@@ -2795,8 +2795,10 @@ export circuit sendTronSwap(outIndex: Bytes<32>): [] {
 }
 
 // Settles a Tron swap on any verdict. Executed: checks the output against the
-// attestation, then mints the exact amountOut plus the unspent input as change, floored
-// to input coin units. Failed or unviable: the router moved nothing, so the surrendered
+// attestation, then mints the exact amountOut plus the unspent input as change. The
+// change is floored to input coin units after subtracting the base spend from the
+// scaled cap: flooring the spend first would understate it and over-mint change by up
+// to one coin unit. Failed or unviable: the router moved nothing, so the surrendered
 // amountInMaximum is re-minted, and serializedOutput is ignored. The fee is kept either
 // way. Either mint goes to the caller. Swapper-gated, one settle per request. mintNonce
 // and changeNonce are caller-chosen and must be random, else no hiding property is
@@ -2835,14 +2837,19 @@ export circuit completeTronSwap(
       recipient
     );
     const amountInBase = checkedTruncationU128(output);
-    const spentUnits = tronUnitsOfBaseFloor(
-      amountInBase,
+    const maximumBase = tronBaseOfUnits(args.request.amountInMaximum as Uint<64>, configIn.factor);
+    assert(amountInBase <= maximumBase, "Amount spent exceeds amountInMaximum");
+    // The spend stays in base units through the subtraction: flooring it first would
+    // understate the spend and over-mint change. The floor applies to the change.
+    const changeUntruncated = (maximumBase - amountInBase) as Uint<128>;
+    const changeAmount = tronUnitsOfBaseFloor(
+      changeUntruncated,
       configIn.factor,
-      disclose(unitsOfBase(amountInBase, configIn.factor))
+      disclose(unitsOfBase(changeUntruncated, configIn.factor))
     );
     mintShieldedToken(
       configIn.colour,
-      (args.request.amountInMaximum - spentUnits) as Uint<64>,
+      changeAmount,
       disclose(changeNonce),
       recipient
     );

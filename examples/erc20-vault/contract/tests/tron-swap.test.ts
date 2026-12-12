@@ -1205,7 +1205,7 @@ describe("Tron swap with a shifted token", () => {
     );
   });
 
-  it("floors change to input coin units, leaving dust below one unit", async () => {
+  it("floors change after subtracting the base spend, leaving dust below one unit", async () => {
     const { contract, ctx } = await deployShifted();
     const spentUnits = 1_000n;
     const spentBase = spentUnits * SHIFTED_FACTOR + 503n;
@@ -1230,12 +1230,33 @@ describe("Tron swap with a shifted token", () => {
         CHANGE_NONCE,
       )
     ).context;
+    // The cap scaled back up minus the base spend, floored: flooring the spend
+    // first would overstate change by one coin unit here.
     expect(new Map(shieldedMintsSince(attested, next))).toEqual(
       new Map([
         [TRON_TOKEN_OUT_MINT_KEY, SWAP_AMOUNT_OUT],
-        [SHIFTED_MINT_KEY, SWAP_AMOUNT_IN_MAX - spentUnits],
+        [SHIFTED_MINT_KEY, SWAP_AMOUNT_IN_MAX - spentUnits - 1n],
       ]),
     );
+  });
+
+  it("refuses an attested spend above the scaled cap", async () => {
+    const { contract, ctx } = await deployShifted();
+    const args: TronSwapCallArgs = {
+      ...VALID_TRON_SWAP,
+      swap: { ...VALID_TRON_SWAP.swap, tokenAddressIn: TRC20_SHIFTED },
+      coin: tronCoin(SWAP_AMOUNT_IN_MAX + SHIFTED_FEES.swap, SHIFTED_COLOR),
+    };
+    const { context: sent, requestId } = await tronSwap(contract, ctx, args);
+    const output = swapOutput(SWAP_AMOUNT_IN_MAX * SHIFTED_FACTOR + 1n);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, output, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.completeTronSwap(attested, requestId, output, MINT_NONCE, CHANGE_NONCE),
+    ).rejects.toThrow(/Amount spent exceeds amountInMaximum/);
   });
 
   it.each([
