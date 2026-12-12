@@ -106,6 +106,15 @@ export const REDEEM_MPC_ROUTING: VaultMpcRouting = {
 };
 
 /**
+ * The routing of a Tron swap event: {@link SWAP_MPC_ROUTING}’s fields with the MPC’s
+ * Tron routing key as the execution destination.
+ */
+export const TRON_SWAP_MPC_ROUTING: VaultMpcRouting = {
+  ...SWAP_MPC_ROUTING,
+  executionDest: pureCircuits.tronCaip2Id(),
+};
+
+/**
  * The routing of a Tron supply event: {@link SUPPLY_MPC_ROUTING}'s fields with the MPC's
  * Tron routing key as the execution destination.
  */

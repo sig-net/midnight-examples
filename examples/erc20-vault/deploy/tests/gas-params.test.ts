@@ -23,6 +23,7 @@ const CURRENT: VaultGasParams = {
   tronFeeLimits: {
     withdraw: 100_000_000n,
     approve: 50_000_000n,
+    swap: 300_000_000n,
     supply: 150_000_000n,
     redeem: 150_000_000n,
   },
@@ -63,6 +64,7 @@ describe("resolveVaultGasParams", () => {
         VAULT_GAS_LIMIT_REDEEM: "5",
         VAULT_TRON_FEE_LIMIT_WITHDRAW: "6",
         VAULT_TRON_FEE_LIMIT_APPROVE: "7",
+        VAULT_TRON_FEE_LIMIT_SWAP: "8",
         VAULT_TRON_FEE_LIMIT_SUPPLY: "10",
         VAULT_TRON_FEE_LIMIT_REDEEM: "11",
       },
@@ -70,7 +72,7 @@ describe("resolveVaultGasParams", () => {
         maxFeePerGas: 9n,
         maxPriorityFeePerGas: 8n,
         gasLimits: { withdraw: 1n, approve: 2n, swap: 3n, supply: 4n, redeem: 5n },
-        tronFeeLimits: { withdraw: 6n, approve: 7n, supply: 10n, redeem: 11n },
+        tronFeeLimits: { withdraw: 6n, approve: 7n, swap: 8n, supply: 10n, redeem: 11n },
       },
     },
     {
@@ -82,17 +84,34 @@ describe("resolveVaultGasParams", () => {
       },
     },
     {
+      name: "replaces only the Tron swap fee limit",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "500000000" },
+      expected: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, swap: 500_000_000n } },
+    },
+    {
+      name: "keeps a Tron fee limit whose variable is blank",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "" },
+      expected: CURRENT,
+    },
+    {
       name: "accepts the widest limit and fee the circuit takes",
       env: {
         VAULT_GAS_LIMIT_SWAP: "18446744073709551615",
         VAULT_MAX_FEE_PER_GAS: "340282366920938463463374607431768211455",
+        VAULT_TRON_FEE_LIMIT_WITHDRAW: "9223372036854775807",
+        VAULT_TRON_FEE_LIMIT_SWAP: "9223372036854775807",
         VAULT_TRON_FEE_LIMIT_REDEEM: "9223372036854775807",
       },
       expected: {
         ...CURRENT,
         maxFeePerGas: 2n ** 128n - 1n,
         gasLimits: { ...CURRENT.gasLimits, swap: 2n ** 64n - 1n },
-        tronFeeLimits: { ...CURRENT.tronFeeLimits, redeem: 2n ** 63n - 1n },
+        tronFeeLimits: {
+          ...CURRENT.tronFeeLimits,
+          withdraw: 2n ** 63n - 1n,
+          swap: 2n ** 63n - 1n,
+          redeem: 2n ** 63n - 1n,
+        },
       },
     },
   ])("$name", ({ env, expected }) => {
@@ -145,6 +164,17 @@ describe("resolveVaultGasParams", () => {
         "VAULT_TRON_FEE_LIMIT_WITHDRAW must be at most 9223372036854775807, got 9223372036854775808.",
     },
     {
+      name: "refuses a zero Tron approve fee limit",
+      env: { VAULT_TRON_FEE_LIMIT_APPROVE: "0" },
+      error: 'VAULT_TRON_FEE_LIMIT_APPROVE must be a positive integer, got "0".',
+    },
+    {
+      name: "refuses a Tron swap fee limit wider than int64",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "9223372036854775808" },
+      error:
+        "VAULT_TRON_FEE_LIMIT_SWAP must be at most 9223372036854775807, got 9223372036854775808.",
+    },
+    {
       name: "refuses a priority fee above the total fee it is set with",
       env: { VAULT_MAX_FEE_PER_GAS: "5", VAULT_MAX_PRIORITY_FEE_PER_GAS: "6" },
       error: "VAULT_MAX_PRIORITY_FEE_PER_GAS (6) cannot exceed VAULT_MAX_FEE_PER_GAS (5).",
@@ -165,8 +195,8 @@ describe("formatVaultGasParams", () => {
     expect(formatVaultGasParams(CURRENT)).toBe(
       "max fee 150000000000 wei, max priority fee 1000000000 wei, gas limits " +
         "withdraw 100000, approve 100000, swap 700000, supply 500000, redeem 500000, " +
-        "Tron fee limits withdraw 100000000, approve 50000000, supply 150000000, " +
-        "redeem 150000000 sun",
+        "Tron fee limits withdraw 100000000, approve 50000000, swap 300000000, " +
+        "supply 150000000, redeem 150000000 sun",
     );
   });
 });
@@ -228,6 +258,11 @@ describe("sameGasParams", () => {
     {
       name: "tells a different Tron approve fee limit apart",
       other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, approve: 100_000_001n } },
+      expected: false,
+    },
+    {
+      name: "tells a different Tron swap fee limit apart",
+      other: { ...CURRENT, tronFeeLimits: { ...CURRENT.tronFeeLimits, swap: 300_000_001n } },
       expected: false,
     },
     {
