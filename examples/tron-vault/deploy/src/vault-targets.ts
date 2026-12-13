@@ -104,7 +104,7 @@ export function resolveAllowedTokens(env: Record<string, string | undefined>): r
   for (const entry of listed.split(",")) {
     const trimmed = entry.trim();
     if (trimmed === "") continue;
-    const bytes = address20Bytes(trimmed);
+    const bytes = tronAddressVariableBytes("TRON_ALLOWED_TOKENS", trimmed);
     if (bytes.every((byte) => byte === 0)) {
       throw new Error("TRON_ALLOWED_TOKENS lists the zero address, which the vault never allows.");
     }
@@ -143,7 +143,7 @@ export function resolveTokenFactors(
   }
   const factors = new Map<string, bigint>();
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-    const bytes = address20Bytes(key.trim());
+    const bytes = tronAddressVariableBytes("TRON_TOKEN_FACTORS", key.trim());
     if (bytes.every((byte) => byte === 0)) {
       throw new Error("TRON_TOKEN_FACTORS names the zero address, which the vault never allows.");
     }
@@ -222,7 +222,7 @@ export function resolveTokenListings(env: Record<string, string | undefined>): T
   }
   const shareToken = envOrUndefined(env, "TRON_LEND_SHARE_TOKEN");
   if (shareToken !== undefined) {
-    const token = address20Hex(shareToken);
+    const token = `0x${bytesToHex(tronAddressVariableBytes("TRON_LEND_SHARE_TOKEN", shareToken))}`;
     if (listings.has(token) && !factors.has(token)) {
       throw new Error(
         `TRON_TOKEN_FACTORS must name TRON_LEND_SHARE_TOKEN ${token}: its factor is fixed at ` +
@@ -251,7 +251,7 @@ const KNOWN_USDT: Partial<Record<NetworkId, string>> = {
 export function resolveUsdtAddress(env: Record<string, string | undefined>): string {
   const value = envOrUndefined(env, "TRON_USDT_ADDRESS") ?? KNOWN_USDT[getNetworkId(env)];
   if (!value) return `0x${"00".repeat(20)}`;
-  return address20Hex(value);
+  return `0x${bytesToHex(tronAddressVariableBytes("TRON_USDT_ADDRESS", value))}`;
 }
 
 /**
@@ -277,4 +277,23 @@ export function assertUsdtSealedIfAllowed(
       "the zero address, so the vault would read USDT's false transfer result as a failure. " +
       "Set TRON_USDT_ADDRESS to that USDT, or remove it from TRON_ALLOWED_TOKENS.",
   );
+}
+
+/**
+ * Read a Tron address an environment variable gives, as {@link address20Bytes} reads it.
+ *
+ * @param name - The variable the address comes from, which a refusal names.
+ * @param entry - A base58 Tron address or 20-byte hex (0x optional, any case).
+ * @returns Its 20 bytes.
+ * @throws {Error} If the entry is neither form, naming `name`.
+ */
+export function tronAddressVariableBytes(name: string, entry: string): Uint8Array {
+  try {
+    return address20Bytes(entry);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${name} holds "${entry}", which is not a Tron address: ${reason}`, {
+      cause: error,
+    });
+  }
 }

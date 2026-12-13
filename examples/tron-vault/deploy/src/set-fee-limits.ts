@@ -107,16 +107,40 @@ const INT64_MAX = 2n ** 63n - 1n;
  * @param env - The environment to read the five variables from.
  * @param current - The limits the vault holds, which every unset variable keeps.
  * @returns The limits to store.
- * @throws {Error} If a set variable is not a positive integer or exceeds Tron's int64.
+ * @throws {Error} If a set variable is malformed (see {@link resolveVaultFeeLimitOverrides}).
  */
 export function resolveVaultFeeLimits(
   env: Record<string, string | undefined>,
   current: VaultFeeLimits,
 ): VaultFeeLimits {
-  const limit = (kind: keyof VaultFeeLimits): bigint => {
-    const name = VAULT_FEE_LIMIT_VARIABLES[kind];
+  const overrides = resolveVaultFeeLimitOverrides(env);
+  return {
+    withdraw: overrides.withdraw ?? current.withdraw,
+    approve: overrides.approve ?? current.approve,
+    swap: overrides.swap ?? current.swap,
+    supply: overrides.supply ?? current.supply,
+    redeem: overrides.redeem ?? current.redeem,
+  };
+}
+
+/**
+ * The fee limits the set {@link VAULT_FEE_LIMIT_VARIABLES} variables name, read without the
+ * vault's own limits.
+ *
+ * @param env - The environment to read the five variables from.
+ * @returns Each set variable's limit, keyed by its kind: an unset variable has no entry.
+ * @throws {Error} If a set variable is not a positive integer or exceeds Tron's int64.
+ */
+export function resolveVaultFeeLimitOverrides(
+  env: Record<string, string | undefined>,
+): Partial<VaultFeeLimits> {
+  const overrides: Partial<Record<keyof VaultFeeLimits, bigint>> = {};
+  for (const [kind, name] of Object.entries(VAULT_FEE_LIMIT_VARIABLES) as [
+    keyof VaultFeeLimits,
+    string,
+  ][]) {
     const text = envOrUndefined(env, name);
-    if (text === undefined) return current[kind];
+    if (text === undefined) continue;
     if (!/^[1-9]\d*$/.test(text)) {
       throw new Error(`${name} must be a positive integer, got "${text}".`);
     }
@@ -124,15 +148,9 @@ export function resolveVaultFeeLimits(
     if (value > INT64_MAX) {
       throw new Error(`${name} must be at most ${String(INT64_MAX)}, got ${text}.`);
     }
-    return value;
-  };
-  return {
-    withdraw: limit("withdraw"),
-    approve: limit("approve"),
-    swap: limit("swap"),
-    supply: limit("supply"),
-    redeem: limit("redeem"),
-  };
+    overrides[kind] = value;
+  }
+  return overrides;
 }
 
 /**

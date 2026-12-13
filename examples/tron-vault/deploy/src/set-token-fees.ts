@@ -13,6 +13,7 @@ import {
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
 import { formatTokenFees, resolveTokenFeesByToken, type TokenFeesByToken } from "./fee-config.ts";
+import type { TokenListings } from "./vault-targets.ts";
 
 /**
  * Join a deployed vault as the deployer and reprice every TRC-20 `VAULT_TOKEN_FEES` names to the
@@ -93,6 +94,26 @@ export async function setTokenFeesOnVaultContract(
     repriced.push(token);
   }
   return repriced;
+}
+
+/**
+ * Refuse a repricing of a TRC-20 this run's listing leaves out: a fresh deploy lists its TRC-20s
+ * just before it reprices them, and {@link setTokenFeesOnVaultContract} refuses an unlisted token
+ * only once the vault exists.
+ *
+ * @param tokens - The TRC-20s the environment reprices, from {@link resolveTokenFeesByToken}.
+ * @param listings - The TRC-20s this run lists, from `resolveTokenListings`.
+ * @throws {Error} If `listings` leaves out a token of `tokens`.
+ */
+export function assertTokenFeesListed(tokens: TokenFeesByToken, listings: TokenListings): void {
+  for (const token of tokens.keys()) {
+    if (!listings.has(token)) {
+      throw new Error(
+        `VAULT_TOKEN_FEES prices ${token}, which TRON_ALLOWED_TOKENS does not list, so it cannot ` +
+          "be repriced.",
+      );
+    }
+  }
 }
 
 function sameFees(a: TokenFees, b: TokenFees): boolean {
