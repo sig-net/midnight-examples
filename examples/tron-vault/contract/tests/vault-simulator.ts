@@ -260,15 +260,14 @@ export enum Action {
 }
 
 /**
- * The vault initialised, its tokens listed and its lend pair and swap router set, holding one
- * flushed request of each action.
+ * The vault initialised, with {@link TRC20}, {@link PAIR_UNDERLYING} and {@link PAIR_SHARE_TOKEN}
+ * listed unshifted at {@link TOKEN_FEES} and the last two set as its lend pair.
  *
- * @returns The contract, the context the flush left, and each action's request id.
+ * @returns The contract and the context the set-up left.
  */
-export async function flushedRequestOfEveryAction(): Promise<{
+export async function deployPairVault(): Promise<{
   contract: Contract<VaultPrivateState>;
   ctx: VaultContext;
-  requestIds: Record<Action, Uint8Array>;
 }> {
   const { contract, ctx } = await deployInitialisedVault();
   let next = (await contract.circuits.addAllowedToken(ctx, TRC20, TOKEN_FEES, UNSHIFTED)).context;
@@ -279,32 +278,46 @@ export async function flushedRequestOfEveryAction(): Promise<{
   next = (
     await contract.circuits.setLendPair(next, PAIR_UNDERLYING, PAIR_SHARE_TOKEN, PAIR_MIN_SUPPLY)
   ).context;
-  next = (await contract.circuits.setSwapRouter(next, SWAP_ROUTER)).context;
+  return { contract, ctx: next };
+}
+
+/**
+ * {@link deployPairVault} with the swap router set, holding one flushed request of each action.
+ *
+ * @returns The contract, the context the flush left, and each action's request id.
+ */
+export async function flushedRequestOfEveryAction(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+  requestIds: Record<Action, Uint8Array>;
+}> {
+  const { contract, ctx } = await deployPairVault();
+  const next = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
 
   const deposit = await contract.circuits.startDeposit(next, TRON_TX, DEPOSIT);
   const withdraw = await contract.circuits.startWithdraw(
     deposit.context,
     WITHDRAW,
-    WINDOW,
+    BASE_WINDOW,
     WITHDRAW_COIN,
   );
-  const swap = await contract.circuits.startSwap(withdraw.context, SWAP, WINDOW, SWAP_COIN);
+  const swap = await contract.circuits.startSwap(withdraw.context, SWAP, BASE_WINDOW, SWAP_COIN);
   const approve = await contract.circuits.startApprove(
     swap.context,
-    WINDOW,
+    BASE_WINDOW,
     PAIR_UNDERLYING,
     ApproveSpender.lendShareToken,
   );
   const supply = await contract.circuits.startSupply(
     approve.context,
     PAIR_SUPPLY,
-    WINDOW,
+    BASE_WINDOW,
     PAIR_SUPPLY_COIN,
   );
   const redeem = await contract.circuits.startRedeem(
     supply.context,
     PAIR_REDEEM,
-    WINDOW,
+    BASE_WINDOW,
     PAIR_REDEEM_COIN,
   );
   const requestIds: Record<Action, Uint8Array> = {
@@ -488,14 +501,14 @@ export const DISTINCT_FEE_LIMITS: VaultFeeLimits = {
   redeem: 44_000_000n,
 };
 /** The Tron reference block and validity window a test transaction is built in. */
-export const WINDOW: TxWindow = {
+export const BASE_WINDOW: TxWindow = {
   refBlockBytes: Uint8Array.of(0x12, 0x34),
   refBlockHash: bytes(8, 0x56),
   timestamp: 1_700_000_000_000n,
   expiration: 1_700_003_600_000n,
 };
-/** {@link WINDOW} with the fee limit a deposit's transaction names. */
-export const TRON_TX: TxFields = { ...WINDOW, feeLimit: 100_000_000n };
+/** {@link BASE_WINDOW} with the fee limit a deposit's transaction names. */
+export const TRON_TX: TxFields = { ...BASE_WINDOW, feeLimit: 100_000_000n };
 /** A withdraw's Tron recipient. */
 export const DEST_TRON = bytes(20, 0x77);
 /** A deposit of {@link AMOUNT} of {@link TRC20}. */
@@ -543,18 +556,23 @@ export const CALLER_MINTED = {
   right: { bytes: new Uint8Array(32) },
 };
 
-// The lend pair and its requests in the vault flushedRequestOfEveryAction builds.
-const PAIR_UNDERLYING = bytes(20, 0x8a);
+/** The underlying of the lend pair {@link deployPairVault} sets. */
+export const PAIR_UNDERLYING = bytes(20, 0x8a);
+/** The share token of the lend pair {@link deployPairVault} sets. */
 const PAIR_SHARE_TOKEN = bytes(20, 0x9a);
 const PAIR_MIN_SUPPLY = 1n;
-const PAIR_SUPPLY: SupplyRequest = { amount: AMOUNT };
-const PAIR_REDEEM: RedeemRequest = { shares: AMOUNT };
-const PAIR_SUPPLY_COIN: EncodedShieldedCoinInfo = {
+/** A supply of {@link AMOUNT} of {@link PAIR_UNDERLYING}. */
+export const PAIR_SUPPLY: SupplyRequest = { amount: AMOUNT };
+/** A redeem of {@link AMOUNT} shares of {@link PAIR_SHARE_TOKEN}. */
+export const PAIR_REDEEM: RedeemRequest = { shares: AMOUNT };
+/** The coin a {@link PAIR_SUPPLY} burns: its amount and the supply fee of {@link TOKEN_FEES}. */
+export const PAIR_SUPPLY_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0d),
   color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_UNDERLYING)),
   value: AMOUNT + TOKEN_FEES.supply,
 };
-const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
+/** The coin a {@link PAIR_REDEEM} burns: its shares and the redeem fee of {@link TOKEN_FEES}. */
+export const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0e),
   color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_SHARE_TOKEN)),
   value: AMOUNT + TOKEN_FEES.redeem,

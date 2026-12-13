@@ -1,14 +1,27 @@
 // How the VAULT_TRON_FEE_LIMIT_* variables resolve into the limits setFeeLimits stores, how two
-// sets of limits compare and how the log renders them. Offline: nothing here reads a ledger.
+// sets of limits compare, how the log renders them and when a run submits them. Offline: the
+// vault's ledger and its circuit call are stubs.
 
-import type { VaultFeeLimits } from "@sig-net/midnight-examples-tron-vault-contract";
-import { describe, expect, it } from "vitest";
+import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import {
+  type DeployedVaultContract,
+  readVaultLedger,
+  type VaultFeeLimits,
+  type VaultLedgerState,
+} from "@sig-net/midnight-examples-tron-vault-contract";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   formatVaultFeeLimits,
   resolveVaultFeeLimits,
   sameVaultFeeLimits,
+  setFeeLimitsOnVaultContract,
 } from "../src/set-fee-limits.ts";
+
+vi.mock(import("@sig-net/midnight-examples-tron-vault-contract"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  readVaultLedger: vi.fn(),
+}));
 
 const CURRENT: VaultFeeLimits = {
   withdraw: 100_000_000n,
@@ -92,6 +105,12 @@ describe("resolveVaultFeeLimits", () => {
       error: 'VAULT_TRON_FEE_LIMIT_REDEEM must be a positive integer, got "1.5".',
     },
     {
+      name: "refuses a withdraw limit wider than int64",
+      env: { VAULT_TRON_FEE_LIMIT_WITHDRAW: "9223372036854775808" },
+      error:
+        "VAULT_TRON_FEE_LIMIT_WITHDRAW must be at most 9223372036854775807, got 9223372036854775808.",
+    },
+    {
       name: "refuses a swap limit wider than int64",
       env: { VAULT_TRON_FEE_LIMIT_SWAP: "9223372036854775808" },
       error:
@@ -149,3 +168,46 @@ describe("formatVaultFeeLimits", () => {
     );
   });
 });
+
+describe("setFeeLimitsOnVaultContract", () => {
+  it("submits nothing when the vault already holds the limits the environment asks for", async () => {
+    const { vault, setFeeLimits } = stubbedVault();
+
+    await expect(
+      setFeeLimitsOnVaultContract(vault, PUBLIC_DATA_PROVIDER, VAULT_ADDRESS, {
+        VAULT_TRON_FEE_LIMIT_SWAP: "300000000",
+      }),
+    ).resolves.toEqual(CURRENT);
+    expect(setFeeLimits).not.toHaveBeenCalled();
+  });
+
+  it("submits the limits when the environment changes one", async () => {
+    const { vault, setFeeLimits } = stubbedVault();
+    const expected = { ...CURRENT, swap: 400_000_000n };
+
+    await expect(
+      setFeeLimitsOnVaultContract(vault, PUBLIC_DATA_PROVIDER, VAULT_ADDRESS, {
+        VAULT_TRON_FEE_LIMIT_SWAP: "400000000",
+      }),
+    ).resolves.toEqual(expected);
+    expect(setFeeLimits).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+});
+
+const VAULT_ADDRESS = "vault";
+// readVaultLedger is stubbed, so the provider is never queried.
+const PUBLIC_DATA_PROVIDER = {} as PublicDataProvider;
+
+/** A vault whose ledger holds `CURRENT` and whose `setFeeLimits` call is recorded. */
+function stubbedVault(): {
+  vault: DeployedVaultContract;
+  setFeeLimits: ReturnType<typeof vi.fn>;
+} {
+  vi.mocked(readVaultLedger).mockResolvedValue({
+    initialised: true,
+    vaultFeeLimits: CURRENT,
+  } as VaultLedgerState);
+  vi.spyOn(console, "log").mockReturnValue(undefined);
+  const setFeeLimits = vi.fn(() => Promise.resolve({ public: { txId: "tx" } }));
+  return { vault: { callTx: { setFeeLimits } } as unknown as DeployedVaultContract, setFeeLimits };
+}

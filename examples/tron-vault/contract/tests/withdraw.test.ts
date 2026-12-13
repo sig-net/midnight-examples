@@ -32,6 +32,7 @@ import {
   AMOUNT,
   asCaller,
   attest,
+  BASE_WINDOW,
   burnAndFee,
   bytes,
   CALLER_MINTED,
@@ -70,7 +71,6 @@ import {
   VAULT_ADDRESS,
   VAULT_TRON,
   type VaultContext,
-  WINDOW,
   WITHDRAW,
   WITHDRAW_COIN,
 } from "./vault-simulator.ts";
@@ -82,7 +82,7 @@ describe("withdraw round trip", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     const signEvent = ledgerOf(started).bidirectionalWithdrawMap.lookup(requestId);
@@ -97,7 +97,7 @@ describe("withdraw round trip", () => {
     expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.vaultOutputSchema());
     expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
     expect(signEvent.txParams).toEqual({
-      ...WINDOW,
+      ...BASE_WINDOW,
       feeLimit: DEFAULT_WITHDRAW_FEE_LIMIT,
       contractAddress: Uint8Array.of(0x41, ...TRC20),
       callValue: 0n,
@@ -173,7 +173,7 @@ describe("withdraw round trip", () => {
     let next = ctx;
     const requestIds: Uint8Array[] = [];
     for (const { withdraw, coin } of withdrawals) {
-      const started = await contract.circuits.startWithdraw(next, withdraw, WINDOW, coin);
+      const started = await contract.circuits.startWithdraw(next, withdraw, BASE_WINDOW, coin);
       next = started.context;
       requestIds.push(started.result);
     }
@@ -224,132 +224,133 @@ describe("startWithdraw", () => {
     {
       name: "a zero destination",
       withdraw: { ...WITHDRAW, destAddress: new Uint8Array(20) },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: WITHDRAW_COIN,
       throws: /Destination address cannot be zero/,
     },
     {
       name: "a zero amount",
       withdraw: { ...WITHDRAW, amount: 0n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, value: TOKEN_FEES.withdraw },
       throws: /Amount must be positive/,
     },
     {
       name: "an amount above the Uint<64> maximum",
       withdraw: { ...WITHDRAW, amount: UINT64_MAX + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, value: UINT64_MAX + 1n + TOKEN_FEES.withdraw },
       throws: /Amount exceeds Uint<64> max/,
     },
     {
       name: "a token the vault does not allow",
       withdraw: { ...WITHDRAW, tokenAddress: UNLISTED_TRC20 },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: WITHDRAW_COIN,
       throws: /Token not allowed/,
     },
     {
       name: "a timestamp past int64",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
+      window: { ...BASE_WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
       coin: WITHDRAW_COIN,
       throws: /Tron timestamp exceeds int64/,
     },
     {
       name: "an expiration past int64",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, expiration: INT64_MAX + 1n },
+      window: { ...BASE_WINDOW, expiration: INT64_MAX + 1n },
       coin: WITHDRAW_COIN,
       throws: /Tron expiration exceeds int64/,
     },
     {
       name: "an expiration equal to the timestamp",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, expiration: WINDOW.timestamp },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.timestamp },
       coin: WITHDRAW_COIN,
       throws: /Tron expiration must follow its timestamp/,
     },
     {
       name: "a coin of another token's colour",
       withdraw: WITHDRAW,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, color: colourOf(pureCircuits.tokenDomainSeparator(USDT)) },
       throws: /Coin is not the vault token for this token/,
     },
     {
       name: "a coin of the token's colour at another factor",
       withdraw: WITHDRAW,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, color: colourOf(pureCircuits.coinColour(TRC20, SHIFT_6)) },
       throws: /Coin is not the vault token for this token/,
     },
     {
       name: "a coin without the fee",
       withdraw: WITHDRAW,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, value: AMOUNT },
       throws: /Coin value must equal the withdraw amount plus fee/,
     },
     {
       name: "a coin above the amount plus fee",
       withdraw: WITHDRAW,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...WITHDRAW_COIN, value: AMOUNT + TOKEN_FEES.withdraw + 1n },
       throws: /Coin value must equal the withdraw amount plus fee/,
     },
   ];
 
-  // Each differs from WITHDRAW, WINDOW and WITHDRAW_COIN in one field, and so in its event.
+  // Each differs from WITHDRAW, BASE_WINDOW and WITHDRAW_COIN in one field, and so in its event.
   const DISTINCT_REQUEST_CASES: DistinctRequestCase[] = [
     {
       name: "amount",
       withdraw: { ...WITHDRAW, amount: AMOUNT + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...COPY_COIN, value: AMOUNT + 1n + TOKEN_FEES.withdraw },
     },
     {
       name: "destination",
       withdraw: { ...WITHDRAW, destAddress: bytes(20, 0x78) },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: COPY_COIN,
     },
     {
       name: "token",
       withdraw: { ...WITHDRAW, tokenAddress: USDT },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...COPY_COIN, color: USDT_COLOUR },
     },
     {
       name: "timestamp",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n },
+      window: { ...BASE_WINDOW, timestamp: BASE_WINDOW.timestamp - 1n },
       coin: COPY_COIN,
     },
     {
       name: "expiration",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, expiration: WINDOW.expiration + 1n },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.expiration + 1n },
       coin: COPY_COIN,
     },
     {
       name: "reference block bytes",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
+      window: { ...BASE_WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
       coin: COPY_COIN,
     },
     {
       name: "reference block hash",
       withdraw: WITHDRAW,
-      window: { ...WINDOW, refBlockHash: bytes(8, 0x57) },
+      window: { ...BASE_WINDOW, refBlockHash: bytes(8, 0x57) },
       coin: COPY_COIN,
     },
   ];
 
   it("burns the coin whole and mints the fee to the fee recipient in the token's colour", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN))
-      .context;
+    const started = (
+      await contract.circuits.startWithdraw(ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN)
+    ).context;
     const { burn, fee } = burnAndFee(started);
     expect(burn.color).toEqual(TRC20_COLOUR);
     expect(burn.value).toBe(AMOUNT + TOKEN_FEES.withdraw);
@@ -365,7 +366,8 @@ describe("startWithdraw", () => {
     const free = (await contract.circuits.setTokenFees(ctx, TRC20, { ...TOKEN_FEES, withdraw: 0n }))
       .context;
     const coin = { ...WITHDRAW_COIN, value: AMOUNT };
-    const started = (await contract.circuits.startWithdraw(free, WITHDRAW, WINDOW, coin)).context;
+    const started = (await contract.circuits.startWithdraw(free, WITHDRAW, BASE_WINDOW, coin))
+      .context;
     const toFeeRecipient = coinsMinted(free, started).filter(
       ({ recipient }) =>
         bytesToHex(recipient.left.bytes) === bytesToHex(FEE_RECIPIENT_COIN_KEY.bytes),
@@ -380,7 +382,7 @@ describe("startWithdraw", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       free,
       { ...WITHDRAW, amount: UINT64_MAX },
-      WINDOW,
+      BASE_WINDOW,
       { ...WITHDRAW_COIN, value: UINT64_MAX },
     );
     expect(
@@ -395,10 +397,10 @@ describe("startWithdraw", () => {
       await contract.circuits.setTokenFees(ctx, TRC20, { ...TOKEN_FEES, withdraw: 5n })
     ).context;
     await expect(
-      contract.circuits.startWithdraw(repriced, WITHDRAW, WINDOW, WITHDRAW_COIN),
+      contract.circuits.startWithdraw(repriced, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN),
     ).rejects.toThrow(/Coin value must equal the withdraw amount plus fee/);
     const started = (
-      await contract.circuits.startWithdraw(repriced, WITHDRAW, WINDOW, {
+      await contract.circuits.startWithdraw(repriced, WITHDRAW, BASE_WINDOW, {
         ...WITHDRAW_COIN,
         value: AMOUNT + 5n,
       })
@@ -412,7 +414,7 @@ describe("startWithdraw", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       limited,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     expect(ledgerOf(started).bidirectionalWithdrawMap.lookup(requestId).txParams.feeLimit).toBe(
@@ -430,7 +432,7 @@ describe("startWithdraw", () => {
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN),
+      contract.circuits.startWithdraw(ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN),
     ).rejects.toThrow(/Not initialised/);
   });
 
@@ -442,14 +444,14 @@ describe("startWithdraw", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     await expect(
       contract.circuits.startWithdraw(
         asCaller(started, OTHER_SECRET_KEY),
         WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         badCoin,
       ),
     ).rejects.toThrow(/Identical request in flight/);
@@ -458,13 +460,18 @@ describe("startWithdraw", () => {
       contract.circuits.startWithdraw(
         asCaller(flushed, OTHER_SECRET_KEY),
         WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         badCoin,
       ),
     ).rejects.toThrow(/Identical request in flight/);
     const sent = (await contract.circuits.sendWithdraw(flushed, requestId)).context;
     await expect(
-      contract.circuits.startWithdraw(asCaller(sent, OTHER_SECRET_KEY), WITHDRAW, WINDOW, badCoin),
+      contract.circuits.startWithdraw(
+        asCaller(sent, OTHER_SECRET_KEY),
+        WITHDRAW,
+        BASE_WINDOW,
+        badCoin,
+      ),
     ).rejects.toThrow(/Identical request in flight/);
     const attested = await attest(
       contract,
@@ -475,7 +482,7 @@ describe("startWithdraw", () => {
       contract.circuits.startWithdraw(
         asCaller(attested, OTHER_SECRET_KEY),
         WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         badCoin,
       ),
     ).rejects.toThrow(/Identical request in flight/);
@@ -483,8 +490,9 @@ describe("startWithdraw", () => {
 
   it("refuses an identical request after the deployer changed the withdraw fee", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN))
-      .context;
+    const started = (
+      await contract.circuits.startWithdraw(ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN)
+    ).context;
     const repriced = (
       await contract.circuits.setTokenFees(started, TRC20, {
         ...TOKEN_FEES,
@@ -492,7 +500,7 @@ describe("startWithdraw", () => {
       })
     ).context;
     await expect(
-      contract.circuits.startWithdraw(asCaller(repriced, OTHER_SECRET_KEY), WITHDRAW, WINDOW, {
+      contract.circuits.startWithdraw(asCaller(repriced, OTHER_SECRET_KEY), WITHDRAW, BASE_WINDOW, {
         ...COPY_COIN,
         value: AMOUNT + TOKEN_FEES.withdraw + 1n,
       }),
@@ -503,8 +511,9 @@ describe("startWithdraw", () => {
     "accepts a start that differs from one in flight only in its $name",
     async ({ withdraw, window, coin }) => {
       const { contract, ctx } = await deployListedVault();
-      const first = (await contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN))
-        .context;
+      const first = (
+        await contract.circuits.startWithdraw(ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN)
+      ).context;
       const second = (
         await contract.circuits.startWithdraw(
           asCaller(first, OTHER_SECRET_KEY),
@@ -520,14 +529,14 @@ describe("startWithdraw", () => {
 
   it("accepts a start that differs from one in flight only in the fee limit the deployer set between", async () => {
     const { contract, ctx } = await deployListedVault();
-    const first = (await contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN))
+    const first = (await contract.circuits.startWithdraw(ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN))
       .context;
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
     const second = (
       await contract.circuits.startWithdraw(
         asCaller(limited, OTHER_SECRET_KEY),
         WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         COPY_COIN,
       )
     ).context;
@@ -538,7 +547,7 @@ describe("startWithdraw", () => {
   // height the copy's flush recorded as its lastSeen: stale, queued unviable, refunded.
   it("accepts an identical request once the first completed, and refunds it on the stale answer", async () => {
     const { contract, ctx } = await deployListedVault();
-    const original = await sentWithdraw(contract, ctx, WITHDRAW, WINDOW, WITHDRAW_COIN);
+    const original = await sentWithdraw(contract, ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN);
     const attestation = respond(
       original.requestId,
       OutputKind.executed,
@@ -560,7 +569,7 @@ describe("startWithdraw", () => {
       contract,
       asCaller(originalSettled, OTHER_SECRET_KEY),
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       COPY_COIN,
     );
     expect(copy.requestId).toEqual(original.requestId);
@@ -600,7 +609,7 @@ describe("sendWithdraw", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -615,7 +624,12 @@ describe("sendWithdraw", () => {
 
   it("refuses a request the flush has not moved", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = await contract.circuits.startWithdraw(ctx, WITHDRAW, WINDOW, WITHDRAW_COIN);
+    const started = await contract.circuits.startWithdraw(
+      ctx,
+      WITHDRAW,
+      BASE_WINDOW,
+      WITHDRAW_COIN,
+    );
     await expect(contract.circuits.sendWithdraw(started.context, started.result)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -783,7 +797,7 @@ describe("completeWithdraw", () => {
         contract,
         ctx,
         withdraw,
-        WINDOW,
+        BASE_WINDOW,
         coin,
       );
       const attested = await attest(
@@ -820,7 +834,7 @@ describe("completeWithdraw", () => {
         contract,
         ctx,
         WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         WITHDRAW_COIN,
       );
       const queued = (
@@ -861,7 +875,13 @@ describe("completeWithdraw", () => {
     },
   ])("rejects an output of $name", async ({ withdraw, coin, signed, presented }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentWithdraw(contract, ctx, withdraw, WINDOW, coin);
+    const { context: sent, requestId } = await sentWithdraw(
+      contract,
+      ctx,
+      withdraw,
+      BASE_WINDOW,
+      coin,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -878,7 +898,7 @@ describe("completeWithdraw", () => {
       contract,
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     const attested = await attest(
@@ -902,7 +922,7 @@ describe("completeWithdraw", () => {
       contract,
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     const attested = await attest(
@@ -924,7 +944,7 @@ describe("completeWithdraw", () => {
       contract,
       ctx,
       WITHDRAW,
-      WINDOW,
+      BASE_WINDOW,
       WITHDRAW_COIN,
     );
     const queued = (
@@ -976,7 +996,7 @@ describe("withdraw of a shifted token", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       withdraw,
-      WINDOW,
+      BASE_WINDOW,
       coin,
     );
     expect(ledgerOf(started).bidirectionalWithdrawMap.lookup(requestId).txParams.calldata).toEqual({
@@ -995,7 +1015,7 @@ describe("withdraw of a shifted token", () => {
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       { ...SHIFTED_WITHDRAW, amount: UINT64_MAX - TOKEN_FEES.withdraw },
-      WINDOW,
+      BASE_WINDOW,
       { ...SHIFTED_COIN, value: UINT64_MAX },
     );
     expect(
@@ -1043,7 +1063,7 @@ describe("withdraw of a shifted token", () => {
       contract,
       deposited,
       { ...SHIFTED_WITHDRAW, amount: withdrawAmount },
-      WINDOW,
+      BASE_WINDOW,
       coin,
     );
     expect(
@@ -1078,7 +1098,7 @@ describe("withdraw of a shifted token", () => {
   it("burns the coin and mints the fee in the shifted colour, in coin units", async () => {
     const { contract, ctx } = await deployListedVault();
     const started = (
-      await contract.circuits.startWithdraw(ctx, SHIFTED_WITHDRAW, WINDOW, SHIFTED_COIN)
+      await contract.circuits.startWithdraw(ctx, SHIFTED_WITHDRAW, BASE_WINDOW, SHIFTED_COIN)
     ).context;
     const { burn, fee } = burnAndFee(started);
     expect(burn.color).toEqual(SHIFTED_COLOUR);
@@ -1106,7 +1126,7 @@ describe("withdraw of a shifted token", () => {
   ])("rejects a coin in $name", async ({ colour }) => {
     const { contract, ctx } = await deployListedVault();
     await expect(
-      contract.circuits.startWithdraw(ctx, SHIFTED_WITHDRAW, WINDOW, {
+      contract.circuits.startWithdraw(ctx, SHIFTED_WITHDRAW, BASE_WINDOW, {
         ...SHIFTED_COIN,
         color: colour,
       }),
@@ -1121,7 +1141,7 @@ describe("withdraw of a shifted token", () => {
         contract,
         ctx,
         SHIFTED_WITHDRAW,
-        WINDOW,
+        BASE_WINDOW,
         SHIFTED_COIN,
       );
       const attested = await attest(
