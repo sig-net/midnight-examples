@@ -1,12 +1,14 @@
 // The split deploy's fee estimate and the resume's guards, offline: the builders are spied on,
-// the estimator is a stub, and the tests that read the contract package's own verifier keys are
-// skipped without `compile:tron-vault:zk`.
+// the estimator is a stub, the resume reads a stubbed indexer against digests a test may pin, and
+// the tests that read the contract package's own verifier keys are skipped without
+// `compile:tron-vault:zk`.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
+import type { IndexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
 import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
@@ -20,7 +22,33 @@ import {
   readDeferredCircuits,
   resumeVaultDeploy,
 } from "../src/deploy-vault.ts";
+import * as vaultBinding from "../src/vault-contract-binding.ts";
 import { VAULT_MANAGED_PATH } from "../src/vault-contract-binding.ts";
+
+const pinnedDigests = vi.hoisted(() => ({
+  expectedVk: undefined as Readonly<Record<string, string>> | undefined,
+}));
+
+// `expectedVk` reads the contract package's own digests unless a test pins `pinnedDigests`.
+vi.mock(import("@sig-net/midnight-examples-tron-vault-contract"), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    get expectedVk() {
+      return pinnedDigests.expectedVk ?? original.expectedVk;
+    },
+  };
+});
+
+const indexer = vi.hoisted(() => ({ provider: vi.fn<() => IndexerPublicDataProvider>() }));
+
+vi.mock(
+  import("@midnight-ntwrk/midnight-js-indexer-public-data-provider"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    indexerPublicDataProvider: indexer.provider,
+  }),
+);
 
 const KEYS_DIR = join(VAULT_MANAGED_PATH, "keys");
 const HAS_VERIFIER_KEYS = existsSync(KEYS_DIR);
@@ -243,6 +271,56 @@ describe("resumeVaultDeploy", () => {
     await expect(resumeVaultDeploy({}, " ")).rejects.toThrow(
       /MIDNIGHT_VAULT_CONTRACT_ADDRESS is required to resume a deploy/,
     );
+  });
+});
+
+describe("resumeVaultDeploy against a stubbed vault", () => {
+  const SEALED_KEY = "11".repeat(32);
+  const ENV = { NETWORK_ID: "undeployed", MIDNIGHT_VAULT_CONTRACT_ADDRESS: SOME_ADDRESS } as const;
+
+  // A live vault holding `installed`, its maintenance authority sealed to SEALED_KEY.
+  const stubVault = (installed: readonly string[]): void => {
+    const state = new ledger.ContractState();
+    state.maintenanceAuthority = new ledger.ContractMaintenanceAuthority(
+      [ledger.signatureVerifyingKey(ledger.signingKeyFromBip340(Buffer.from(SEALED_KEY, "hex")))],
+      1,
+      0n,
+    );
+    const pdp = {
+      queryContractState: () => Promise.resolve({ contractState: state }),
+      dispose: () => Promise.resolve(),
+    } as unknown as IndexerPublicDataProvider;
+    indexer.provider.mockReturnValue(pdp);
+    vi.spyOn(deployBuilders, "installedCircuitIds").mockReturnValue([...installed]);
+    vi.spyOn(vaultBinding, "assertVaultKeysPresent").mockReturnValue();
+  };
+
+  afterEach(() => {
+    pinnedDigests.expectedVk = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it("installs nothing on a vault that holds every circuit", async () => {
+    pinnedDigests.expectedVk = { initialise: "aa", startDeposit: "bb" };
+    stubVault(["initialise", "startDeposit"]);
+    await expect(resumeVaultDeploy(ENV)).resolves.toEqual({
+      contractAddress: SOME_ADDRESS,
+      installed: [],
+    });
+  });
+
+  it("refuses a module that expects no verifier keys instead of calling the vault whole", async () => {
+    pinnedDigests.expectedVk = {};
+    stubVault(["initialise"]);
+    await expect(resumeVaultDeploy(ENV)).rejects.toThrow(/--skip-zk compile/);
+  });
+
+  it("refuses a maintenance key the vault did not seal before it reads a verifier key", async () => {
+    pinnedDigests.expectedVk = { initialise: "aa", startDeposit: "bb" };
+    stubVault(["initialise"]);
+    await expect(
+      resumeVaultDeploy({ ...ENV, MAINTENANCE_SIGNING_KEY: "22".repeat(32) }),
+    ).rejects.toThrow(/is not the maintenance authority sealed/);
   });
 });
 
