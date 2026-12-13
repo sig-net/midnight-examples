@@ -95,8 +95,15 @@ export function appendDeployedTronContract(env: NodeJS.ProcessEnv, key: string):
 
 const TEST_TRC20_SUPPLY = 10n ** 15n;
 
-// The funder deploys the token and holds its whole supply.
-async function deployTestTrc20(env: NodeJS.ProcessEnv, usdtLike: boolean): Promise<string> {
+/**
+ * Deploy a test TRC-20 (`contracts/TestTrc20.sol`) from the funder, which holds its whole supply.
+ *
+ * @param env - The suite's env accumulator (reads `TRON_RPC_URL` and the funder).
+ * @param usdtLike - Whether its `transfer` returns false, as Tron USDT's does.
+ * @returns The token's 20-byte form as lowercased 0x hex.
+ * @throws {Error} If the deploy is refused or does not land.
+ */
+export async function deployTestTrc20(env: NodeJS.ProcessEnv, usdtLike: boolean): Promise<string> {
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
   const funder = await resolveTronFunder(env);
   const supplyWord = TEST_TRC20_SUPPLY.toString(16).padStart(64, "0");

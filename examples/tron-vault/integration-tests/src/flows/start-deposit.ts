@@ -22,7 +22,7 @@ import { flushUntil } from "./vault-queue.ts";
  *
  * @param context - The flow context.
  * @param tron - The Tron context the user's balance and the reference block are read through.
- * @param options - The token and amount to deposit.
+ * @param options - The token, the amount to deposit and the window.
  * @returns The request id as 64-char lowercase hex.
  * @throws {Error} If the amount is not positive, the vault is not initialised or does not list
  *   the token, the user's Tron account holds less than the deposit and `options.allowUnfunded`
@@ -68,7 +68,7 @@ export async function startDeposit(
     refBlockBytes: reference.refBlockBytes,
     refBlockHash: reference.refBlockHash,
     timestamp,
-    expiration: timestamp + DEPOSIT_WINDOW_MS,
+    expiration: timestamp + (options.windowMs ?? DEPOSIT_WINDOW_MS),
     feeLimit: DEPOSIT_FEE_LIMIT,
   };
 
@@ -104,4 +104,9 @@ export interface StartDepositOptions {
   readonly amount: bigint;
   /** Start the deposit even when the Tron account holds less than it, so its transfer reverts. */
   readonly allowUnfunded?: boolean;
+  /**
+   * The window, counted from the timestamp. Defaults to {@link DEPOSIT_WINDOW_MS}: a window of
+   * another length sets the deposit apart from the others, whose window fields are public.
+   */
+  readonly windowMs?: bigint;
 }

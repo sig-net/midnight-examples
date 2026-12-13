@@ -2,9 +2,10 @@
 // give the user the coins and share coins it spends, then a withdraw, a supply and a redeem start
 // under a 10-minute window, are signed and left unbroadcast, and each is attested unviable and
 // refunded with its fee kept (R1 to R3, one wait between them). A swap whose maximum input the
-// pool cannot fill reverts on the router and re-mints the whole maximum (R4), and a deposit of
-// more than the Tron account holds reverts and mints nothing (R5). Tests run in source order and
-// feed each other through module-scoped state.
+// pool cannot fill reverts on the router and re-mints the whole maximum (R4), a deposit of more
+// than the Tron account holds reverts and mints nothing (R5), and a deposit signed under a
+// 10-minute window and left unbroadcast is attested unviable and mints nothing (R6). Tests run in
+// source order and feed each other through module-scoped state.
 import {
   OutputKind,
   requestIdBytes,
@@ -64,7 +65,7 @@ const MINUTE = 60_000;
 const env = injectE2eEnv();
 const session = createVaultSession(env, "user");
 
-// The window R1 to R3 start under: the MPC attests each unviable only once it has passed.
+// The window R1 to R3 and R6 start under: the MPC attests each unviable only once it has passed.
 const EXPIRY_WINDOW_MS = 600_000n;
 
 // USDT-like coin units each supply moves: two coins, above the setup's minimum supply of one.
@@ -80,6 +81,11 @@ const SWAP_AMOUNT_IN_MAXIMUM = 500_000n;
 // Plain token coin units deposited after R5's completion, whose mint the wallet sees only in a state
 // that also holds the completion.
 const R5_LATER_DEPOSIT_AMOUNT = 1n;
+
+// Plain token coin units R6 deposits, and those deposited after its completion, whose mint the
+// wallet sees only in a state that also holds the completion.
+const R6_DEPOSIT_AMOUNT = 10n;
+const R6_LATER_DEPOSIT_AMOUNT = 1n;
 
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
@@ -496,6 +502,75 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault refund e2e", () 
       );
     },
     6 * POLL_TIMEOUT_MS + 30 * MINUTE,
+  );
+
+  it(
+    "R6: a deposit left unbroadcast past its window is attested unviable, its late broadcast is refused and nothing mints",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const colour = vaultTokenType(
+        vaultTokenConfig(state, t.trc20Address),
+        context.vaultContractAddress,
+      );
+      const plain = tronAddressFromEvm(t.trc20Address);
+      const heldBefore = await getTrc20Balance(t.tronRpcUrl, plain, t.tronUserAddress.bytes);
+
+      const requestId = await startDeposit(context, t, {
+        tokenAddress: t.trc20Address,
+        amount: R6_DEPOSIT_AMOUNT,
+        windowMs: EXPIRY_WINDOW_MS,
+      });
+      banner([`deposit ${requestId} left unbroadcast.`]);
+      const signed = await withTronBlockPusher(t.tronRpcUrl, t.funder, () =>
+        pollSignedTransaction(context, {
+          requestId,
+          requestsPath: VAULT_DEPOSIT_REQUESTS_PATH,
+          intervalMs: 1000,
+          timeoutMs: POLL_TIMEOUT_MS,
+          mpcRootPublicKey: t.mpcRootPublicKey,
+        }),
+      );
+      const outcome = await attestedPastWindow(
+        context,
+        t,
+        { requestId, signed },
+        VAULT_DEPOSIT_REQUESTS_PATH,
+        ExpectedOutput.TransferResult,
+      );
+      expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.unviable]);
+      expect(outcome.succeeded).toBe(false);
+      await expect(
+        broadcastTron(t, { ...signed, timeoutMs: MINUTE }),
+        "the node refuses an expired transaction",
+      ).rejects.toThrow(/Tron node refused the transaction: TRANSACTION_EXPIRATION_ERROR/);
+      expect(
+        await getTrc20Balance(t.tronRpcUrl, plain, t.tronUserAddress.bytes),
+        "the unbroadcast transfer moves nothing",
+      ).toBe(heldBefore);
+
+      const coinsBefore = await coinBalance(colour);
+      await completeDeposit(context, outcome);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.trc20Address,
+        amount: R6_LATER_DEPOSIT_AMOUNT,
+        coinsBefore,
+      });
+      expect(await coinBalance(colour), "an unviable deposit mints nothing").toBe(
+        coinsBefore + R6_LATER_DEPOSIT_AMOUNT,
+      );
+    },
+    5 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 30 * MINUTE,
   );
 });
 

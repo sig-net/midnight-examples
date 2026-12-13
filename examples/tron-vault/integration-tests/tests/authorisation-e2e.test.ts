@@ -1,6 +1,7 @@
 // Authorisation e2e on the vault the happy-day spec leaves: only a request's own identity can
-// complete it, both for an attested deposit and for a withdraw attested unviable, and a deposit
-// completed to a recipient that is not the caller mints to the recipient's wallet. Tests run in
+// complete it, both for an attested deposit and for a withdraw attested unviable, a deposit
+// completed to a recipient that is not the caller mints to the recipient's wallet, the vault
+// refuses a deposit of a TRC-20 it never listed, and only the deployer lists one. Tests run in
 // source order and feed each other through module-scoped state.
 import {
   OutputKind,
@@ -13,11 +14,16 @@ import {
 import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
+  addressBytes,
   readVaultLedger,
   VAULT_DEPOSIT_REQUESTS_PATH,
   VAULT_WITHDRAW_REQUESTS_PATH,
   vaultTokenConfig,
 } from "@sig-net/midnight-examples-tron-vault-contract";
+import {
+  addAllowedTokensToVaultContract,
+  resolveTokenListings,
+} from "@sig-net/midnight-examples-tron-vault-deploy";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { broadcastTron } from "../src/flows/broadcast-tron.ts";
@@ -31,11 +37,13 @@ import {
 } from "../src/flows/poll-attestation.ts";
 import { pollSignedTransaction } from "../src/flows/poll-signed-transaction.ts";
 import { queueAndFlushAttestation } from "../src/flows/queue-attestation.ts";
-import { startDeposit } from "../src/flows/start-deposit.ts";
+import { DEPOSIT_FEE_LIMIT, DEPOSIT_WINDOW_MS, startDeposit } from "../src/flows/start-deposit.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
+import { freshWindow } from "../src/flows/vault-request.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
+import { deployTestTrc20 } from "../src/tron-setup.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -65,6 +73,11 @@ const EXPIRY_WINDOW_MS = 600_000n;
 
 let tronContext: TronContext | undefined;
 const tron = async (): Promise<TronContext> => (tronContext ??= await createTronContext(env));
+
+// A test TRC-20 deployed on the local chain for this run, which no setup step lists.
+let unlistedTokenAddress: string | undefined;
+const unlistedToken = async (): Promise<string> =>
+  (unlistedTokenAddress ??= await deployTestTrc20(env, false));
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2e", () => {
   installFlowHooks();
@@ -227,6 +240,56 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
       expect(completed.bidirectionalDepositMap.member(outcome.event.requestId)).toBe(false);
     },
     6 * POLL_TIMEOUT_MS + 30 * MINUTE,
+  );
+
+  it(
+    "startDeposit of a TRC-20 the vault never listed is refused by the vault",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const token = addressBytes(await unlistedToken());
+      const before = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(before.allowedTokens.member(token)).toBe(false);
+
+      await expect(
+        context.vault.callTx.startDeposit(
+          { ...(await freshWindow(t, DEPOSIT_WINDOW_MS)), feeLimit: DEPOSIT_FEE_LIMIT },
+          { tokenAddress: token, amount: 1n },
+        ),
+        "the vault's circuit refuses the unlisted token",
+      ).rejects.toThrow(/Token not allowed/);
+    },
+    5 * MINUTE,
+  );
+
+  it(
+    "a second identity's addAllowedTokens is refused, and the token stays unlisted",
+    async () => {
+      const secondContext = await secondSession.vaultContext();
+      const token = await unlistedToken();
+
+      await expect(
+        addAllowedTokensToVaultContract(
+          secondContext.vault,
+          secondContext.providers.publicDataProvider,
+          secondContext.vaultContractAddress,
+          resolveTokenListings({
+            ...env,
+            TRON_ALLOWED_TOKENS: token,
+            TRON_TOKEN_FACTORS: undefined,
+          }),
+        ),
+      ).rejects.toThrow(/Not the deployer/);
+      const after = await readVaultLedger(
+        secondContext.providers.publicDataProvider,
+        secondContext.vaultContractAddress,
+      );
+      expect(after.allowedTokens.member(addressBytes(token))).toBe(false);
+    },
+    5 * MINUTE,
   );
 });
 

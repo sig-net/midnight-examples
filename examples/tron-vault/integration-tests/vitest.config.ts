@@ -15,6 +15,7 @@ const FILE_ORDER = [
   "refund-e2e.test.ts",
   "authorisation-e2e.test.ts",
   "plain-token-e2e.test.ts",
+  "share-coin-e2e.test.ts",
   "in-flight-e2e.test.ts",
 ];
 
