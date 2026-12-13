@@ -58,6 +58,15 @@ export async function setup(project: TestProject): Promise<void> {
 }
 
 /**
+ * The vault's setup steps, in run order.
+ *
+ * @returns The steps the vitest globalSetup runs.
+ */
+export function vaultSetupSteps(): readonly SetupStep[] {
+  return STEPS;
+}
+
+/**
  * Refuse a kept vault that no signet signer is named for. A vault seals its
  * signer at deploy, so a signer deployed beside a kept vault is one the vault
  * never notifies, and every signature poll would time out.
@@ -79,9 +88,11 @@ export function assertKeptVaultNamesItsSigner(env: NodeJS.ProcessEnv): void {
   );
 }
 
-// The env keys the steps populate beyond the wallet seeds, in derivation order, so the
-// printed .env block reads like the flow that produced it.
-const VAULT_PIPELINE_KEYS = [
+/**
+ * The env keys the setup steps populate beyond the wallet seeds, in derivation order, the order
+ * they are printed and persisted in.
+ */
+export const VAULT_PIPELINE_KEYS = [
   "TRON_RPC_URL",
   "MPC_ROOT_KEY",
   "MPC_SECP256K1_PUBKEY",
