@@ -111,6 +111,161 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 | `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`. |
 | `set-swap-router` | `TRON_SUNSWAP_ROUTER`, else the network's known router (Nile on preprod, mainnet on mainnet). It sets nothing when neither exists. |
 
+## Operating the vault
+
+### Operator
+
+The vault's own Tron account, the address `initialise` seals as
+`vaultTronAddress`, signs and pays every withdraw, approve, swap, supply and
+redeem. Fund it with TRX, which Tron burns for the energy and bandwidth a call
+uses, or stake TRX for energy and bandwidth.
+Each transaction may burn at most its action's fee limit, in sun (1 TRX is
+1,000,000 sun). A request copies the limit at its start, so `setFeeLimits`
+changes it for later starts only. `initialise` writes these limits:
+
+| Action | Fee limit from `initialise` |
+|---|---|
+| withdraw | 100 TRX |
+| approve | 50 TRX |
+| swap | 300 TRX |
+| supply | 150 TRX |
+| redeem | 150 TRX |
+
+Mainnet simulations at 100 sun per unit of energy used about 34k energy for a
+USDT approve, 397k for a deposit into JustLend V2's USDT vault and 395k for a
+redeem from it: the limits leave room for Tron's dynamic energy penalty to rise.
+The `set-fee-limits` entrypoint replaces the limit of each
+`VAULT_TRON_FEE_LIMIT_*` that is set, in sun, and keeps the others.
+Keep every limit within Tron's own ceiling, the chain parameter
+`getMaxFeeLimit`, 15,000 TRX on mainnet when this was written: the vault checks
+only that a limit is positive and fits Tron's int64.
+A call that exhausts its limit fails on Tron and its request settles as
+failed, which refunds a withdraw, swap, supply or redeem, but the TRX the call
+burned stays burned.
+
+The start height. `initialise` seals a Tron height as the vault's first
+`lastSeen` and does not check it. The deploy tooling takes `TRON_START_HEIGHT`,
+else the latest block `TRON_RPC_URL` reports, and refuses to run with neither.
+The height must not be above the latest block of the Tron network the MPC
+watches. An attestation at or below the `lastSeen` a request's flush recorded
+settles as unviable whatever the MPC signed, and no circuit lowers `lastSeen`.
+While the start height is above the chain, every withdraw, swap, supply and
+redeem is refunded even when it executed on Tron, and no deposit mints.
+Point `TRON_RPC_URL` at the network the MPC watches, or set `TRON_START_HEIGHT`
+to a height on it.
+
+The USDT address. Tron USDT's `transfer` returns false on success.
+`initialise` seals `TRON_USDT_ADDRESS` as `usdtAddress`, which no circuit
+changes. Unset, it is the network's known USDT:
+`TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` on mainnet, Nile's
+`TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf` on preprod, and the zero address elsewhere.
+The vault reads an executed transfer of that token as a success whatever it
+returned, and needs true from every other TRC-20. So list USDT only in a vault
+sealed with its address. In any other vault an executed USDT withdrawal is
+refunded although the tokens left, and a USDT deposit is taken without a mint.
+The `initialise` and `add-allowed-tokens` entrypoints refuse a known USDT in
+`TRON_ALLOWED_TOKENS` while the sealed address is the zero address.
+
+What not to list. A listing is permanent: no circuit removes a token, and
+`addAllowedToken` refuses one already listed, so its factor never changes.
+List only a TRC-20 that:
+
+- takes no fee on transfer. `completeDeposit` mints the amount the request
+  named, not what arrived, so the vault would mint more than its Tron account
+  received.
+- returns a bool from `transfer`, true on success, or is the sealed USDT. The
+  complete circuits read the attested output as one bool.
+
+Factors and fees. `TRON_TOKEN_FACTORS` gives a token its factor before its
+first listing: one coin unit counts that many base units, and an unnamed token
+gets 1. A token's fees, from `VAULT_TOKEN_FEES` or the flat `VAULT_FEE_*`
+values, are in its coin units, not its base units. For jUSDTv2, whose 18
+decimals take factor 10^12, a fee of 1 is 10^12 base units, 10^-6 jUSDTv2.
+`setTokenFees` reprices a token, and an open request keeps the fee it started
+with.
+
+A worked lend configuration, on mainnet. JustLend V2's USDT vault
+(`TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg`, jUSDTv2) is an ERC-4626 share token over
+USDT. USDT has 6 decimals and jUSDTv2 18, so USDT lists at factor 1 and jUSDTv2
+at 10^12, which gives both 6-decimal coins. These values price each action at
+one whole coin of each token and admit supplies from 1 USDT, as `.env` lines:
+
+```dotenv
+NETWORK_ID=mainnet
+TRON_ALLOWED_TOKENS=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t,TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg
+TRON_TOKEN_FACTORS={"TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg":"1000000000000"}
+VAULT_TOKEN_FEES={"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t":{"withdraw":"1000000","swap":"1000000","supply":"1000000","redeem":"1000000"},"TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg":{"withdraw":"1000000","swap":"1000000","supply":"1000000","redeem":"1000000"}}
+TRON_LEND_UNDERLYING=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
+TRON_LEND_SHARE_TOKEN=TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg
+TRON_LEND_MIN_SUPPLY=1000000
+```
+
+Run the `add-allowed-tokens` entrypoint, then `set-lend-pair`, which needs both
+tokens listed and the share token at the factor `TRON_TOKEN_FACTORS` names.
+Then `startApprove` with the `lendShareToken` spender grants the share token
+its allowance over USDT, and supplies can start.
+
+### Client
+
+- Every request names Tron's solidified head as its reference block
+  (`getSolidifiedTronReferenceBlock` in `@sig-net/midnight`), the current time
+  as its `timestamp`, and a window of one hour. A transaction naming a block the
+  chain does not hold can never land, and the MPC attests it unviable only
+  once its window has closed. The `timestamp` and `expiration` are public, so a window of another
+  length sets a client's requests apart from the others.
+- A start whose request is already in flight is refused with `Identical request
+  in flight`. The client starts again with the `timestamp` one millisecond on,
+  as the flows in [`integration-tests/src/flows/`](integration-tests/src/flows/)
+  do, up to five starts in all.
+- A depositor funds their own derived Tron account, the MPC key at their
+  `userCommitment` path, with the TRC-20 they deposit and with TRX for the
+  transfer's fee limit, which they set in the transaction (100 TRX in the
+  example flow).
+- Before a redeem, a client asks the share token
+  `previewRedeem(shares × factor)` and does not start one that returns less
+  than one underlying coin unit: the vault sets no minimum redeem, and that
+  redeem would burn the shares and mint a coin worth nothing.
+- Only the identity that started a request can complete it, and the complete
+  is the only way a request ends: keep the secret key until it has run.
+
+## Known limitations
+
+- The share token is trusted. No cap bounds what the vault's Tron account holds
+  in it, and a supply or redeem mints what the MPC attests the share token
+  returned, so every share coin is worth what the share token makes it. See
+  [`docs/lend.md`](docs/lend.md).
+- Approvals are unlimited. `startApprove` grants a pinned spender, the lend
+  share token or the swap router, an allowance of 2^128 - 1 base units, so a
+  compromised spender can move all the vault's Tron balance of the approved
+  token. See [`docs/lend.md`](docs/lend.md) and [`docs/swap.md`](docs/swap.md).
+- A start height above the chain, or a USDT address other than the token
+  listed, refunds transfers that executed and takes deposits without a mint,
+  as the operator section says. Both are sealed at `initialise` and no circuit
+  corrects them. See
+  [`docs/deposit.md`](docs/deposit.md).
+- A request the MPC never answers stays open, its coin burned: no circuit
+  cancels a request. See [`docs/withdraw.md`](docs/withdraw.md).
+- A far expiration holds a request open. The MPC attests a transaction that
+  never landed as unviable at the first solidified block at or past its
+  expiration, so a withdrawal whose window ends far ahead is refunded only then.
+  See [`docs/withdraw.md`](docs/withdraw.md).
+- A copy of a withdrawal's start delays the original. Anyone can repeat a
+  public `startWithdraw` under a coin of their own, and the original's start is
+  then refused while the copy is in flight. Each copy costs the copier a coin
+  and its fee, and a copy that lands pays the destination the original named. See
+  [`docs/withdraw.md`](docs/withdraw.md).
+- A repeated request loses its fee. A start that repeats a completed request's
+  fields exactly, its `timestamp` included, is accepted, but its only answer is
+  the earlier one, so it settles as unviable: the amount is refunded and the fee
+  kept. A fresh `timestamp` for every request avoids it. See
+  [`docs/withdraw.md`](docs/withdraw.md).
+- A swap keeps its fee and floors its change, and a supply or redeem floors
+  what it mints to coin units. See [`docs/swap.md`](docs/swap.md) and
+  [`docs/lend.md`](docs/lend.md).
+- Fees and fee limits are fixed figures. A token's fees are in its coin units
+  and the fee limits in sun, so a change in the price of a token, of TRX or of
+  energy leaves them wrong until the deployer resets them.
+
 ## Running it
 
 Everything runs from the repository root, with the prerequisites of the root
