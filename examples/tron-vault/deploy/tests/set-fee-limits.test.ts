@@ -1,10 +1,14 @@
-// How the VAULT_TRON_FEE_LIMIT_* variables resolve into the limits setFeeLimits stores. Offline:
-// resolution only parses the environment against the limits it is given.
+// How the VAULT_TRON_FEE_LIMIT_* variables resolve into the limits setFeeLimits stores, how two
+// sets of limits compare and how the log renders them. Offline: nothing here reads a ledger.
 
 import type { VaultFeeLimits } from "@sig-net/midnight-examples-tron-vault-contract";
 import { describe, expect, it } from "vitest";
 
-import { resolveVaultFeeLimits } from "../src/set-fee-limits.ts";
+import {
+  formatVaultFeeLimits,
+  resolveVaultFeeLimits,
+  sameVaultFeeLimits,
+} from "../src/set-fee-limits.ts";
 
 const CURRENT: VaultFeeLimits = {
   withdraw: 100_000_000n,
@@ -88,12 +92,60 @@ describe("resolveVaultFeeLimits", () => {
       error: 'VAULT_TRON_FEE_LIMIT_REDEEM must be a positive integer, got "1.5".',
     },
     {
-      name: "refuses a limit wider than int64",
-      env: { VAULT_TRON_FEE_LIMIT_WITHDRAW: "9223372036854775808" },
+      name: "refuses a swap limit wider than int64",
+      env: { VAULT_TRON_FEE_LIMIT_SWAP: "9223372036854775808" },
       error:
-        "VAULT_TRON_FEE_LIMIT_WITHDRAW must be at most 9223372036854775807, got 9223372036854775808.",
+        "VAULT_TRON_FEE_LIMIT_SWAP must be at most 9223372036854775807, got 9223372036854775808.",
     },
   ])("$name", ({ env, error }) => {
     expect(() => resolveVaultFeeLimits(env, CURRENT)).toThrow(error);
+  });
+});
+
+describe("sameVaultFeeLimits", () => {
+  /** Limits compared with `CURRENT` and whether they hold the same figures. */
+  interface SameCase {
+    readonly name: string;
+    readonly other: VaultFeeLimits;
+    readonly expected: boolean;
+  }
+
+  it.each<SameCase>([
+    { name: "matches limits holding the same figures", other: { ...CURRENT }, expected: true },
+    {
+      name: "tells a different withdraw limit apart",
+      other: { ...CURRENT, withdraw: 100_000_001n },
+      expected: false,
+    },
+    {
+      name: "tells a different approve limit apart",
+      other: { ...CURRENT, approve: 50_000_001n },
+      expected: false,
+    },
+    {
+      name: "tells a different swap limit apart",
+      other: { ...CURRENT, swap: 300_000_001n },
+      expected: false,
+    },
+    {
+      name: "tells a different supply limit apart",
+      other: { ...CURRENT, supply: 150_000_001n },
+      expected: false,
+    },
+    {
+      name: "tells a different redeem limit apart",
+      other: { ...CURRENT, redeem: 150_000_001n },
+      expected: false,
+    },
+  ])("$name", ({ other, expected }) => {
+    expect(sameVaultFeeLimits(CURRENT, other)).toBe(expected);
+  });
+});
+
+describe("formatVaultFeeLimits", () => {
+  it("renders every limit in sun", () => {
+    expect(formatVaultFeeLimits(CURRENT)).toBe(
+      "withdraw 100000000, approve 50000000, swap 300000000, supply 150000000, redeem 150000000 sun",
+    );
   });
 });
