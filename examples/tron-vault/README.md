@@ -110,6 +110,201 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 | `set-fee-limits` | The five `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
 | `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`. |
 | `set-swap-router` | `TRON_SUNSWAP_ROUTER`, else the network's known router (Nile on preprod, mainnet on mainnet). It sets nothing when neither exists. |
+| `deploy-initialise` | What `deploy` and every configure entrypoint above read, together. See [Deploying](#deploying). |
+| `resume-deploy` | `MIDNIGHT_VAULT_CONTRACT_ADDRESS` and `MAINTENANCE_SIGNING_KEY`. See [Finishing a run that failed half way](#finishing-a-run-that-failed-half-way). |
+| `record-contract-address` | Its `--network` and `--address` arguments. See [Recording the address](#recording-the-address). |
+
+## Deploying
+
+Every deploy command runs from the repository root. All but
+`record-contract-address` read the repository root's `.env` with the shell's
+environment over it, and refuse to run when
+that `.env` names another network (`NETWORK_ID`) and still supplies
+`MIDNIGHT_SIGNER_CONTRACT_ADDRESS` or `MPC_SECP256K1_PUBKEY` the shell does not
+override. Both are sealed into the vault for good.
+
+### Deploy and configure in one command
+
+```sh
+yarn compile:tron-vault:zk          # the deploy seals the verifier keys
+yarn deploy-initialise:tron-vault
+```
+
+`deploy-initialise` deploys a fresh vault and configures it in one run. It
+needs:
+
+- the vault's zk keys, from `yarn compile:tron-vault:zk` in the same checkout.
+- a proof server at `MIDNIGHT_NODE_PROOF_SERVER_URL`, and the network's node
+  and indexer (`NETWORK_ID` and the endpoints `.env.example` describes).
+- `DEPLOYER_SEED`, the wallet that pays every fee, funded with NIGHT.
+- `VAULT_DEPLOYER_SECRET_KEY`, the identity sealed as the vault's `deployer`,
+  the only one `initialise` and every configure command accepts. Unset, the
+  `DEPLOYER_SEED` bytes serve, which must then be 32 bytes of hex. Keep it.
+- `MAINTENANCE_SIGNING_KEY` on any network but the local one (see
+  [The maintenance key](#the-maintenance-key)).
+- `TRON_RPC_URL`, or `TRON_START_HEIGHT`, and the configure inputs of the
+  entrypoint table above.
+
+It works in this order:
+
+1. It resolves every input that holds before the vault exists, with the
+   resolvers the configure commands use: the MPC root public key, the Tron
+   start height (read from `TRON_RPC_URL` when `TRON_START_HEIGHT` is unset),
+   the USDT address, the fee recipient, the token listings and their factors,
+   the token fees, the fee limits, the lend pair and the swap router. A missing
+   or malformed one stops the run before any transaction, with an error that
+   names its variable. So does a known USDT in `TRON_ALLOWED_TOKENS` while the
+   sealed USDT is the zero address, and a token in `VAULT_TOKEN_FEES` or the
+   lend pair that `TRON_ALLOWED_TOKENS` leaves out.
+2. It refuses to run while `MIDNIGHT_VAULT_CONTRACT_ADDRESS`,
+   `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` is set, in the shell or in
+   `.env`: each derives from a vault address, so it belongs to a previous
+   vault. Unset them, or run `yarn initialise:tron-vault` on the vault they
+   name.
+3. On a deployed network it prints the deployer wallet's NIGHT address to fund.
+4. It checks the zk keys and deploys the vault in two parts: a base deploy
+   carrying the `initialise` circuit, then one maintenance update per other
+   circuit, each signed by `MAINTENANCE_SIGNING_KEY`. It prints the settings it
+   runs with, the deployer's balance and the fee budget, waits up to 20 minutes
+   for the fees to be spendable, and prints
+   `deployed tron-vault base at <address>` once the base deploy is submitted
+   and `deployed tron-vault at <address> (all <n> circuits installed)` at the
+   end.
+5. It configures the vault through the flow of each configure command, in this
+   order: `initialise`, `add-allowed-tokens`, `set-token-fees`,
+   `set-fee-recipient`, `set-fee-limits`, `set-lend-pair`, `set-swap-router`.
+   A flow with nothing to do, such as `set-lend-pair` without the
+   `TRON_LEND_*` keys, leaves the vault as it is.
+
+A run that ends well prints a `DONE` banner with the line
+`MIDNIGHT_VAULT_CONTRACT_ADDRESS=<address>`.
+
+### The maintenance key
+
+The vault is too large to register every circuit in one block, so the base
+deploy registers one and the rest arrive as maintenance updates. The key that
+signs them, `MAINTENANCE_SIGNING_KEY` (32 bytes of hex, `0x` optional), becomes
+the contract's sealed maintenance authority: the only way to add or replace a
+circuit later. A deploy to any network but the local standalone one refuses to
+start without it. Keep it.
+
+On the local chain an unset key makes the deploy generate one into a copy of
+its environment and print it before the base deploy:
+
+```text
+generated an ephemeral MAINTENANCE_SIGNING_KEY for the local split deploy: <64 hex>
+  (export it as MAINTENANCE_SIGNING_KEY to `yarn resume-deploy:tron-vault` if a maintenance add fails)
+```
+
+Nothing writes that key to `.env`: copy it from the output if the run might
+need a resume.
+
+### Finishing a run that failed half way
+
+Never rerun `deploy-initialise` after it printed
+`deployed tron-vault base at <address>`: the base deploy is live, and a second
+run deploys a second contract. Which commands finish it depends on the last
+address line the run printed.
+
+When it printed `deployed tron-vault base at <address>` but not
+`deployed tron-vault at <address> (...)`, circuits are missing. From a checkout
+of the same commit, after `yarn compile:tron-vault:zk`, with the same
+environment:
+
+```sh
+export MIDNIGHT_VAULT_CONTRACT_ADDRESS=<address>
+export MAINTENANCE_SIGNING_KEY=<the key the deploy signed with>
+yarn resume-deploy:tron-vault
+```
+
+`resume-deploy` reads the live contract, prints how many circuits it holds and
+which are missing, and installs each missing one by a maintenance update paid
+by `DEPLOYER_SEED`. It checks every verifier key it installs against the
+compiled contract module, so a checkout whose keys come from another compile
+fails before any update. A vault with every circuit installed is left as it
+is, and needs no maintenance key. It ends with
+`resumed tron-vault at <address> (all <n> circuits installed)`. It installs
+circuits only: run the configure commands after it.
+
+When it printed `deployed tron-vault at <address> (...)`, every circuit is
+installed and a configure step failed. With `MIDNIGHT_VAULT_CONTRACT_ADDRESS`
+set to that address, run the configure commands in the order
+`deploy-initialise` runs them:
+
+```sh
+export MIDNIGHT_VAULT_CONTRACT_ADDRESS=<address>
+yarn initialise:tron-vault
+yarn add-allowed-tokens:tron-vault
+yarn set-token-fees:tron-vault
+yarn set-fee-recipient:tron-vault
+yarn set-fee-limits:tron-vault
+yarn set-lend-pair:tron-vault
+yarn set-swap-router:tron-vault
+```
+
+`initialise`, `add-allowed-tokens`, `set-fee-recipient`, `set-lend-pair` and
+`set-swap-router` each skip what the vault already holds. `set-token-fees` and
+`set-fee-limits` write the values the environment gives again.
+
+### Recording the address
+
+```sh
+yarn record-contract-address:tron-vault --network <preview|preprod|mainnet> --address <64 hex>
+```
+
+The contract package serves each deployed network's vault address through
+`getVaultContractAddress`, from the table in
+[`contract/src/vault-addresses.ts`](contract/src/vault-addresses.ts), where an
+empty string means no vault is published. `record-contract-address` rewrites
+the row of one network and writes the file only once the rewrite succeeded. It
+needs no network, and prints the file it wrote and the row before and after:
+
+```text
+recorded the preview tron-vault contract address in <path>/vault-addresses.ts
+  [MidnightNetwork.Preview]: "" -> [MidnightNetwork.Preview]: "<64 hex>"
+```
+
+The local network has no row: `--network undeployed` is refused.
+
+### Deploying from CI
+
+The manually dispatched
+[`tron-vault-deploy` workflow](../../.github/workflows/tron-vault-deploy.yml)
+runs `yarn deploy-initialise:tron-vault` on one Midnight network, from the
+checkout of a release tag. It has not run yet. Its inputs are `network`
+(`preview`, `preprod` or `mainnet`) and `tag`, a `tron-vault-vX.Y.Z` or
+`tron-vault-vX.Y.Z-rc.N` tag. Mainnet takes a stable tag only, and a stable tag
+must point at a commit on `main`.
+
+The deploy job installs the Compact toolchain, generates the zk keys, starts a
+proof server on the runner and runs the deploy. Its step summary gives the
+address and whether the configure ended well, and when it did not, the
+configure commands above with that address. A run that failed after
+`deployed tron-vault base at <address>` repeats that address in its step
+summary with the resume and the configure commands: never dispatch again then,
+since that deploys a second contract. Once every circuit is installed, a
+second job opens a pull request into `dev` that records the address with
+`record-contract-address`, a failed configure included, and its description
+then says what is still to be run. A pull request the workflow opens triggers
+no checks until it is closed and reopened or pushed to.
+
+Before the first dispatch, create a GitHub environment named after each
+network the workflow is to deploy to, carrying:
+
+| Kind | Name | What it is |
+|---|---|---|
+| secret | `DEPLOYER_SEED` | The wallet paying the fees, funded with NIGHT. |
+| secret | `VAULT_DEPLOYER_SECRET_KEY` | The identity sealed as `deployer`. Optional when `DEPLOYER_SEED` is 32 bytes of hex. |
+| secret | `MAINTENANCE_SIGNING_KEY` | The maintenance authority (see [The maintenance key](#the-maintenance-key)). |
+| secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height. Required unless `TRON_START_HEIGHT` is set. |
+| secret | `BLOCKFROST_PROJECT_ID` | Preprod and mainnet only, unless both `MIDNIGHT_NODE_URL` and `MIDNIGHT_NODE_INDEXER_URL` are set. |
+| variable | `TRON_ALLOWED_TOKENS`, `TRON_TOKEN_FACTORS`, `VAULT_TOKEN_FEES`, `VAULT_FEE_*` | The listings and their fees. A deployed network has no default fee. |
+| variable | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY` | The lend pair: all three or none. |
+| variable | `TRON_START_HEIGHT`, `TRON_USDT_ADDRESS`, `TRON_SUNSWAP_ROUTER`, `VAULT_TRON_FEE_LIMIT_*`, `VAULT_FEE_RECIPIENT_*` | Optional, each with the default the sections above give. |
+| variable | `MIDNIGHT_SIGNER_CONTRACT_ADDRESS`, `MPC_SECP256K1_PUBKEY`, `MIDNIGHT_NODE_URL`, `MIDNIGHT_NODE_INDEXER_URL` | Optional: the SDK's published values for the network serve when unset. |
+
+The workflow file's header comment gives each one with an example value. An
+unset or blank variable reads as unset.
 
 ## Operating the vault
 
@@ -313,7 +508,7 @@ deployed (`TRON_USDT_ADDRESS`, `TRON_LEND_SHARE_TOKEN`, `TRC20_ADDRESS`,
 `TRON_SUNSWAP_ROUTER`), so that a later run on the same stack reuses the same
 contracts.
 
-The five specs run in a fixed order, one at a time, on the one vault the setup
+The six specs run in a fixed order, one at a time, on the one vault the setup
 deploys. The happy-day spec runs first and configures that vault. Each spec
 after it deposits the coins it spends and relies only on what the happy-day
 spec leaves on the vault. Within a spec the tests run in source order, each building on the last.
@@ -356,6 +551,9 @@ spec leaves on the vault. Within a spec the tests run in source order, each buil
   attested failed and re-mints the whole maximum, fee kept.
 - R5: a deposit of more than the Tron account holds reverts on Tron, is attested
   failed and mints nothing.
+- R6: a deposit of the plain test TRC-20 left unbroadcast past its window is
+  attested unviable, the Tron node refuses its late broadcast, the user's Tron
+  account keeps its tokens and `completeDeposit` mints nothing.
 
 `authorisation-e2e.test.ts`:
 
@@ -365,6 +563,9 @@ spec leaves on the vault. Within a spec the tests run in source order, each buil
   is refused, and the withdrawer is refunded.
 - A deposit completed to a recipient that is not the caller mints to the
   recipient's wallet.
+- `startDeposit` of a TRC-20 the vault never listed is refused by the vault.
+- A second identity's `addAllowedToken` is refused, and the token stays
+  unlisted.
 
 `plain-token-e2e.test.ts`, on the plain test TRC-20, whose `transfer` returns
 true:
@@ -374,6 +575,14 @@ true:
 - A swap selling the plain token signs its maximum times 1000 and mints the
   change, floored to coin units.
 - A withdraw delivers its units times 1000 to a fresh Tron address.
+
+`share-coin-e2e.test.ts`, on the share coins of the lend share token:
+
+- A deposit and a completed supply give the wallet share coins.
+- A withdraw of share coins moves its units times 10^12 share base units from
+  the vault's Tron account to a fresh Tron address.
+- After underlying is donated to the share token, a redeem of fewer shares than
+  the supply minted mints more underlying than the supply paid in.
 
 `in-flight-e2e.test.ts`:
 
@@ -393,3 +602,36 @@ yarn test:tron-vault:e2e tests/refund-e2e.test.ts
 
 The `tron-vault-test` CI job runs the happy-day spec alone. The whole suite runs
 locally, with `yarn test:tron-vault:e2e`.
+
+### A local vault without the suite
+
+```sh
+docker compose --profile tron up -d
+yarn setup-local:tron-vault
+```
+
+`setup-local` runs the e2e setup's steps outside vitest, so it needs what they
+need: the stack running and Nile reachable. It deploys the signer, the
+responder, the vault and the Tron test contracts as the e2e setup does, then
+configures the vault with the flows `deploy-initialise` runs: `initialise`, the
+listings, the fees, the fee recipient, the fee limits, the lend pair and the
+router. It prints the outcome of each.
+
+It leaves in `.env`:
+
+- the role wallet seeds it generated, `MPC_SECP256K1_PUBKEY`, and on a
+  fakenet run `MPC_ROOT_KEY` and the signer and responder addresses, which the
+  setup steps append as they go.
+- `MIDNIGHT_VAULT_CONTRACT_ADDRESS`, appended once every circuit is installed.
+- at the end, each value of the run that `.env` lacks: `TRON_RPC_URL`,
+  `VAULT_DEPLOYER_SECRET_KEY`, `MPC_RESPONSE_KEY`, `TRON_USDT_ADDRESS`,
+  `TRON_LEND_SHARE_TOKEN`, `TRC20_ADDRESS`, `TRON_LEND_UNDERLYING`,
+  `TRON_LEND_MIN_SUPPLY`, `TRON_TOKEN_FACTORS`, `TRON_ALLOWED_TOKENS`,
+  `TRON_SUNSWAP_ROUTER`, `TRON_VAULT_ADDRESS` and `TRON_USER_ADDRESS`.
+
+It only appends. A value `.env` holds differently from the run's stops it with
+an error naming the key, and a run that finds every value in `.env` already
+appends nothing. `MAINTENANCE_SIGNING_KEY` is not among them: the deploy prints
+the ephemeral key it generates (see [The maintenance key](#the-maintenance-key)).
+A following `yarn test:tron-vault:e2e` reads the same `.env`, and its
+happy-day spec accepts a vault already configured.

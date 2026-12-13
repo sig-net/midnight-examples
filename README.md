@@ -164,7 +164,12 @@ yarn build:tron-vault        # requires 'yarn compile:tron-vault'
 # The tron-vault example can also be deployed and configured. Like the
 # erc20-vault deploy commands, these need a full local stack running and a
 # populated .env: see the 'Integration Tests' section below for that setup.
+# The Tron Vault README's 'Deploying' section covers each one.
+yarn setup-local:tron-vault        # the e2e setup plus the configure on the local stack, values appended to .env
 yarn deploy:tron-vault             # deploy a vault, requires 'yarn compile:tron-vault:zk'
+yarn deploy-initialise:tron-vault  # deploy + every configure command, all inputs checked first (remote networks)
+yarn resume-deploy:tron-vault      # install the circuits a failed deploy left missing on MIDNIGHT_VAULT_CONTRACT_ADDRESS
+yarn record-contract-address:tron-vault --network <id> --address <hex>  # record a deployed address in the contract package
 yarn initialise:tron-vault         # the deployer-gated one-shot initialise of a deployed vault
 yarn add-allowed-tokens:tron-vault # list the TRC-20s TRON_ALLOWED_TOKENS names on an initialised vault
 yarn set-token-fees:tron-vault     # reprice a listed token
