@@ -119,7 +119,8 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 Every deploy command runs from the repository root. All but
 `record-contract-address` read the repository root's `.env` with the shell's
 environment over it, and refuse to run when
-that `.env` names another network (`NETWORK_ID`) and still supplies
+that `.env` belongs to another network (its `NETWORK_ID`, the local network
+when it sets none) and still supplies
 `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` or `MPC_SECP256K1_PUBKEY` the shell does not
 override. Both are sealed into the vault for good.
 
@@ -155,7 +156,8 @@ It works in this order:
    or malformed one stops the run before any transaction, with an error that
    names its variable. So does a known USDT in `TRON_ALLOWED_TOKENS` while the
    sealed USDT is the zero address, and a token in `VAULT_TOKEN_FEES` or the
-   lend pair that `TRON_ALLOWED_TOKENS` leaves out.
+   lend pair that `TRON_ALLOWED_TOKENS` leaves out. The `initialise` of step 5
+   seals the values this step resolved, the start height included.
 2. It refuses to run while `MIDNIGHT_VAULT_CONTRACT_ADDRESS`,
    `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` is set, in the shell or in
    `.env`: each derives from a vault address, so it belongs to a previous
@@ -221,7 +223,9 @@ yarn resume-deploy:tron-vault
 which are missing, and installs each missing one by a maintenance update paid
 by `DEPLOYER_SEED`. It checks every verifier key it installs against the
 compiled contract module, so a checkout whose keys come from another compile
-fails before any update. A vault with every circuit installed is left as it
+fails before any update, and so does a module compiled without its zk keys or
+a `MAINTENANCE_SIGNING_KEY` that is not the authority the contract sealed. A
+vault with every circuit installed is left as it
 is, and needs no maintenance key. It ends with
 `resumed tron-vault at <address> (all <n> circuits installed)`. It installs
 circuits only: run the configure commands after it.
@@ -242,9 +246,9 @@ yarn set-lend-pair:tron-vault
 yarn set-swap-router:tron-vault
 ```
 
-`initialise`, `add-allowed-tokens`, `set-fee-recipient`, `set-lend-pair` and
-`set-swap-router` each skip what the vault already holds. `set-token-fees` and
-`set-fee-limits` write the values the environment gives again.
+Each of them skips a value the vault already holds: `set-token-fees` leaves a
+token whose fees are unchanged, and `set-fee-limits` submits nothing when the
+limits match the vault's.
 
 ### Recording the address
 
@@ -271,7 +275,7 @@ The local network has no row: `--network undeployed` is refused.
 The manually dispatched
 [`tron-vault-deploy` workflow](../../.github/workflows/tron-vault-deploy.yml)
 runs `yarn deploy-initialise:tron-vault` on one Midnight network, from the
-checkout of a release tag. It has not run yet. Its inputs are `network`
+checkout of a release tag. Its inputs are `network`
 (`preview`, `preprod` or `mainnet`) and `tag`, a `tron-vault-vX.Y.Z` or
 `tron-vault-vX.Y.Z-rc.N` tag. Mainnet takes a stable tag only, and a stable tag
 must point at a commit on `main`.
@@ -279,7 +283,8 @@ must point at a commit on `main`.
 The deploy job installs the Compact toolchain, generates the zk keys, starts a
 proof server on the runner and runs the deploy. Its step summary gives the
 address and whether the configure ended well, and when it did not, the
-configure commands above with that address. A run that failed after
+configure commands above with that address. A run that failed or was cancelled
+after
 `deployed tron-vault base at <address>` repeats that address in its step
 summary with the resume and the configure commands: never dispatch again then,
 since that deploys a second contract. Once every circuit is installed, a
@@ -615,7 +620,7 @@ need: the stack running and Nile reachable. It deploys the signer, the
 responder, the vault and the Tron test contracts as the e2e setup does, then
 configures the vault with the flows `deploy-initialise` runs: `initialise`, the
 listings, the fees, the fee recipient, the fee limits, the lend pair and the
-router. It prints the outcome of each.
+router. It prints the outcome of each but the fee limits.
 
 It leaves in `.env`:
 

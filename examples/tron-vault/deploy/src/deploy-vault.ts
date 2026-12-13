@@ -36,6 +36,7 @@ import {
   buildMaintenanceInsertTransaction,
   type DeferredCircuit,
   installedCircuitIds,
+  resolveMaintenanceSigningKey,
   SplitDeployAfterBaseSubmitError,
   type SplitDeployTransaction,
 } from "@sig-net/midnight-examples-lib";
@@ -221,9 +222,10 @@ export interface ResumedVaultDeploy {
  * @returns The address and the circuits this call installed.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
  * @throws {Error} If no address is available, the vault's zk keys are missing (see
- *   {@link assertVaultKeysPresent}), no contract answers at the address, circuits are missing
- *   and `MAINTENANCE_SIGNING_KEY` is unset, a verifier key is missing or mismatched, or an add
- *   fails.
+ *   {@link assertVaultKeysPresent}) or the generated module expects none (see
+ *   {@link missingCircuitIds}), no contract answers at the address, circuits are missing and
+ *   `MAINTENANCE_SIGNING_KEY` is not the sealed authority (see
+ *   {@link assertMaintenanceKeySealed}), a verifier key is missing or mismatched, or an add fails.
  */
 export async function resumeVaultDeploy(
   env: Record<string, string | undefined> = process.env,
@@ -241,7 +243,6 @@ export async function resumeVaultDeploy(
         'it as "deployed tron-vault base at <address>"',
     );
   }
-  // A --skip-zk compile leaves expectedVk empty, which would make every live vault look whole.
   assertVaultKeysPresent();
   const deployConfig = getDeployConfig(env);
   const nodeConfig = deployConfig.midnightNodeConfig;
@@ -251,20 +252,21 @@ export async function resumeVaultDeploy(
     queryURL: nodeConfig.indexerUrl,
     subscriptionURL: nodeConfig.indexerWsUrl,
   });
-  let installed: string[];
+  let live: { serialized: Uint8Array; counter: bigint };
   try {
-    const live = await readContractState(pdp, vaultContractAddress);
-    if (!live) {
+    const read = await readContractState(pdp, vaultContractAddress);
+    if (!read) {
       throw new Error(
         `no contract at ${vaultContractAddress} on ${networkId} (${redactUrlToOrigin(nodeConfig.indexerUrl)})`,
       );
     }
-    installed = installedCircuitIds(live.serialized);
+    live = read;
   } finally {
     await pdp.dispose();
   }
 
-  const missing = Object.keys(expectedVk).filter((circuitId) => !installed.includes(circuitId));
+  const installed = installedCircuitIds(live.serialized);
+  const missing = missingCircuitIds(expectedVk, installed);
   console.log(
     `resuming tron-vault ${vaultContractAddress} on ${networkId}: ` +
       `${String(installed.length)} circuit(s) installed, ${String(missing.length)} missing` +
@@ -273,15 +275,9 @@ export async function resumeVaultDeploy(
   if (missing.length === 0) {
     return { contractAddress: vaultContractAddress, installed: [] };
   }
-  if (!envOrUndefined(env, "MAINTENANCE_SIGNING_KEY")) {
-    throw new Error(
-      "MAINTENANCE_SIGNING_KEY is required to resume a deploy: the maintenance adds must be signed " +
-        "by the authority sealed at the base deploy. A local run printed the ephemeral key it " +
-        "generated just before the base deploy.",
-    );
-  }
+  assertMaintenanceKeySealed(env, live.serialized);
 
-  const deferred = readDeferredCircuits(missing);
+  const deferred = readDeferredCircuits(missing, join(VAULT_MANAGED_PATH, "keys"), expectedVk);
   announceDeployerRun(
     `installing ${String(deferred.length)} circuit(s) on tron-vault ${vaultContractAddress} on ${networkId}`,
     env,
@@ -305,19 +301,83 @@ export async function resumeVaultDeploy(
 }
 
 /**
- * The deferred-circuit records for `circuitIds`, read from the contract package's compiled
- * verifier keys, each checked against the generated module's `expectedVk` digest so a checkout
- * whose keys differ from its module cannot install a key the module's proofs will not verify
- * against.
+ * The circuits of `expectedDigests` that `installed` lacks, in the digests' order.
+ *
+ * @param expectedDigests - The generated module's verifier-key digests by circuit id
+ *   (`expectedVk`).
+ * @param installed - The circuit ids the live contract holds.
+ * @returns The missing circuit ids.
+ * @throws {Error} If `expectedDigests` is empty, as a `--skip-zk` compile leaves it: every
+ *   contract would then read as whole.
+ */
+export function missingCircuitIds(
+  expectedDigests: Readonly<Record<string, string>>,
+  installed: readonly string[],
+): string[] {
+  const expected = Object.keys(expectedDigests);
+  if (expected.length === 0) {
+    throw new Error(
+      "the generated tron-vault module expects no verifier keys, so it comes from a --skip-zk " +
+        "compile: run `yarn compile:tron-vault:zk` first",
+    );
+  }
+  return expected.filter((circuitId) => !installed.includes(circuitId));
+}
+
+/**
+ * Assert `MAINTENANCE_SIGNING_KEY` is a member of the maintenance committee sealed in the live
+ * contract state, before a maintenance update spends a fee the node would reject.
+ *
+ * @param env - The environment carrying `MAINTENANCE_SIGNING_KEY`.
+ * @param contractState - The live contract's serialized state.
+ * @throws {Error} If `MAINTENANCE_SIGNING_KEY` is unset, malformed, or not a key of the sealed
+ *   committee.
+ */
+export function assertMaintenanceKeySealed(
+  env: Record<string, string | undefined>,
+  contractState: Uint8Array,
+): void {
+  const signingKey = resolveMaintenanceSigningKey(env);
+  if (signingKey._tag === "None") {
+    throw new Error(
+      "MAINTENANCE_SIGNING_KEY is required to resume a deploy: the maintenance adds must be signed " +
+        "by the authority sealed at the base deploy. A local run printed the ephemeral key it " +
+        "generated just before the base deploy.",
+    );
+  }
+  const verifyingKey = ledger.signatureVerifyingKey(signingKey.value);
+  const { committee } = ledger.ContractState.deserialize(contractState).maintenanceAuthority;
+  const sealed = committee.some(
+    (member) => member.tag === verifyingKey.tag && member.value === verifyingKey.value,
+  );
+  if (!sealed) {
+    throw new Error(
+      "MAINTENANCE_SIGNING_KEY is not the maintenance authority sealed in the contract: set it to " +
+        "the key the base deploy signed with",
+    );
+  }
+}
+
+/**
+ * The deferred-circuit records for `circuitIds`, read from `keysDir`, each checked against its
+ * digest in `expectedDigests` so a checkout whose keys differ from its module cannot install a
+ * key the module's proofs will not verify against.
  *
  * @param circuitIds - The circuits to read keys for.
+ * @param keysDir - The compiler output's `keys/` directory.
+ * @param expectedDigests - The generated module's verifier-key digests by circuit id
+ *   (`expectedVk`).
  * @returns One record per circuit, in the given order.
  * @throws {Error} If a key file is missing (run `yarn compile:tron-vault:zk`) or its digest is not
  *   the module's expected one.
  */
-export function readDeferredCircuits(circuitIds: readonly string[]): DeferredCircuit[] {
+export function readDeferredCircuits(
+  circuitIds: readonly string[],
+  keysDir: string,
+  expectedDigests: Readonly<Record<string, string>>,
+): DeferredCircuit[] {
   return circuitIds.map((circuitId) => {
-    const path = join(VAULT_MANAGED_PATH, "keys", `${circuitId}.verifier`);
+    const path = join(keysDir, `${circuitId}.verifier`);
     let verifierKey: Uint8Array;
     try {
       verifierKey = new Uint8Array(readFileSync(path));
@@ -328,7 +388,7 @@ export function readDeferredCircuits(circuitIds: readonly string[]): DeferredCir
       );
     }
     const digest = computeSha256Hex(verifierKey);
-    const expected = expectedVk[circuitId];
+    const expected = expectedDigests[circuitId];
     if (digest !== expected) {
       throw new Error(
         `verifier key ${path} has digest ${digest}, but the generated module expects ${String(expected)}: ` +

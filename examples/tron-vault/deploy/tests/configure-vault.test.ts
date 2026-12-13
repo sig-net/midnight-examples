@@ -57,7 +57,9 @@ describe("assertVaultConfigurationInputs", () => {
   ];
 
   it.each(ACCEPTED)("accepts $name", async ({ env }) => {
-    await expect(assertVaultConfigurationInputs(env)).resolves.toBeUndefined();
+    await expect(assertVaultConfigurationInputs(env)).resolves.toMatchObject({
+      tronStartHeight: 64_100n,
+    });
   });
 
   /** An environment the check refuses, and the refusal, which names the variable. */

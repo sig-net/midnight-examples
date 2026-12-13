@@ -12,9 +12,16 @@ import {
   MidnightNetwork,
 } from "@sig-net/midnight-contract-deploy";
 import { deriveVaultTronAddress } from "@sig-net/midnight-examples-tron-vault-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resolveInitialiseConfig, type VaultInitialiseConfig } from "../src/initialise-vault.ts";
+import * as deployerVault from "../src/deployer-vault.ts";
+import {
+  initialiseVault,
+  InitialiseVaultOutcome,
+  resolveInitialiseAddressFreeInputs,
+  resolveInitialiseConfig,
+  type VaultInitialiseConfig,
+} from "../src/initialise-vault.ts";
 
 // The Preview MPC root public key as the MPC team hands it out (NEAR form), its canonical SEC1
 // spelling, and its compressed twin.
@@ -184,5 +191,33 @@ describe("resolveInitialiseConfig", () => {
 
   it.each(REFUSED)("refuses $name", async ({ env, error }) => {
     await expect(resolveInitialiseConfig(env, VAULT_CONTRACT_ADDRESS)).rejects.toThrow(error);
+  });
+});
+
+describe("initialiseVault with a preflight", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // TRON_START_HEIGHT and TRON_RPC_URL are both unset, so only the preflight can supply a height.
+  const ENV_WITHOUT_HEIGHT = { MPC_SECP256K1_PUBKEY: MPC_KEY_CANONICAL } as const;
+
+  it("seals the start height the preflight read", async () => {
+    const preflight = await resolveInitialiseAddressFreeInputs(VALID_INPUTS);
+    const withDeployerVault = vi
+      .spyOn(deployerVault, "withDeployerVault")
+      .mockResolvedValue(InitialiseVaultOutcome.AlreadyInitialised);
+    await expect(
+      initialiseVault(ENV_WITHOUT_HEIGHT, VAULT_CONTRACT_ADDRESS, undefined, preflight),
+    ).resolves.toBe(InitialiseVaultOutcome.AlreadyInitialised);
+    expect(
+      withDeployerVault.mock.calls.map(([, , , settings]) => settings.TRON_START_HEIGHT),
+    ).toEqual(["64100"]);
+  });
+
+  it("refuses the same environment without one", async () => {
+    const withDeployerVault = vi.spyOn(deployerVault, "withDeployerVault");
+    await expect(initialiseVault(ENV_WITHOUT_HEIGHT, VAULT_CONTRACT_ADDRESS)).rejects.toThrow(
+      /TRON_START_HEIGHT or TRON_RPC_URL is required/,
+    );
+    expect(withDeployerVault).not.toHaveBeenCalled();
   });
 });

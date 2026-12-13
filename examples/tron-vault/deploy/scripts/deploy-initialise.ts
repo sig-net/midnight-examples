@@ -13,7 +13,7 @@ import { buildEntrypointEnv } from "../src/entrypoint-env.ts";
 
 const env = buildEntrypointEnv();
 
-await assertVaultConfigurationInputs(env);
+const preflight = await assertVaultConfigurationInputs(env);
 assertNoVaultBoundPresets(env);
 
 const deployConfig = getDeployConfig(env);
@@ -23,7 +23,7 @@ const wallets = new WalletRegistry(deployConfig.midnightNodeConfig, env);
 let contractAddress: string;
 try {
   ({ contractAddress } = await deployVault(env, wallets));
-  await configureVault(env, contractAddress, wallets);
+  await configureVault(env, contractAddress, wallets, preflight);
 } finally {
   await wallets.close();
 }

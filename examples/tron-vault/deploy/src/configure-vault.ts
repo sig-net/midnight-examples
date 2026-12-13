@@ -7,6 +7,7 @@ import type { VaultFeeLimits } from "@sig-net/midnight-examples-tron-vault-contr
 import { addAllowedTokensToVault } from "./add-allowed-tokens.ts";
 import { resolveTokenFeesByToken } from "./fee-config.ts";
 import {
+  type InitialiseAddressFreeInputs,
   initialiseVault,
   type InitialiseVaultOutcome,
   resolveInitialiseAddressFreeInputs,
@@ -35,6 +36,8 @@ import { resolveTokenListings } from "./vault-targets.ts";
  * @param env - The environment every flow reads.
  * @param contractAddress - The vault to configure.
  * @param wallets - The registry every flow takes the deployer wallet from.
+ * @param preflight - What {@link assertVaultConfigurationInputs} resolved from `env` before the
+ *   deploy, which `initialise` seals as it is. Without it `initialise` resolves its inputs again.
  * @returns What each flow did.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST.
  * @throws {Error} If a flow fails: the flows before it have run, and a rerun skips them.
@@ -43,8 +46,9 @@ export async function configureVault(
   env: Record<string, string | undefined>,
   contractAddress: string,
   wallets: WalletRegistry,
+  preflight?: InitialiseAddressFreeInputs,
 ): Promise<VaultConfiguration> {
-  const initialised = await initialiseVault(env, contractAddress, wallets);
+  const initialised = await initialiseVault(env, contractAddress, wallets, preflight);
   const allowedTokens = await addAllowedTokensToVault(env, contractAddress, wallets);
   const repricedTokens = await setTokenFeesOnVault(env, contractAddress, wallets);
   const feeRecipient = await setFeeRecipientOnVault(env, contractAddress, wallets);
@@ -85,20 +89,23 @@ export interface VaultConfiguration {
  * resolvers its flows use, so a missing or malformed one fails ahead of the deploy.
  *
  * @param env - The environment {@link configureVault} will read.
+ * @returns The `initialise` inputs it resolved, for {@link configureVault} to seal, so a Tron start
+ *   height read from the chain is read once.
  * @throws {Error} If an input is missing or malformed, a known USDT is allowed while none is
  *   sealed, or `VAULT_TOKEN_FEES` or the lend pair names a TRC-20 `TRON_ALLOWED_TOKENS` leaves
  *   out: each error names its variable.
  */
 export async function assertVaultConfigurationInputs(
   env: Record<string, string | undefined>,
-): Promise<void> {
-  await resolveInitialiseAddressFreeInputs(env);
+): Promise<InitialiseAddressFreeInputs> {
+  const initialiseInputs = await resolveInitialiseAddressFreeInputs(env);
   const listings = resolveTokenListings(env);
   assertTokenFeesListed(resolveTokenFeesByToken(env), listings);
   resolveVaultFeeLimitOverrides(env);
   const pair = resolveLendPair(env);
   if (pair !== undefined) assertLendPairListed(pair, listings);
   resolveSwapRouter(env);
+  return initialiseInputs;
 }
 
 // A fresh deploy mints a new address, so any of these already set belongs to a previous vault.
