@@ -76,13 +76,7 @@ export async function setFeeLimitsOnVaultContract(
   }
   const current = state.vaultFeeLimits;
   const limits = resolveVaultFeeLimits(env, current);
-  if (
-    limits.withdraw === current.withdraw &&
-    limits.approve === current.approve &&
-    limits.swap === current.swap &&
-    limits.supply === current.supply &&
-    limits.redeem === current.redeem
-  ) {
+  if (sameVaultFeeLimits(limits, current)) {
     console.log(`vault fee limits already ${formatVaultFeeLimits(current)}, skipping`);
     return current;
   }
@@ -141,7 +135,30 @@ export function resolveVaultFeeLimits(
   };
 }
 
-function formatVaultFeeLimits(limits: VaultFeeLimits): string {
+/**
+ * Whether two sets of fee limits hold the same figure for every kind.
+ *
+ * @param a - The limits a run asks for.
+ * @param b - The limits the vault holds.
+ * @returns True when no limit differs, so a call would change nothing.
+ */
+export function sameVaultFeeLimits(a: VaultFeeLimits, b: VaultFeeLimits): boolean {
+  return (
+    a.withdraw === b.withdraw &&
+    a.approve === b.approve &&
+    a.swap === b.swap &&
+    a.supply === b.supply &&
+    a.redeem === b.redeem
+  );
+}
+
+/**
+ * Render fee limits for the deploy log.
+ *
+ * @param limits - The limits to render.
+ * @returns Every kind's limit, in sun.
+ */
+export function formatVaultFeeLimits(limits: VaultFeeLimits): string {
   return (
     `withdraw ${String(limits.withdraw)}, approve ${String(limits.approve)}, ` +
     `swap ${String(limits.swap)}, supply ${String(limits.supply)}, redeem ${String(limits.redeem)} sun`

@@ -316,6 +316,15 @@ describe("resolveTokenListings", () => {
     );
   });
 
+  it("lists the other tokens without a factor for a lend share token it leaves out", () => {
+    const env = {
+      ...FLAT_FEES_SET,
+      TRON_ALLOWED_TOKENS: USDT_BASE58,
+      TRON_LEND_SHARE_TOKEN: OTHER_TOKEN,
+    };
+    expect(resolveTokenListings(env)).toEqual(new Map([[USDT_HEX, { fees: FEES, factor: 1n }]]));
+  });
+
   it("refuses an unpriced token on a deployed network with no flat fees", () => {
     const env = { NETWORK_ID: "preview", TRON_ALLOWED_TOKENS: OTHER_TOKEN };
     expect(() => resolveTokenListings(env)).toThrow(/VAULT_FEE_WITHDRAW is required on "preview"/);
