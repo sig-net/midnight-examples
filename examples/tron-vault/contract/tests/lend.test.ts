@@ -38,6 +38,7 @@ import {
 import {
   asCaller,
   attest,
+  BASE_WINDOW,
   burnAndFee,
   bytes,
   CALLER_MINTED,
@@ -72,17 +73,17 @@ import {
   VAULT_ADDRESS,
   VAULT_TRON,
   type VaultContext,
-  WINDOW,
   zswapOutputs,
 } from "./vault-simulator.ts";
 
 describe("setLendPair", () => {
   it("records the pair and the minimum supply", async () => {
     const { contract, ctx } = await deployListedVault();
-    const paired = (await contract.circuits.setLendPair(ctx, UNDERLYING, SHARE_TOKEN, MIN_SUPPLY))
-      .context;
+    const paired = (
+      await contract.circuits.setLendPair(ctx, SHIFTED_UNDERLYING, SHARE_TOKEN, MIN_SUPPLY)
+    ).context;
     const state = ledgerOf(paired);
-    expect(state.lendUnderlying).toEqual(UNDERLYING);
+    expect(state.lendUnderlying).toEqual(SHIFTED_UNDERLYING);
     expect(state.lendShareToken).toEqual(SHARE_TOKEN);
     expect(state.lendMinSupply).toBe(MIN_SUPPLY);
   });
@@ -92,7 +93,7 @@ describe("setLendPair", () => {
     await expect(
       contract.circuits.setLendPair(
         asCaller(ctx, OTHER_SECRET_KEY),
-        UNDERLYING,
+        SHIFTED_UNDERLYING,
         SHARE_TOKEN,
         MIN_SUPPLY,
       ),
@@ -100,11 +101,11 @@ describe("setLendPair", () => {
   });
 
   it("is one-shot: a second pair is refused, keeping the first", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     await expect(
       contract.circuits.setLendPair(ctx, PLAIN_UNDERLYING, SHARE_TOKEN, 1n),
     ).rejects.toThrow(/Lend pair already set/);
-    expect(ledgerOf(ctx).lendUnderlying).toEqual(UNDERLYING);
+    expect(ledgerOf(ctx).lendUnderlying).toEqual(SHIFTED_UNDERLYING);
     expect(ledgerOf(ctx).lendMinSupply).toBe(MIN_SUPPLY);
   });
 
@@ -118,7 +119,7 @@ describe("setLendPair", () => {
     },
     {
       name: "a zero share token",
-      underlying: UNDERLYING,
+      underlying: SHIFTED_UNDERLYING,
       shareToken: ZERO_ADDRESS,
       minSupply: MIN_SUPPLY,
       throws: /Share token cannot be zero/,
@@ -139,14 +140,14 @@ describe("setLendPair", () => {
     },
     {
       name: "an unlisted share token",
-      underlying: UNDERLYING,
+      underlying: SHIFTED_UNDERLYING,
       shareToken: UNLISTED_TOKEN,
       minSupply: MIN_SUPPLY,
       throws: /Token not allowed/,
     },
     {
       name: "a zero minimum supply",
-      underlying: UNDERLYING,
+      underlying: SHIFTED_UNDERLYING,
       shareToken: SHARE_TOKEN,
       minSupply: 0n,
       throws: /Minimum supply must be positive/,
@@ -161,7 +162,7 @@ describe("setLendPair", () => {
   it("refuses before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.setLendPair(ctx, UNDERLYING, SHARE_TOKEN, MIN_SUPPLY),
+      contract.circuits.setLendPair(ctx, SHIFTED_UNDERLYING, SHARE_TOKEN, MIN_SUPPLY),
     ).rejects.toThrow(/Not initialised/);
   });
 });
@@ -170,8 +171,8 @@ describe("approve round trip", () => {
   it.each([
     {
       name: "the share token's approval of the underlying",
-      deploy: () => deployPairedVault(UNDERLYING),
-      token: UNDERLYING,
+      deploy: () => deployPairedVault(SHIFTED_UNDERLYING),
+      token: SHIFTED_UNDERLYING,
       spender: ApproveSpender.lendShareToken,
       spenderAddress: SHARE_TOKEN,
     },
@@ -189,7 +190,7 @@ describe("approve round trip", () => {
 
       const { context: started, result: requestId } = await contract.circuits.startApprove(
         ctx,
-        WINDOW,
+        BASE_WINDOW,
         token,
         spender,
       );
@@ -205,7 +206,7 @@ describe("approve round trip", () => {
       expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.vaultOutputSchema());
       expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
       expect(signEvent.txParams).toEqual({
-        ...WINDOW,
+        ...BASE_WINDOW,
         feeLimit: DEFAULT_FEE_LIMITS.approve,
         contractAddress: Uint8Array.of(0x41, ...token),
         callValue: 0n,
@@ -275,8 +276,8 @@ describe("startApprove", () => {
       const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
       const { context: started, result: requestId } = await contract.circuits.startApprove(
         limited,
-        WINDOW,
-        UNDERLYING,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
         spender,
       );
       expect(ledgerOf(started).bidirectionalApproveMap.lookup(requestId).txParams.feeLimit).toBe(
@@ -286,14 +287,14 @@ describe("startApprove", () => {
   );
 
   it.each([
-    { name: "the lend underlying", token: UNDERLYING },
+    { name: "the lend underlying", token: SHIFTED_UNDERLYING },
     { name: "a listed token outside the lend pair", token: PLAIN_UNDERLYING },
     { name: "the share token", token: SHARE_TOKEN },
   ])("lets the router spend $name", async ({ token }) => {
     const { contract, ctx } = await deployRoutedVault();
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
-      WINDOW,
+      BASE_WINDOW,
       token,
       ApproveSpender.swapRouter,
     );
@@ -308,7 +309,7 @@ describe("startApprove", () => {
   it.each([
     {
       name: "the router's approval before the router is set",
-      token: UNDERLYING,
+      token: SHIFTED_UNDERLYING,
       spender: ApproveSpender.swapRouter,
       throws: /Swap router not set/,
     },
@@ -337,8 +338,8 @@ describe("startApprove", () => {
       throws: /The share token may spend only the underlying/,
     },
   ])("refuses $name", async ({ token, spender, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    await expect(contract.circuits.startApprove(ctx, WINDOW, token, spender)).rejects.toThrow(
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    await expect(contract.circuits.startApprove(ctx, BASE_WINDOW, token, spender)).rejects.toThrow(
       throws,
     );
   });
@@ -349,14 +350,24 @@ describe("startApprove", () => {
   ])("is deployer-gated for $name's approval", async ({ spender }) => {
     const { contract, ctx } = await deployPairedRoutedVault();
     await expect(
-      contract.circuits.startApprove(asCaller(ctx, OTHER_SECRET_KEY), WINDOW, UNDERLYING, spender),
+      contract.circuits.startApprove(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        spender,
+      ),
     ).rejects.toThrow(/Not the deployer/);
   });
 
   it("refuses the share token's approval before the pair is set", async () => {
     const { contract, ctx } = await deployRoutedVault();
     await expect(
-      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+      contract.circuits.startApprove(
+        ctx,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     ).rejects.toThrow(/Lend pair not set/);
   });
 
@@ -365,44 +376,54 @@ describe("startApprove", () => {
     { name: "the router", spender: ApproveSpender.swapRouter },
   ])("refuses $name's approval before initialise", async ({ spender }) => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, spender)).rejects.toThrow(
-      /Not initialised/,
-    );
+    await expect(
+      contract.circuits.startApprove(ctx, BASE_WINDOW, SHIFTED_UNDERLYING, spender),
+    ).rejects.toThrow(/Not initialised/);
   });
 
   it.each([
     {
       name: "a timestamp past int64",
-      window: { ...WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
+      window: { ...BASE_WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
       throws: /Tron timestamp exceeds int64/,
     },
     {
       name: "an expiration past int64",
-      window: { ...WINDOW, expiration: INT64_MAX + 1n },
+      window: { ...BASE_WINDOW, expiration: INT64_MAX + 1n },
       throws: /Tron expiration exceeds int64/,
     },
     {
       name: "an expiration equal to the timestamp",
-      window: { ...WINDOW, expiration: WINDOW.timestamp },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.timestamp },
       throws: /Tron expiration must follow its timestamp/,
     },
   ])("refuses $name", async ({ window, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     await expect(
-      contract.circuits.startApprove(ctx, window, UNDERLYING, ApproveSpender.lendShareToken),
+      contract.circuits.startApprove(
+        ctx,
+        window,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     ).rejects.toThrow(throws);
   });
 
   it("refuses an identical approval from start until complete", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
-      WINDOW,
-      UNDERLYING,
+      BASE_WINDOW,
+      SHIFTED_UNDERLYING,
       ApproveSpender.lendShareToken,
     );
     await expect(
-      contract.circuits.startApprove(started, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+      contract.circuits.startApprove(
+        started,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     ).rejects.toThrow(/Identical request in flight/);
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     const sent = (await contract.circuits.sendApprove(flushed, requestId)).context;
@@ -412,15 +433,20 @@ describe("startApprove", () => {
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     await expect(
-      contract.circuits.startApprove(attested, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+      contract.circuits.startApprove(
+        attested,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     ).rejects.toThrow(/Identical request in flight/);
     const settled = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_TRUE))
       .context;
     const again = (
       await contract.circuits.startApprove(
         settled,
-        WINDOW,
-        UNDERLYING,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
         ApproveSpender.lendShareToken,
       )
     ).context;
@@ -430,39 +456,64 @@ describe("startApprove", () => {
   it("refuses an identical router approval in flight", async () => {
     const { contract, ctx } = await deployRoutedVault();
     const started = (
-      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.swapRouter)
+      await contract.circuits.startApprove(
+        ctx,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.swapRouter,
+      )
     ).context;
     await expect(
-      contract.circuits.startApprove(started, WINDOW, UNDERLYING, ApproveSpender.swapRouter),
+      contract.circuits.startApprove(
+        started,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.swapRouter,
+      ),
     ).rejects.toThrow(/Identical request in flight/);
   });
 
   it("accepts an approval that differs from one in flight only in its spender", async () => {
     const { contract, ctx } = await deployPairedRoutedVault();
     const first = (
-      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+      await contract.circuits.startApprove(
+        ctx,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      )
     ).context;
     const second = (
-      await contract.circuits.startApprove(first, WINDOW, UNDERLYING, ApproveSpender.swapRouter)
+      await contract.circuits.startApprove(
+        first,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.swapRouter,
+      )
     ).context;
     expect(ledgerOf(second).bidirectionalApproveMap.size()).toBe(2n);
   });
 
   it.each([
-    { name: "timestamp", window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n } },
-    { name: "reference block hash", window: { ...WINDOW, refBlockHash: bytes(8, 0x57) } },
+    { name: "timestamp", window: { ...BASE_WINDOW, timestamp: BASE_WINDOW.timestamp - 1n } },
+    { name: "reference block hash", window: { ...BASE_WINDOW, refBlockHash: bytes(8, 0x57) } },
   ])(
     "accepts an approval that differs from one in flight only in its $name",
     async ({ window }) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
       const first = (
-        await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+        await contract.circuits.startApprove(
+          ctx,
+          BASE_WINDOW,
+          SHIFTED_UNDERLYING,
+          ApproveSpender.lendShareToken,
+        )
       ).context;
       const second = (
         await contract.circuits.startApprove(
           first,
           window,
-          UNDERLYING,
+          SHIFTED_UNDERLYING,
           ApproveSpender.lendShareToken,
         )
       ).context;
@@ -471,16 +522,21 @@ describe("startApprove", () => {
   );
 
   it("accepts an approval that differs from one in flight only in the fee limit set between", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const first = (
-      await contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken)
+      await contract.circuits.startApprove(
+        ctx,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      )
     ).context;
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
     const second = (
       await contract.circuits.startApprove(
         limited,
-        WINDOW,
-        UNDERLYING,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
         ApproveSpender.lendShareToken,
       )
     ).context;
@@ -490,11 +546,11 @@ describe("startApprove", () => {
 
 describe("sendApprove", () => {
   it("is permissionless and refuses a second send", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, result: requestId } = await contract.circuits.startApprove(
       ctx,
-      WINDOW,
-      UNDERLYING,
+      BASE_WINDOW,
+      SHIFTED_UNDERLYING,
       ApproveSpender.lendShareToken,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -508,11 +564,11 @@ describe("sendApprove", () => {
   });
 
   it("refuses a request the flush has not moved", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const started = await contract.circuits.startApprove(
       ctx,
-      WINDOW,
-      UNDERLYING,
+      BASE_WINDOW,
+      SHIFTED_UNDERLYING,
       ApproveSpender.lendShareToken,
     );
     await expect(contract.circuits.sendApprove(started.context, started.result)).rejects.toThrow(
@@ -556,7 +612,7 @@ describe("completeApprove", () => {
       presentedOutput: OUTPUT_IGNORED_BOOL,
     },
   ])("closes $name, minting nothing", async ({ outputKind, signedOutput, presentedOutput }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const attested = await attest(
       contract,
@@ -572,7 +628,7 @@ describe("completeApprove", () => {
   });
 
   it("closes an approval whose executed attestation at lastSeen is stale", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const queued = (
       await contract.circuits.queueAttestation(
@@ -592,7 +648,7 @@ describe("completeApprove", () => {
   });
 
   it("rejects an output other than the attested one", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const attested = await attest(
       contract,
@@ -605,7 +661,7 @@ describe("completeApprove", () => {
   });
 
   it("rejects a caller other than the deployer who started it", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const attested = await attest(
       contract,
@@ -622,7 +678,7 @@ describe("completeApprove", () => {
   });
 
   it("settles once: a second complete for the same request is refused as the wrong action", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentApprove(contract, ctx);
     const attested = await attest(
       contract,
@@ -647,13 +703,13 @@ describe("completeApprove", () => {
 
 describe("supply round trip", () => {
   it("starts, flushes, sends, attests and completes a supply, minting the floored shares", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
 
     const { context: started, result: requestId } = await contract.circuits.startSupply(
       ctx,
       SUPPLY,
-      WINDOW,
-      SUPPLY_COIN,
+      BASE_WINDOW,
+      SHIFTED_SUPPLY_COIN,
     );
     const signEvent = ledgerOf(started).bidirectionalSupplyMap.lookup(requestId);
     if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
@@ -665,7 +721,7 @@ describe("supply round trip", () => {
     expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.supplyOutputSchema());
     expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
     expect(signEvent.txParams).toEqual({
-      ...WINDOW,
+      ...BASE_WINDOW,
       feeLimit: DEFAULT_FEE_LIMITS.supply,
       contractAddress: Uint8Array.of(0x41, ...SHARE_TOKEN),
       callValue: 0n,
@@ -674,7 +730,10 @@ describe("supply round trip", () => {
         value: {
           selector: pureCircuits.depositSelector(),
           noWords: 2n,
-          words: [numericAbiWord(SUPPLY_AMOUNT * UNDERLYING_FACTOR), evmAddressAbiWord(VAULT_TRON)],
+          words: [
+            numericAbiWord(SUPPLY_AMOUNT * SHIFTED_UNDERLYING_FACTOR),
+            evmAddressAbiWord(VAULT_TRON),
+          ],
         },
       },
     });
@@ -743,137 +802,145 @@ describe("startSupply", () => {
     {
       name: "an amount one below the minimum supply",
       supply: { amount: MIN_SUPPLY - 1n },
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: MIN_SUPPLY - 1n + UNDERLYING_FEES.supply },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: MIN_SUPPLY - 1n + UNDERLYING_FEES.supply },
       throws: /Amount below the minimum supply/,
     },
     {
       name: "a zero amount",
       supply: { amount: 0n },
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: UNDERLYING_FEES.supply },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: UNDERLYING_FEES.supply },
       throws: /Amount below the minimum supply/,
     },
     {
       name: "an amount above the Uint<64> maximum",
       supply: { amount: UINT64_MAX + 1n },
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: UINT64_MAX + 1n + UNDERLYING_FEES.supply },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: UINT64_MAX + 1n + UNDERLYING_FEES.supply },
       throws: /Amount exceeds Uint<64> max/,
     },
     {
       name: "an expiration equal to the timestamp",
       supply: SUPPLY,
-      window: { ...WINDOW, expiration: WINDOW.timestamp },
-      coin: SUPPLY_COIN,
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.timestamp },
+      coin: SHIFTED_SUPPLY_COIN,
       throws: /Tron expiration must follow its timestamp/,
     },
     {
       name: "a coin of the share token's colour",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, color: SHARE_COLOUR },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, color: SHARE_COLOUR },
       throws: /Coin is not the vault token for the underlying/,
     },
     {
       name: "a coin of the underlying's colour at another factor",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, color: colourOf(pureCircuits.coinColour(UNDERLYING, 1n)) },
+      window: BASE_WINDOW,
+      coin: {
+        ...SHIFTED_SUPPLY_COIN,
+        color: colourOf(pureCircuits.coinColour(SHIFTED_UNDERLYING, 1n)),
+      },
       throws: /Coin is not the vault token for the underlying/,
     },
     {
       name: "a coin without the fee",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: SUPPLY_AMOUNT },
       throws: /Coin value must equal the supply amount plus fee/,
     },
     {
       name: "a coin carrying the share token's supply fee",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT + SHARE_FEES.supply },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: SUPPLY_AMOUNT + SHARE_FEES.supply },
       throws: /Coin value must equal the supply amount plus fee/,
     },
     {
       name: "a coin above amount plus fee",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COIN, value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n },
       throws: /Coin value must equal the supply amount plus fee/,
     },
   ];
 
   const UNSHIFTED_REJECTION_CASES: SupplyRejectionCase[] = [
     {
-      name: "a coin of the unshifted underlying's token at the shifted factor",
+      name: "its token at the shifted factor",
       supply: SUPPLY,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: {
         ...PLAIN_SUPPLY_COIN,
-        color: colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNDERLYING_FACTOR)),
+        color: colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, SHIFTED_UNDERLYING_FACTOR)),
       },
       throws: /Coin is not the vault token for the underlying/,
     },
     {
-      name: "a coin of the shifted underlying's colour",
+      name: "a coin of the shifted underlying",
       supply: SUPPLY,
-      window: WINDOW,
-      coin: { ...PLAIN_SUPPLY_COIN, color: UNDERLYING_COLOUR },
+      window: BASE_WINDOW,
+      coin: { ...PLAIN_SUPPLY_COIN, color: SHIFTED_UNDERLYING_COLOUR },
       throws: /Coin is not the vault token for the underlying/,
     },
     {
       name: "a coin without the fee",
       supply: SUPPLY,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...PLAIN_SUPPLY_COIN, value: SUPPLY_AMOUNT },
       throws: /Coin value must equal the supply amount plus fee/,
     },
     {
       name: "a coin above amount plus fee",
       supply: SUPPLY,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...PLAIN_SUPPLY_COIN, value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n },
       throws: /Coin value must equal the supply amount plus fee/,
     },
   ];
 
   it("burns the coin whole and mints the underlying's supply fee in its colour", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = (
+      await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN)
+    ).context;
     const { burn, fee } = burnAndFee(started);
-    expect(burn.color).toEqual(UNDERLYING_COLOUR);
+    expect(burn.color).toEqual(SHIFTED_UNDERLYING_COLOUR);
     expect(burn.value).toBe(SUPPLY_AMOUNT + UNDERLYING_FEES.supply);
     expect(fee).toEqual({
-      nonce: pureCircuits.feeMintNonce(SUPPLY_COIN.nonce),
-      color: UNDERLYING_COLOUR,
+      nonce: pureCircuits.feeMintNonce(SHIFTED_SUPPLY_COIN.nonce),
+      color: SHIFTED_UNDERLYING_COLOUR,
       value: UNDERLYING_FEES.supply,
     });
   });
 
   it("accepts the minimum supply", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, result: requestId } = await contract.circuits.startSupply(
       ctx,
       { amount: MIN_SUPPLY },
-      WINDOW,
-      { ...SUPPLY_COIN, value: MIN_SUPPLY + UNDERLYING_FEES.supply },
+      BASE_WINDOW,
+      { ...SHIFTED_SUPPLY_COIN, value: MIN_SUPPLY + UNDERLYING_FEES.supply },
     );
     expect(ledgerOf(started).supplySettleViews.lookup(requestId).amount).toBe(MIN_SUPPLY);
   });
 
   it("takes the supply fee setTokenFees last set on the underlying", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const repriced = (
-      await contract.circuits.setTokenFees(ctx, UNDERLYING, { ...UNDERLYING_FEES, supply: 5n })
+      await contract.circuits.setTokenFees(ctx, SHIFTED_UNDERLYING, {
+        ...UNDERLYING_FEES,
+        supply: 5n,
+      })
     ).context;
     await expect(
-      contract.circuits.startSupply(repriced, SUPPLY, WINDOW, SUPPLY_COIN),
+      contract.circuits.startSupply(repriced, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN),
     ).rejects.toThrow(/Coin value must equal the supply amount plus fee/);
     const started = (
-      await contract.circuits.startSupply(repriced, SUPPLY, WINDOW, {
-        ...SUPPLY_COIN,
+      await contract.circuits.startSupply(repriced, SUPPLY, BASE_WINDOW, {
+        ...SHIFTED_SUPPLY_COIN,
         value: SUPPLY_AMOUNT + 5n,
       })
     ).context;
@@ -881,13 +948,13 @@ describe("startSupply", () => {
   });
 
   it("signs under the supply fee limit setFeeLimits last set", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
     const { context: started, result: requestId } = await contract.circuits.startSupply(
       limited,
       SUPPLY,
-      WINDOW,
-      SUPPLY_COIN,
+      BASE_WINDOW,
+      SHIFTED_SUPPLY_COIN,
     );
     expect(ledgerOf(started).bidirectionalSupplyMap.lookup(requestId).txParams.feeLimit).toBe(
       DISTINCT_FEE_LIMITS.supply,
@@ -895,7 +962,7 @@ describe("startSupply", () => {
   });
 
   it.each(START_REJECTION_CASES)("rejects $name", async ({ supply, window, coin, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     await expect(contract.circuits.startSupply(ctx, supply, window, coin)).rejects.toThrow(throws);
   });
 
@@ -911,8 +978,9 @@ describe("startSupply", () => {
 
   it("burns an unshifted underlying's coin whole and mints its supply fee in its colour", async () => {
     const { contract, ctx } = await deployPairedVault(PLAIN_UNDERLYING);
-    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, PLAIN_SUPPLY_COIN))
-      .context;
+    const started = (
+      await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, PLAIN_SUPPLY_COIN)
+    ).context;
     const { burn, fee } = burnAndFee(started);
     expect(burn.color).toEqual(PLAIN_UNDERLYING_COLOUR);
     expect(burn.value).toBe(SUPPLY_AMOUNT + UNDERLYING_FEES.supply);
@@ -925,26 +993,28 @@ describe("startSupply", () => {
 
   it("rejects before the pair is set", async () => {
     const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).rejects.toThrow(
-      /Lend pair not set/,
-    );
+    await expect(
+      contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN),
+    ).rejects.toThrow(/Lend pair not set/);
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).rejects.toThrow(
-      /Not initialised/,
-    );
+    await expect(
+      contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN),
+    ).rejects.toThrow(/Not initialised/);
   });
 
   // The copy comes from another caller with a coin the start would refuse on both colour
   // and value, so the message shows the twin check runs first.
   it("refuses an identical supply in flight before it looks at the coin", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = (
+      await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN)
+    ).context;
     await expect(
-      contract.circuits.startSupply(asCaller(started, OTHER_SECRET_KEY), SUPPLY, WINDOW, {
-        ...SUPPLY_COPY_COIN,
+      contract.circuits.startSupply(asCaller(started, OTHER_SECRET_KEY), SUPPLY, BASE_WINDOW, {
+        ...SHIFTED_SUPPLY_COPY_COIN,
         color: SHARE_COLOUR,
         value: 1n,
       }),
@@ -952,17 +1022,19 @@ describe("startSupply", () => {
   });
 
   it("refuses an identical supply after the deployer changed the supply fee", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = (
+      await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN)
+    ).context;
     const repriced = (
-      await contract.circuits.setTokenFees(started, UNDERLYING, {
+      await contract.circuits.setTokenFees(started, SHIFTED_UNDERLYING, {
         ...UNDERLYING_FEES,
         supply: UNDERLYING_FEES.supply + 1n,
       })
     ).context;
     await expect(
-      contract.circuits.startSupply(asCaller(repriced, OTHER_SECRET_KEY), SUPPLY, WINDOW, {
-        ...SUPPLY_COPY_COIN,
+      contract.circuits.startSupply(asCaller(repriced, OTHER_SECRET_KEY), SUPPLY, BASE_WINDOW, {
+        ...SHIFTED_SUPPLY_COPY_COIN,
         value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n,
       }),
     ).rejects.toThrow(/Identical request in flight/);
@@ -972,26 +1044,28 @@ describe("startSupply", () => {
     {
       name: "amount",
       supply: { amount: SUPPLY_AMOUNT + 1n },
-      window: WINDOW,
-      coin: { ...SUPPLY_COPY_COIN, value: SUPPLY_AMOUNT + 1n + UNDERLYING_FEES.supply },
+      window: BASE_WINDOW,
+      coin: { ...SHIFTED_SUPPLY_COPY_COIN, value: SUPPLY_AMOUNT + 1n + UNDERLYING_FEES.supply },
     },
     {
       name: "timestamp",
       supply: SUPPLY,
-      window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n },
-      coin: SUPPLY_COPY_COIN,
+      window: { ...BASE_WINDOW, timestamp: BASE_WINDOW.timestamp - 1n },
+      coin: SHIFTED_SUPPLY_COPY_COIN,
     },
     {
       name: "reference block bytes",
       supply: SUPPLY,
-      window: { ...WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
-      coin: SUPPLY_COPY_COIN,
+      window: { ...BASE_WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
+      coin: SHIFTED_SUPPLY_COPY_COIN,
     },
   ])(
     "accepts a supply that differs from one in flight only in its $name",
     async ({ supply, window, coin }) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
-      const first = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+      const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+      const first = (
+        await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN)
+      ).context;
       const second = (
         await contract.circuits.startSupply(asCaller(first, OTHER_SECRET_KEY), supply, window, coin)
       ).context;
@@ -1001,15 +1075,17 @@ describe("startSupply", () => {
   );
 
   it("accepts a supply that differs from one in flight only in the fee limit set between", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const first = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const first = (
+      await contract.circuits.startSupply(ctx, SUPPLY, BASE_WINDOW, SHIFTED_SUPPLY_COIN)
+    ).context;
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
     const second = (
       await contract.circuits.startSupply(
         asCaller(limited, OTHER_SECRET_KEY),
         SUPPLY,
-        WINDOW,
-        SUPPLY_COPY_COIN,
+        BASE_WINDOW,
+        SHIFTED_SUPPLY_COPY_COIN,
       )
     ).context;
     expect(ledgerOf(second).bidirectionalSupplyMap.size()).toBe(2n);
@@ -1018,8 +1094,8 @@ describe("startSupply", () => {
   // Tron took the transaction once, so the copy's only answer is the original's, at the
   // height the copy's flush recorded as its lastSeen: stale, queued unviable, refunded.
   it("accepts an identical supply once the first completed, and refunds it on the stale answer", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const original = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const original = await sentSupply(contract, ctx, SUPPLY, SHIFTED_SUPPLY_COIN);
     const attestation = respond(
       original.requestId,
       OutputKind.executed,
@@ -1040,7 +1116,7 @@ describe("startSupply", () => {
       contract,
       asCaller(originalSettled, OTHER_SECRET_KEY),
       SUPPLY,
-      SUPPLY_COPY_COIN,
+      SHIFTED_SUPPLY_COPY_COIN,
     );
     expect(copy.requestId).toEqual(original.requestId);
     const queued = (await contract.circuits.queueAttestation(copy.context, attestation)).context;
@@ -1061,7 +1137,7 @@ describe("startSupply", () => {
     ).context;
     expect(coinsMinted(copyAttested, copySettled)).toEqual([
       {
-        coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+        coinInfo: { nonce: MINT_NONCE, color: SHIFTED_UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
         recipient: CALLER_MINTED,
       },
     ]);
@@ -1072,12 +1148,12 @@ describe("startSupply", () => {
 
 describe("sendSupply", () => {
   it("is permissionless and refuses a second send", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, result: requestId } = await contract.circuits.startSupply(
       ctx,
       SUPPLY,
-      WINDOW,
-      SUPPLY_COIN,
+      BASE_WINDOW,
+      SHIFTED_SUPPLY_COIN,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     const sent = (
@@ -1090,8 +1166,13 @@ describe("sendSupply", () => {
   });
 
   it("refuses a request the flush has not moved", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = await contract.circuits.startSupply(
+      ctx,
+      SUPPLY,
+      BASE_WINDOW,
+      SHIFTED_SUPPLY_COIN,
+    );
     await expect(contract.circuits.sendSupply(started.context, started.result)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -1135,8 +1216,13 @@ describe("completeSupply", () => {
       minted: 0n,
     },
   ])("executed: $name, to the caller", async ({ shares, minted }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1160,16 +1246,16 @@ describe("completeSupply", () => {
   it.each([
     {
       name: "a shifted",
-      underlying: UNDERLYING,
-      coin: SUPPLY_COIN,
-      colour: UNDERLYING_COLOUR,
+      underlying: SHIFTED_UNDERLYING,
+      coin: SHIFTED_SUPPLY_COIN,
+      colour: SHIFTED_UNDERLYING_COLOUR,
       outputKind: OutputKind.failed,
     },
     {
       name: "a shifted",
-      underlying: UNDERLYING,
-      coin: SUPPLY_COIN,
-      colour: UNDERLYING_COLOUR,
+      underlying: SHIFTED_UNDERLYING,
+      coin: SHIFTED_SUPPLY_COIN,
+      colour: SHIFTED_UNDERLYING_COLOUR,
       outputKind: OutputKind.unviable,
     },
     {
@@ -1224,7 +1310,7 @@ describe("completeSupply", () => {
       outputKind: OutputKind.executed,
       queuedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
-      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+      minted: { nonce: MINT_NONCE, color: SHIFTED_UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
       name: "an executed deposit below lastSeen",
@@ -1232,7 +1318,7 @@ describe("completeSupply", () => {
       outputKind: OutputKind.executed,
       queuedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
-      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+      minted: { nonce: MINT_NONCE, color: SHIFTED_UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
       name: "a failed deposit at lastSeen",
@@ -1240,7 +1326,7 @@ describe("completeSupply", () => {
       outputKind: OutputKind.failed,
       queuedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
-      minted: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+      minted: { nonce: MINT_NONCE, color: SHIFTED_UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
     },
     {
       name: "an executed deposit one block above lastSeen",
@@ -1253,8 +1339,13 @@ describe("completeSupply", () => {
   ])(
     "queues $name with its settling kind and settles it",
     async ({ height, outputKind, queuedKind, presentedOutput, minted }) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
-      const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+      const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+      const { context: sent, requestId } = await sentSupply(
+        contract,
+        ctx,
+        SUPPLY,
+        SHIFTED_SUPPLY_COIN,
+      );
       const queued = (
         await contract.circuits.queueAttestation(
           sent,
@@ -1277,8 +1368,13 @@ describe("completeSupply", () => {
     { name: "one too many share units", offset: 1n, throws: /Quotient too large/ },
     { name: "one too few share units", offset: -1n, throws: /Quotient too small/ },
   ])("rejects a witness quotient of $name", async ({ offset, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1296,8 +1392,13 @@ describe("completeSupply", () => {
 
   it("rejects a witness quotient of the Uint<64> maximum for 2^64 share coin units", async () => {
     const shares = (UINT64_MAX + 1n) * SHARE_FACTOR;
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1322,8 +1423,13 @@ describe("completeSupply", () => {
       throws: /unitsOfBase return value .* expected value of type Uint<0\.\.18446744073709551616>/,
     },
   ])("rejects an attested share count of $name", async ({ value, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1341,8 +1447,13 @@ describe("completeSupply", () => {
       presented: SUPPLY_SHARE_UNITS * SHARE_FACTOR,
     },
   ])("rejects a presented output of $name than attested", async ({ presented }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1354,8 +1465,13 @@ describe("completeSupply", () => {
   });
 
   it("rejects a caller other than the supplier", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1372,8 +1488,13 @@ describe("completeSupply", () => {
   });
 
   it("settles once: a second complete for the same request is refused as the wrong action", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1397,12 +1518,12 @@ describe("completeSupply", () => {
 
 describe("redeem round trip", () => {
   it("starts, flushes, sends, attests and completes a redeem, minting the floored assets", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
 
     const { context: started, result: requestId } = await contract.circuits.startRedeem(
       ctx,
       REDEEM,
-      WINDOW,
+      BASE_WINDOW,
       REDEEM_COIN,
     );
     const signEvent = ledgerOf(started).bidirectionalRedeemMap.lookup(requestId);
@@ -1415,7 +1536,7 @@ describe("redeem round trip", () => {
     expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.redeemOutputSchema());
     expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
     expect(signEvent.txParams).toEqual({
-      ...WINDOW,
+      ...BASE_WINDOW,
       feeLimit: DEFAULT_FEE_LIMITS.redeem,
       contractAddress: Uint8Array.of(0x41, ...SHARE_TOKEN),
       callValue: 0n,
@@ -1470,7 +1591,11 @@ describe("redeem round trip", () => {
     ).context;
     expect(coinsMinted(attested, completed)).toEqual([
       {
-        coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: REDEEM_ASSET_UNITS },
+        coinInfo: {
+          nonce: MINT_NONCE,
+          color: SHIFTED_UNDERLYING_COLOUR,
+          value: REDEEM_ASSET_UNITS,
+        },
         recipient: CALLER_MINTED,
       },
     ]);
@@ -1508,7 +1633,7 @@ describe("startRedeem", () => {
     {
       name: "a coin of the underlying's colour",
       redeem: REDEEM,
-      coin: { ...REDEEM_COIN, color: UNDERLYING_COLOUR },
+      coin: { ...REDEEM_COIN, color: SHIFTED_UNDERLYING_COLOUR },
       throws: /Coin is not the vault token for the share token/,
     },
     {
@@ -1532,8 +1657,9 @@ describe("startRedeem", () => {
   ];
 
   it("burns the coin whole and mints the share token's redeem fee in its colour", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = (await contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN))
+      .context;
     const { burn, fee } = burnAndFee(started);
     expect(burn.color).toEqual(SHARE_COLOUR);
     expect(burn.value).toBe(REDEEM_SHARES + SHARE_FEES.redeem);
@@ -1545,15 +1671,15 @@ describe("startRedeem", () => {
   });
 
   it("takes the redeem fee setTokenFees last set on the share token", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const repriced = (
       await contract.circuits.setTokenFees(ctx, SHARE_TOKEN, { ...SHARE_FEES, redeem: 5n })
     ).context;
     await expect(
-      contract.circuits.startRedeem(repriced, REDEEM, WINDOW, REDEEM_COIN),
+      contract.circuits.startRedeem(repriced, REDEEM, BASE_WINDOW, REDEEM_COIN),
     ).rejects.toThrow(/Coin value must equal shares plus fee/);
     const started = (
-      await contract.circuits.startRedeem(repriced, REDEEM, WINDOW, {
+      await contract.circuits.startRedeem(repriced, REDEEM, BASE_WINDOW, {
         ...REDEEM_COIN,
         value: REDEEM_SHARES + 5n,
       })
@@ -1562,12 +1688,12 @@ describe("startRedeem", () => {
   });
 
   it("signs under the redeem fee limit setFeeLimits last set", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const limited = (await contract.circuits.setFeeLimits(ctx, DISTINCT_FEE_LIMITS)).context;
     const { context: started, result: requestId } = await contract.circuits.startRedeem(
       limited,
       REDEEM,
-      WINDOW,
+      BASE_WINDOW,
       REDEEM_COIN,
     );
     expect(ledgerOf(started).bidirectionalRedeemMap.lookup(requestId).txParams.feeLimit).toBe(
@@ -1576,33 +1702,36 @@ describe("startRedeem", () => {
   });
 
   it.each(START_REJECTION_CASES)("rejects $name", async ({ redeem, coin, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    await expect(contract.circuits.startRedeem(ctx, redeem, WINDOW, coin)).rejects.toThrow(throws);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    await expect(contract.circuits.startRedeem(ctx, redeem, BASE_WINDOW, coin)).rejects.toThrow(
+      throws,
+    );
   });
 
   it("rejects before the pair is set", async () => {
     const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).rejects.toThrow(
-      /Lend pair not set/,
-    );
+    await expect(
+      contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN),
+    ).rejects.toThrow(/Lend pair not set/);
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).rejects.toThrow(
-      /Not initialised/,
-    );
+    await expect(
+      contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN),
+    ).rejects.toThrow(/Not initialised/);
   });
 
   // The copy comes from another caller with a coin the start would refuse on both colour
   // and value, so the message shows the twin check runs first.
   it("refuses an identical redeem in flight before it looks at the coin", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = (await contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN))
+      .context;
     await expect(
-      contract.circuits.startRedeem(asCaller(started, OTHER_SECRET_KEY), REDEEM, WINDOW, {
+      contract.circuits.startRedeem(asCaller(started, OTHER_SECRET_KEY), REDEEM, BASE_WINDOW, {
         ...REDEEM_COPY_COIN,
-        color: UNDERLYING_COLOUR,
+        color: SHIFTED_UNDERLYING_COLOUR,
         value: 1n,
       }),
     ).rejects.toThrow(/Identical request in flight/);
@@ -1612,20 +1741,21 @@ describe("startRedeem", () => {
     {
       name: "shares",
       redeem: { shares: REDEEM_SHARES + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...REDEEM_COPY_COIN, value: REDEEM_SHARES + 1n + SHARE_FEES.redeem },
     },
     {
       name: "expiration",
       redeem: REDEEM,
-      window: { ...WINDOW, expiration: WINDOW.expiration + 1n },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.expiration + 1n },
       coin: REDEEM_COPY_COIN,
     },
   ])(
     "accepts a redeem that differs from one in flight only in its $name",
     async ({ redeem, window, coin }) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
-      const first = (await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN)).context;
+      const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+      const first = (await contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN))
+        .context;
       const second = (
         await contract.circuits.startRedeem(asCaller(first, OTHER_SECRET_KEY), redeem, window, coin)
       ).context;
@@ -1637,11 +1767,11 @@ describe("startRedeem", () => {
 
 describe("sendRedeem", () => {
   it("is permissionless and refuses a second send", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, result: requestId } = await contract.circuits.startRedeem(
       ctx,
       REDEEM,
-      WINDOW,
+      BASE_WINDOW,
       REDEEM_COIN,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -1655,8 +1785,8 @@ describe("sendRedeem", () => {
   });
 
   it("refuses a request the flush has not moved", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const started = await contract.circuits.startRedeem(ctx, REDEEM, WINDOW, REDEEM_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const started = await contract.circuits.startRedeem(ctx, REDEEM, BASE_WINDOW, REDEEM_COIN);
     await expect(contract.circuits.sendRedeem(started.context, started.result)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -1682,15 +1812,15 @@ describe("completeRedeem", () => {
     },
     {
       name: "a shifted underlying's assets floor to whole coin units",
-      underlying: UNDERLYING,
-      colour: UNDERLYING_COLOUR,
+      underlying: SHIFTED_UNDERLYING,
+      colour: SHIFTED_UNDERLYING_COLOUR,
       assets: 100_712_345_999n,
       minted: 100_712_345n,
     },
     {
       name: "a shifted underlying's exact multiple mints it whole",
-      underlying: UNDERLYING,
-      colour: UNDERLYING_COLOUR,
+      underlying: SHIFTED_UNDERLYING,
+      colour: SHIFTED_UNDERLYING_COLOUR,
       assets: 100_712_345_000n,
       minted: 100_712_345n,
     },
@@ -1717,7 +1847,7 @@ describe("completeRedeem", () => {
   it.each([OutputKind.failed, OutputKind.unviable])(
     "re-mints the shares, never the fee, on verdict %s",
     async (outputKind) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
+      const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
       const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
       const attested = await attest(
         contract,
@@ -1744,7 +1874,7 @@ describe("completeRedeem", () => {
   );
 
   it("settles an executed attestation at lastSeen as unviable and re-mints the shares", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const queued = (
       await contract.circuits.queueAttestation(
@@ -1768,7 +1898,7 @@ describe("completeRedeem", () => {
     { name: "one too many coin units", offset: 1n, throws: /Quotient too large/ },
     { name: "one too few coin units", offset: -1n, throws: /Quotient too small/ },
   ])("rejects a witness quotient of $name", async ({ offset, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
       contract,
@@ -1790,11 +1920,11 @@ describe("completeRedeem", () => {
     { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
     {
       name: "2^64 underlying coin units",
-      value: (UINT64_MAX + 1n) * UNDERLYING_FACTOR,
+      value: (UINT64_MAX + 1n) * SHIFTED_UNDERLYING_FACTOR,
       throws: /unitsOfBase return value .* expected value of type Uint<0\.\.18446744073709551616>/,
     },
   ])("rejects an attested asset amount of $name", async ({ value, throws }) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
       contract,
@@ -1807,7 +1937,7 @@ describe("completeRedeem", () => {
   });
 
   it("rejects an output other than the attested one", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
       contract,
@@ -1825,7 +1955,7 @@ describe("completeRedeem", () => {
   });
 
   it("rejects a caller other than the redeemer", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
       contract,
@@ -1843,7 +1973,7 @@ describe("completeRedeem", () => {
   });
 
   it("settles once: a second complete for the same request is refused as the wrong action", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
     const attested = await attest(
       contract,
@@ -1868,8 +1998,13 @@ describe("completeRedeem", () => {
 
 describe("share coins a supply minted", () => {
   it("are taken by a withdraw of the share token, at units·10^12", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1888,7 +2023,7 @@ describe("share coins a supply minted", () => {
     const { context: withdrawn, result: withdrawId } = await contract.circuits.startWithdraw(
       supplied,
       { tokenAddress: SHARE_TOKEN, amount, destAddress: DEST_TRON },
-      WINDOW,
+      BASE_WINDOW,
       shareCoin,
     );
     const { txParams } = ledgerOf(withdrawn).bidirectionalWithdrawMap.lookup(withdrawId);
@@ -1904,8 +2039,13 @@ describe("share coins a supply minted", () => {
   });
 
   it("are spent by a redeem", async () => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
-    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(
+      contract,
+      ctx,
+      SUPPLY,
+      SHIFTED_SUPPLY_COIN,
+    );
     const attested = await attest(
       contract,
       sent,
@@ -1924,7 +2064,7 @@ describe("share coins a supply minted", () => {
     const { context: redeemed, result: redeemId } = await contract.circuits.startRedeem(
       supplied,
       { shares },
-      WINDOW,
+      BASE_WINDOW,
       shareCoin,
     );
     const { txParams } = ledgerOf(redeemed).bidirectionalRedeemMap.lookup(redeemId);
@@ -1942,7 +2082,7 @@ describe("lend copies", () => {
   it.each(
     LEND_COPY_CASES.flatMap((copyCase) => copyCase.stages.map((stage) => ({ ...copyCase, stage }))),
   )("refuses a $name copy while the original is $stage", async (copyCase) => {
-    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
     const { context: started, requestId } = await copyCase.start(contract, ctx);
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     let original = flushed;
@@ -1960,17 +2100,19 @@ describe("lend copies", () => {
   });
 });
 
-// A share coin counts 10^12 base units and an underlying coin 10^3, so attested shares and
-// assets both floor. PLAIN_UNDERLYING is unshifted.
+// A share coin counts 10^12 base units and a SHIFTED_UNDERLYING coin 10^3, so attested shares
+// and assets both floor. PLAIN_UNDERLYING is unshifted.
 const SHARE_TOKEN = bytes(20, 0x5a);
-const UNDERLYING = bytes(20, 0x93);
+const SHIFTED_UNDERLYING = bytes(20, 0x93);
 const PLAIN_UNDERLYING = bytes(20, 0x64);
 const UNLISTED_TOKEN = bytes(20, 0x99);
 const ZERO_ADDRESS = new Uint8Array(20);
 const SHARE_FACTOR = 10n ** 12n;
-const UNDERLYING_FACTOR = 10n ** 3n;
+const SHIFTED_UNDERLYING_FACTOR = 10n ** 3n;
 const SHARE_COLOUR = colourOf(pureCircuits.coinColour(SHARE_TOKEN, SHARE_FACTOR));
-const UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(UNDERLYING, UNDERLYING_FACTOR));
+const SHIFTED_UNDERLYING_COLOUR = colourOf(
+  pureCircuits.coinColour(SHIFTED_UNDERLYING, SHIFTED_UNDERLYING_FACTOR),
+);
 const PLAIN_UNDERLYING_COLOUR = colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNSHIFTED));
 // Each token's fees distinct, so a start reading another token's or action's fee shows.
 const UNDERLYING_FEES: TokenFees = { withdraw: 13n, swap: 17n, supply: 19n, redeem: 23n };
@@ -1988,15 +2130,18 @@ const DEFAULT_FEE_LIMITS: VaultFeeLimits = {
 
 const SUPPLY_AMOUNT = 100_000_000n;
 const SUPPLY: SupplyRequest = { amount: SUPPLY_AMOUNT };
-const SUPPLY_COIN: EncodedShieldedCoinInfo = {
+const SHIFTED_SUPPLY_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0c),
-  color: UNDERLYING_COLOUR,
+  color: SHIFTED_UNDERLYING_COLOUR,
   value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply,
 };
 // Another caller's coin for the same supply.
-const SUPPLY_COPY_COIN: EncodedShieldedCoinInfo = { ...SUPPLY_COIN, nonce: bytes(32, 0x0d) };
+const SHIFTED_SUPPLY_COPY_COIN: EncodedShieldedCoinInfo = {
+  ...SHIFTED_SUPPLY_COIN,
+  nonce: bytes(32, 0x0d),
+};
 const PLAIN_SUPPLY_COIN: EncodedShieldedCoinInfo = {
-  ...SUPPLY_COIN,
+  ...SHIFTED_SUPPLY_COIN,
   color: PLAIN_UNDERLYING_COLOUR,
 };
 // The shares a supply returns: whole share coin units and a remainder of 840_766_226_500
@@ -2034,7 +2179,12 @@ async function deployListedVault(): Promise<{
 }> {
   const { contract, ctx } = await deployInitialisedVault();
   let next = (
-    await contract.circuits.addAllowedToken(ctx, UNDERLYING, UNDERLYING_FEES, UNDERLYING_FACTOR)
+    await contract.circuits.addAllowedToken(
+      ctx,
+      SHIFTED_UNDERLYING,
+      UNDERLYING_FEES,
+      SHIFTED_UNDERLYING_FACTOR,
+    )
   ).context;
   next = (
     await contract.circuits.addAllowedToken(next, PLAIN_UNDERLYING, UNDERLYING_FEES, UNSHIFTED)
@@ -2065,12 +2215,12 @@ async function deployRoutedVault(): Promise<{
   return { contract, ctx: routed };
 }
 
-/** {@link deployPairedVault} on {@link UNDERLYING} with the swap router set too. */
+/** {@link deployPairedVault} on {@link SHIFTED_UNDERLYING} with the swap router set too. */
 async function deployPairedRoutedVault(): Promise<{
   contract: Contract<VaultPrivateState>;
   ctx: VaultContext;
 }> {
-  const { contract, ctx } = await deployPairedVault(UNDERLYING);
+  const { contract, ctx } = await deployPairedVault(SHIFTED_UNDERLYING);
   const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
   return { contract, ctx: routed };
 }
@@ -2082,8 +2232,8 @@ async function sentApprove(
 ): Promise<{ context: VaultContext; requestId: Uint8Array }> {
   const { context: started, result: requestId } = await contract.circuits.startApprove(
     ctx,
-    WINDOW,
-    UNDERLYING,
+    BASE_WINDOW,
+    SHIFTED_UNDERLYING,
     ApproveSpender.lendShareToken,
   );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -2091,7 +2241,7 @@ async function sentApprove(
   return { context: sent, requestId };
 }
 
-/** Start, flush and send one supply in {@link WINDOW}, returning the context and its id. */
+/** Start, flush and send one supply in {@link BASE_WINDOW}, returning the context and its id. */
 async function sentSupply(
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
@@ -2101,7 +2251,7 @@ async function sentSupply(
   const { context: started, result: requestId } = await contract.circuits.startSupply(
     ctx,
     supply,
-    WINDOW,
+    BASE_WINDOW,
     coin,
   );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -2109,7 +2259,7 @@ async function sentSupply(
   return { context: sent, requestId };
 }
 
-/** Start, flush and send one redeem in {@link WINDOW}, returning the context and its id. */
+/** Start, flush and send one redeem in {@link BASE_WINDOW}, returning the context and its id. */
 async function sentRedeem(
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
@@ -2119,7 +2269,7 @@ async function sentRedeem(
   const { context: started, result: requestId } = await contract.circuits.startRedeem(
     ctx,
     redeem,
-    WINDOW,
+    BASE_WINDOW,
     coin,
   );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -2160,7 +2310,6 @@ interface LendCopyCase {
   stages: OriginalStage[];
 }
 
-// The queued copies, and approve's attested one, are refused in each start's own describe.
 const LEND_COPY_CASES: LendCopyCase[] = [
   {
     name: "supply",
@@ -2168,8 +2317,8 @@ const LEND_COPY_CASES: LendCopyCase[] = [
       const { context, result } = await contract.circuits.startSupply(
         ctx,
         SUPPLY,
-        WINDOW,
-        SUPPLY_COIN,
+        BASE_WINDOW,
+        SHIFTED_SUPPLY_COIN,
       );
       return { context, requestId: result };
     },
@@ -2180,8 +2329,8 @@ const LEND_COPY_CASES: LendCopyCase[] = [
       contract.circuits.startSupply(
         asCaller(ctx, OTHER_SECRET_KEY),
         SUPPLY,
-        WINDOW,
-        SUPPLY_COPY_COIN,
+        BASE_WINDOW,
+        SHIFTED_SUPPLY_COPY_COIN,
       ),
     stages: [OriginalStage.Flushed, OriginalStage.Sent, OriginalStage.Attested],
   },
@@ -2191,7 +2340,7 @@ const LEND_COPY_CASES: LendCopyCase[] = [
       const { context, result } = await contract.circuits.startRedeem(
         ctx,
         REDEEM,
-        WINDOW,
+        BASE_WINDOW,
         REDEEM_COIN,
       );
       return { context, requestId: result };
@@ -2203,7 +2352,7 @@ const LEND_COPY_CASES: LendCopyCase[] = [
       contract.circuits.startRedeem(
         asCaller(ctx, OTHER_SECRET_KEY),
         REDEEM,
-        WINDOW,
+        BASE_WINDOW,
         REDEEM_COPY_COIN,
       ),
     stages: [OriginalStage.Flushed, OriginalStage.Sent, OriginalStage.Attested],
@@ -2213,8 +2362,8 @@ const LEND_COPY_CASES: LendCopyCase[] = [
     start: async (contract, ctx) => {
       const { context, result } = await contract.circuits.startApprove(
         ctx,
-        WINDOW,
-        UNDERLYING,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
         ApproveSpender.lendShareToken,
       );
       return { context, requestId: result };
@@ -2223,7 +2372,12 @@ const LEND_COPY_CASES: LendCopyCase[] = [
       (await contract.circuits.sendApprove(ctx, requestId)).context,
     executedOutput: OUTPUT_TRUE,
     copy: (contract, ctx) =>
-      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+      contract.circuits.startApprove(
+        ctx,
+        BASE_WINDOW,
+        SHIFTED_UNDERLYING,
+        ApproveSpender.lendShareToken,
+      ),
     stages: [OriginalStage.Flushed, OriginalStage.Sent],
   },
 ];

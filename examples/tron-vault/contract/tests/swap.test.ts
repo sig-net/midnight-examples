@@ -33,6 +33,7 @@ import {
 import {
   asCaller,
   attest,
+  BASE_WINDOW,
   burnAndFee,
   bytes,
   CALLER_MINTED,
@@ -68,7 +69,6 @@ import {
   VAULT_ADDRESS,
   VAULT_TRON,
   type VaultContext,
-  WINDOW,
 } from "./vault-simulator.ts";
 
 describe("swap round trip", () => {
@@ -78,7 +78,7 @@ describe("swap round trip", () => {
     const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       SWAP_COIN,
     );
     const signEvent = ledgerOf(started).bidirectionalSwapMap.lookup(requestId);
@@ -93,7 +93,7 @@ describe("swap round trip", () => {
     expect(signEvent.outputDeserializationSchema).toEqual(pureCircuits.swapOutputSchema());
     expect(signEvent.respondSerializationSchema).toEqual(new Uint8Array(0));
     expect(signEvent.txParams).toEqual({
-      ...WINDOW,
+      ...BASE_WINDOW,
       feeLimit: DEFAULT_SWAP_FEE_LIMIT,
       contractAddress: Uint8Array.of(0x41, ...SWAP_ROUTER),
       callValue: 0n,
@@ -204,178 +204,178 @@ describe("startSwap", () => {
     {
       name: "the same token on both sides",
       swap: { ...SWAP, tokenOut: TOKEN_IN },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /Input and output tokens must differ/,
     },
     {
       name: "a zero amountOut",
       swap: { ...SWAP, amountOut: 0n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /amountOut must be positive/,
     },
     {
       name: "a zero amountInMaximum",
       swap: { ...SWAP, amountInMaximum: 0n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, value: IN_FEES.swap },
       throws: /amountInMaximum must be positive/,
     },
     {
       name: "an amountOut above the Uint<64> maximum",
       swap: { ...SWAP, amountOut: UINT64_MAX + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /amountOut exceeds Uint<64> max/,
     },
     {
       name: "an amountInMaximum above the Uint<64> maximum",
       swap: { ...SWAP, amountInMaximum: UINT64_MAX + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, value: UINT64_MAX + 1n + IN_FEES.swap },
       throws: /amountInMaximum exceeds Uint<64> max/,
     },
     {
       name: "a tokenIn the vault does not allow",
       swap: { ...SWAP, tokenIn: UNLISTED_TOKEN },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /Token not allowed/,
     },
     {
       name: "a tokenOut the vault does not allow",
       swap: { ...SWAP, tokenOut: UNLISTED_TOKEN },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /Token not allowed/,
     },
     {
       name: "a zero tokenOut",
       swap: { ...SWAP, tokenOut: new Uint8Array(20) },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: SWAP_COIN,
       throws: /Token not allowed/,
     },
     {
       name: "a timestamp past int64",
       swap: SWAP,
-      window: { ...WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
+      window: { ...BASE_WINDOW, timestamp: INT64_MAX + 1n, expiration: INT64_MAX + 2n },
       coin: SWAP_COIN,
       throws: /Tron timestamp exceeds int64/,
     },
     {
       name: "an expiration past int64",
       swap: SWAP,
-      window: { ...WINDOW, expiration: INT64_MAX + 1n },
+      window: { ...BASE_WINDOW, expiration: INT64_MAX + 1n },
       coin: SWAP_COIN,
       throws: /Tron expiration exceeds int64/,
     },
     {
       name: "an expiration equal to the timestamp",
       swap: SWAP,
-      window: { ...WINDOW, expiration: WINDOW.timestamp },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.timestamp },
       coin: SWAP_COIN,
       throws: /Tron expiration must follow its timestamp/,
     },
     {
       name: "a coin of tokenOut's colour",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, color: OUT_COLOUR },
       throws: /Coin is not the vault token for tokenIn/,
     },
     {
       name: "a coin of tokenIn's unshifted colour",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, color: colourOf(pureCircuits.coinColour(TOKEN_IN, UNSHIFTED)) },
       throws: /Coin is not the vault token for tokenIn/,
     },
     {
-      name: "a coin of tokenIn's colour at another factor",
+      name: "a coin of tokenIn at another factor",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, color: colourOf(pureCircuits.coinColour(TOKEN_IN, 10n)) },
       throws: /Coin is not the vault token for tokenIn/,
     },
     {
       name: "a coin without the fee",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, value: AMOUNT_IN_MAX },
       throws: /Coin value must equal amountInMaximum plus fee/,
     },
     {
       name: "a coin carrying tokenOut's swap fee",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, value: AMOUNT_IN_MAX + OUT_FEES.swap },
       throws: /Coin value must equal amountInMaximum plus fee/,
     },
     {
       name: "a coin above amountInMaximum plus fee",
       swap: SWAP,
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...SWAP_COIN, value: AMOUNT_IN_MAX + IN_FEES.swap + 1n },
       throws: /Coin value must equal amountInMaximum plus fee/,
     },
   ];
 
-  // Each differs from SWAP, WINDOW and SWAP_COIN in one field, and so in its event.
+  // Each differs from SWAP, BASE_WINDOW and SWAP_COIN in one field, and so in its event.
   const DISTINCT_REQUEST_CASES: DistinctRequestCase[] = [
     {
       name: "tokenIn",
       swap: { ...SWAP, tokenIn: TRC20 },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...COPY_COIN, color: TRC20_COLOUR, value: AMOUNT_IN_MAX + TOKEN_FEES.swap },
     },
     {
       name: "tokenOut",
       swap: { ...SWAP, tokenOut: PLAIN_OUT },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: COPY_COIN,
     },
     {
       name: "poolFee",
       swap: { ...SWAP, poolFee: 500n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: COPY_COIN,
     },
     {
       name: "amountOut",
       swap: { ...SWAP, amountOut: AMOUNT_OUT + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: COPY_COIN,
     },
     {
       name: "amountInMaximum",
       swap: { ...SWAP, amountInMaximum: AMOUNT_IN_MAX + 1n },
-      window: WINDOW,
+      window: BASE_WINDOW,
       coin: { ...COPY_COIN, value: AMOUNT_IN_MAX + 1n + IN_FEES.swap },
     },
     {
       name: "timestamp",
       swap: SWAP,
-      window: { ...WINDOW, timestamp: WINDOW.timestamp - 1n },
+      window: { ...BASE_WINDOW, timestamp: BASE_WINDOW.timestamp - 1n },
       coin: COPY_COIN,
     },
     {
       name: "expiration",
       swap: SWAP,
-      window: { ...WINDOW, expiration: WINDOW.expiration + 1n },
+      window: { ...BASE_WINDOW, expiration: BASE_WINDOW.expiration + 1n },
       coin: COPY_COIN,
     },
     {
       name: "reference block bytes",
       swap: SWAP,
-      window: { ...WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
+      window: { ...BASE_WINDOW, refBlockBytes: Uint8Array.of(0x12, 0x35) },
       coin: COPY_COIN,
     },
     {
       name: "reference block hash",
       swap: SWAP,
-      window: { ...WINDOW, refBlockHash: bytes(8, 0x57) },
+      window: { ...BASE_WINDOW, refBlockHash: bytes(8, 0x57) },
       coin: COPY_COIN,
     },
   ];
@@ -421,7 +421,7 @@ describe("startSwap", () => {
 
   it("burns the coin whole and mints tokenIn's swap fee in its colour", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const started = (await contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).context;
+    const started = (await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN)).context;
     const { burn, fee } = burnAndFee(started);
     expect(burn.color).toEqual(IN_COLOUR);
     expect(burn.value).toBe(AMOUNT_IN_MAX + IN_FEES.swap);
@@ -437,7 +437,7 @@ describe("startSwap", () => {
     const free = (await contract.circuits.setTokenFees(ctx, TOKEN_IN, { ...IN_FEES, swap: 0n }))
       .context;
     const coin = { ...SWAP_COIN, value: AMOUNT_IN_MAX };
-    const started = (await contract.circuits.startSwap(free, SWAP, WINDOW, coin)).context;
+    const started = (await contract.circuits.startSwap(free, SWAP, BASE_WINDOW, coin)).context;
     const toFeeRecipient = coinsMinted(free, started).filter(
       ({ recipient }) =>
         bytesToHex(recipient.left.bytes) === bytesToHex(FEE_RECIPIENT_COIN_KEY.bytes),
@@ -449,11 +449,11 @@ describe("startSwap", () => {
     const { contract, ctx } = await deploySwapVault();
     const repriced = (await contract.circuits.setTokenFees(ctx, TOKEN_IN, { ...IN_FEES, swap: 5n }))
       .context;
-    await expect(contract.circuits.startSwap(repriced, SWAP, WINDOW, SWAP_COIN)).rejects.toThrow(
-      /Coin value must equal amountInMaximum plus fee/,
-    );
+    await expect(
+      contract.circuits.startSwap(repriced, SWAP, BASE_WINDOW, SWAP_COIN),
+    ).rejects.toThrow(/Coin value must equal amountInMaximum plus fee/);
     const started = (
-      await contract.circuits.startSwap(repriced, SWAP, WINDOW, {
+      await contract.circuits.startSwap(repriced, SWAP, BASE_WINDOW, {
         ...SWAP_COIN,
         value: AMOUNT_IN_MAX + 5n,
       })
@@ -467,7 +467,7 @@ describe("startSwap", () => {
     const { context: started, result: requestId } = await contract.circuits.startSwap(
       limited,
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       SWAP_COIN,
     );
     expect(ledgerOf(started).bidirectionalSwapMap.lookup(requestId).txParams.feeLimit).toBe(
@@ -480,7 +480,7 @@ describe("startSwap", () => {
     const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       swap,
-      WINDOW,
+      BASE_WINDOW,
       coin,
     );
     const words =
@@ -501,14 +501,14 @@ describe("startSwap", () => {
 
   it("rejects before the swap router is set", async () => {
     const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).rejects.toThrow(
+    await expect(contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN)).rejects.toThrow(
       /Swap router not set/,
     );
   });
 
   it("rejects before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).rejects.toThrow(
+    await expect(contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN)).rejects.toThrow(
       /Not initialised/,
     );
   });
@@ -521,19 +521,19 @@ describe("startSwap", () => {
     const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       SWAP_COIN,
     );
     await expect(
-      contract.circuits.startSwap(asCaller(started, OTHER_SECRET_KEY), SWAP, WINDOW, badCoin),
+      contract.circuits.startSwap(asCaller(started, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
     ).rejects.toThrow(/Identical request in flight/);
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
     await expect(
-      contract.circuits.startSwap(asCaller(flushed, OTHER_SECRET_KEY), SWAP, WINDOW, badCoin),
+      contract.circuits.startSwap(asCaller(flushed, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
     ).rejects.toThrow(/Identical request in flight/);
     const sent = (await contract.circuits.sendSwap(flushed, requestId)).context;
     await expect(
-      contract.circuits.startSwap(asCaller(sent, OTHER_SECRET_KEY), SWAP, WINDOW, badCoin),
+      contract.circuits.startSwap(asCaller(sent, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
     ).rejects.toThrow(/Identical request in flight/);
     const attested = await attest(
       contract,
@@ -541,13 +541,13 @@ describe("startSwap", () => {
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     await expect(
-      contract.circuits.startSwap(asCaller(attested, OTHER_SECRET_KEY), SWAP, WINDOW, badCoin),
+      contract.circuits.startSwap(asCaller(attested, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
     ).rejects.toThrow(/Identical request in flight/);
   });
 
   it("refuses an identical swap after the deployer changed the swap fee", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const started = (await contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).context;
+    const started = (await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN)).context;
     const repriced = (
       await contract.circuits.setTokenFees(started, TOKEN_IN, {
         ...IN_FEES,
@@ -555,7 +555,7 @@ describe("startSwap", () => {
       })
     ).context;
     await expect(
-      contract.circuits.startSwap(asCaller(repriced, OTHER_SECRET_KEY), SWAP, WINDOW, {
+      contract.circuits.startSwap(asCaller(repriced, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, {
         ...COPY_COIN,
         value: AMOUNT_IN_MAX + IN_FEES.swap + 1n,
       }),
@@ -566,7 +566,7 @@ describe("startSwap", () => {
     "accepts a swap that differs from one in flight only in its $name",
     async ({ swap, window, coin }) => {
       const { contract, ctx } = await deploySwapVault();
-      const first = (await contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).context;
+      const first = (await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN)).context;
       const second = (
         await contract.circuits.startSwap(asCaller(first, OTHER_SECRET_KEY), swap, window, coin)
       ).context;
@@ -581,14 +581,14 @@ describe("startSwap", () => {
     const { context: first, result: firstId } = await contract.circuits.startSwap(
       ctx,
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       SWAP_COIN,
     );
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
     const { context: second, result: secondId } = await contract.circuits.startSwap(
       asCaller(limited, OTHER_SECRET_KEY),
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       COPY_COIN,
     );
     const swaps = ledgerOf(second).bidirectionalSwapMap;
@@ -663,7 +663,7 @@ describe("sendSwap", () => {
     const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       SWAP,
-      WINDOW,
+      BASE_WINDOW,
       SWAP_COIN,
     );
     const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
@@ -677,7 +677,7 @@ describe("sendSwap", () => {
 
   it("refuses a request the flush has not moved", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const started = await contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN);
+    const started = await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN);
     await expect(contract.circuits.sendSwap(started.context, started.result)).rejects.toThrow(
       /Request not flushed/,
     );
@@ -1255,7 +1255,7 @@ async function deploySwapVault(): Promise<{
   return { contract, ctx: routed };
 }
 
-/** Start, flush and send one swap in {@link WINDOW}, returning the context and its id. */
+/** Start, flush and send one swap in {@link BASE_WINDOW}, returning the context and its id. */
 async function sentSwap(
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
@@ -1265,7 +1265,7 @@ async function sentSwap(
   const { context: started, result: requestId } = await contract.circuits.startSwap(
     ctx,
     swap,
-    WINDOW,
+    BASE_WINDOW,
     coin,
   );
   const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });

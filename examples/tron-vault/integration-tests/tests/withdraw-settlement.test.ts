@@ -27,7 +27,7 @@ interface Case {
 
 const CASES: readonly Case[] = [
   {
-    name: "a transfer that succeeded above lastSeen closes the request",
+    name: "a success above lastSeen closes",
     blockHeight: 101n,
     outputKind: OutputKind.executed,
     serializedOutput: RETURNED_TRUE,
@@ -35,7 +35,7 @@ const CASES: readonly Case[] = [
     line: "the Tron transfer succeeded: completeWithdraw closes the request",
   },
   {
-    name: "a transfer that succeeded at lastSeen is stale and refunds",
+    name: "a success at lastSeen is stale",
     blockHeight: 100n,
     outputKind: OutputKind.executed,
     serializedOutput: RETURNED_TRUE,
@@ -45,7 +45,7 @@ const CASES: readonly Case[] = [
       `the request, so the vault takes it as unviable: ${REFUND}`,
   },
   {
-    name: "a transfer that succeeded below lastSeen is stale and refunds",
+    name: "a success below lastSeen is stale",
     blockHeight: 99n,
     outputKind: OutputKind.executed,
     serializedOutput: RETURNED_TRUE,
