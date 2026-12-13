@@ -115,6 +115,10 @@ amount without its fee.
   after its expiration. A withdrawal whose transaction does not land stays open,
   with its coin burned, until Tron has passed its expiration, however far ahead
   the withdrawer set it.
+- **A late send relies on the MPC.** `sendWithdraw` runs after the window has
+  closed, and such a withdrawal settles only because the MPC admits a request
+  whatever its window and answers it unviable. An MPC that ignored a request
+  sent after its window would leave it open, with its coin burned.
 - **A repeated withdrawal.** A client that repeats a completed withdrawal's
   fields exactly, the `timestamp` included, gets a request whose only answer is
   the one that settled the first: it settles as unviable, and the amount is

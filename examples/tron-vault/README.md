@@ -214,9 +214,11 @@ its allowance over USDT, and supplies can start.
   once its window has closed. The `timestamp` and `expiration` are public, so a window of another
   length sets a client's requests apart from the others.
 - A start whose request is already in flight is refused with `Identical request
-  in flight`. The client starts again with the `timestamp` one millisecond on,
-  as the flows in [`integration-tests/src/flows/`](integration-tests/src/flows/)
-  do, up to five starts in all.
+  in flight`. The flows in
+  [`integration-tests/src/flows/`](integration-tests/src/flows/) that start a
+  withdraw, swap, approve, supply or redeem in a window of their own start again
+  with the `timestamp` one millisecond on, up to five starts in all. The deposit
+  flow starts once.
 - A depositor funds their own derived Tron account, the MPC key at their
   `userCommitment` path, with the TRC-20 they deposit and with TRX for the
   transfer's fee limit, which they set in the transaction (100 TRX in the
