@@ -1,8 +1,9 @@
 // The split deploy's fee estimate and the resume's guards, offline: the builders are spied on,
-// the estimator is a stub, and the verifier-key reads run against the contract package's compiled
-// output (the tests that need its keys are skipped without `compile:tron-vault:zk`).
+// the estimator is a stub, and the tests that read the contract package's own verifier keys are
+// skipped without `compile:tron-vault:zk`.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
@@ -10,10 +11,12 @@ import * as ledger from "@midnightntwrk/ledger-v9";
 import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
 import { expectedVk } from "@sig-net/midnight-examples-tron-vault-contract";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  assertMaintenanceKeySealed,
   estimateVaultDeploymentFee,
+  missingCircuitIds,
   readDeferredCircuits,
   resumeVaultDeploy,
 } from "../src/deploy-vault.ts";
@@ -121,11 +124,99 @@ describe("estimateVaultDeploymentFee", () => {
   });
 });
 
-describe("readDeferredCircuits", () => {
-  it("throws on a circuit the compiled output has no key for", () => {
-    expect(() => readDeferredCircuits(["noSuchCircuit"])).toThrow(
-      /no verifier key for noSuchCircuit/,
+describe("missingCircuitIds", () => {
+  const EXPECTED_DIGESTS: Readonly<Record<string, string>> = {
+    initialise: "aa",
+    startDeposit: "bb",
+    addAllowedToken: "cc",
+  };
+
+  it.each<{ name: string; installed: readonly string[]; missing: readonly string[] }>([
+    {
+      name: "the base alone",
+      installed: ["initialise"],
+      missing: ["startDeposit", "addAllowedToken"],
+    },
+    {
+      name: "one circuit short",
+      installed: ["initialise", "startDeposit"],
+      missing: ["addAllowedToken"],
+    },
+    {
+      name: "every circuit",
+      installed: ["addAllowedToken", "initialise", "startDeposit"],
+      missing: [],
+    },
+  ])("lists what $name lacks, in the module's order", ({ installed, missing }) => {
+    expect(missingCircuitIds(EXPECTED_DIGESTS, installed)).toEqual(missing);
+  });
+
+  it("refuses a module that expects no verifier keys", () => {
+    expect(() => missingCircuitIds({}, ["initialise"])).toThrow(/--skip-zk compile/);
+  });
+});
+
+describe("assertMaintenanceKeySealed", () => {
+  const SEALED_KEY = "11".repeat(32);
+  const sealedState = (): Uint8Array => {
+    const state = new ledger.ContractState();
+    state.maintenanceAuthority = new ledger.ContractMaintenanceAuthority(
+      [ledger.signatureVerifyingKey(ledger.signingKeyFromBip340(Buffer.from(SEALED_KEY, "hex")))],
+      1,
+      3n,
     );
+    return state.serialize();
+  };
+
+  it.each<{ name: string; key: string }>([
+    { name: "the sealed key", key: SEALED_KEY },
+    { name: "the sealed key with 0x, upper case", key: `0x${SEALED_KEY.toUpperCase()}` },
+  ])("accepts $name", ({ key }) => {
+    expect(() => {
+      assertMaintenanceKeySealed({ MAINTENANCE_SIGNING_KEY: key }, sealedState());
+    }).not.toThrow();
+  });
+
+  it.each<{ name: string; key: string | undefined; error: RegExp }>([
+    { name: "another key", key: "22".repeat(32), error: /is not the maintenance authority sealed/ },
+    { name: "no key", key: undefined, error: /MAINTENANCE_SIGNING_KEY is required to resume/ },
+    { name: "a malformed key", key: "11", error: /must be 32 bytes of hex/ },
+  ])("refuses $name", ({ key, error }) => {
+    expect(() => {
+      assertMaintenanceKeySealed({ MAINTENANCE_SIGNING_KEY: key }, sealedState());
+    }).toThrow(error);
+  });
+});
+
+describe("readDeferredCircuits", () => {
+  const KEY_BYTES = Uint8Array.of(1, 2, 3);
+  let keysDir: string;
+  beforeEach(() => {
+    keysDir = mkdtempSync(join(tmpdir(), "tron-vault-keys-"));
+    writeFileSync(join(keysDir, "startDeposit.verifier"), KEY_BYTES);
+  });
+  afterEach(() => {
+    rmSync(keysDir, { recursive: true, force: true });
+  });
+
+  it("reads a key whose digest the module expects", () => {
+    expect(
+      readDeferredCircuits(["startDeposit"], keysDir, {
+        startDeposit: computeSha256Hex(KEY_BYTES),
+      }),
+    ).toEqual([{ circuitId: "startDeposit", verifierKey: KEY_BYTES }]);
+  });
+
+  it("refuses a key whose digest the module does not expect", () => {
+    expect(() =>
+      readDeferredCircuits(["startDeposit"], keysDir, { startDeposit: "00".repeat(32) }),
+    ).toThrow(/the keys and the module come from different compiles/);
+  });
+
+  it("throws on a circuit the keys directory has no key for", () => {
+    expect(() =>
+      readDeferredCircuits(["noSuchCircuit"], keysDir, { noSuchCircuit: "00".repeat(32) }),
+    ).toThrow(/no verifier key for noSuchCircuit/);
   });
 });
 
@@ -135,7 +226,7 @@ describe.skipIf(!HAS_VERIFIER_KEYS)(
     it("reads every provable circuit's verifier key, matching the generated module's digest", () => {
       const circuitIds = Object.keys(expectedVk);
       expect(circuitIds).toHaveLength(27);
-      const deferred = readDeferredCircuits(circuitIds);
+      const deferred = readDeferredCircuits(circuitIds, KEYS_DIR, expectedVk);
       expect(deferred.map((c) => c.circuitId)).toEqual(circuitIds);
       for (const { circuitId, verifierKey } of deferred) {
         expect(verifierKey).toEqual(
