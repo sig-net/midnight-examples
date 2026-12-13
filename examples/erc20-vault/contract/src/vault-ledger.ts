@@ -64,11 +64,13 @@ export async function printVaultState(
   console.log(`EVM last seen:     ${String(state.globalLastSeen)}`);
   console.log(`Tron last seen:    ${String(state.tronLastSeen)}`);
   console.log(`Tron USDT:         0x${bytesToHex(state.tronUsdtAddress)}`);
+  console.log(`SunSwap router:    0x${bytesToHex(state.sunswapRouter)}`);
   console.log(`vault EVM nonce:   ${String(state.vaultAccountNonce)}`);
   const tronFeeLimits = state.vaultTronFeeLimits;
   console.log(
     `Tron fee limits:   withdraw ${String(tronFeeLimits.withdraw)}, approve ${String(tronFeeLimits.approve)}, ` +
-      `supply ${String(tronFeeLimits.supply)}, redeem ${String(tronFeeLimits.redeem)} sun`,
+      `swap ${String(tronFeeLimits.swap)}, supply ${String(tronFeeLimits.supply)}, ` +
+      `redeem ${String(tronFeeLimits.redeem)} sun`,
   );
   console.log(`fee recipient:     coin ${bytesToHex(state.feeRecipientCoinPublicKey.bytes)}`);
   console.log(`                   enc  ${bytesToHex(state.feeRecipientEncryptionPublicKey)}`);
@@ -107,6 +109,7 @@ export async function printVaultState(
   printRequestMap("redeem", state.bidirectionalRedeemMap);
   printRequestMap("Tron withdraw", state.bidirectionalTronWithdrawMap);
   printRequestMap("Tron approve", state.bidirectionalTronApproveMap);
+  printRequestMap("Tron swap", state.bidirectionalTronSwapMap);
   printRequestMap("Tron supply", state.bidirectionalTronSupplyMap);
   printRequestMap("Tron redeem", state.bidirectionalTronRedeemMap);
 }

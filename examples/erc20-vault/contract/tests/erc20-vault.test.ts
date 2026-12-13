@@ -132,6 +132,7 @@ const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 const EVM_START_HEIGHT = 100n;
 const TRON_START_HEIGHT = 5_000n;
 const TRON_USDT_ADDRESS = new Uint8Array(20);
+const SUNSWAP_ROUTER = new Uint8Array(20);
 const MPC_KEY_VERSION = 1n;
 const ATTESTED_HEIGHT = 101n;
 
@@ -373,6 +374,7 @@ const deployInitialised = async (evmStartHeight: bigint = EVM_START_HEIGHT) => {
       evmStartHeight,
       TRON_START_HEIGHT,
       TRON_USDT_ADDRESS,
+      SUNSWAP_ROUTER,
       STATA_UNDERLYING_FEES,
       STATA_TOKEN_FEES,
       { bytes: FEE_RECIPIENT_CPK },
@@ -497,6 +499,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -523,6 +526,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -546,6 +550,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -569,6 +574,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -614,6 +620,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -647,6 +654,7 @@ describe("initialise", () => {
         EVM_START_HEIGHT,
         TRON_START_HEIGHT,
         TRON_USDT_ADDRESS,
+        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -6634,6 +6642,7 @@ const DEFAULT_REDEEM_GAS_LIMIT = 500_000n;
 const DEFAULT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
   withdraw: 100_000_000n,
   approve: 50_000_000n,
+  swap: 300_000_000n,
   supply: 150_000_000n,
   redeem: 150_000_000n,
 };
@@ -6648,8 +6657,9 @@ const NEW_REDEEM_GAS_LIMIT = 555_000n;
 const NEW_TRON_FEE_LIMITS: VaultTronFeeLimits = {
   withdraw: 66_000_000n,
   approve: 67_000_000n,
-  supply: 68_000_000n,
-  redeem: 69_000_000n,
+  swap: 68_000_000n,
+  supply: 69_000_000n,
+  redeem: 70_000_000n,
 };
 
 interface GasParamArgs {
@@ -7040,6 +7050,11 @@ describe("setGasParams", () => {
       /Tron fee limit must be positive/,
     ],
     [
+      "a zero Tron swap fee limit",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, swap: 0n } },
+      /Tron fee limit must be positive/,
+    ],
+    [
       "a zero Tron supply fee limit",
       { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, supply: 0n } },
       /Tron fee limit must be positive/,
@@ -7057,6 +7072,11 @@ describe("setGasParams", () => {
     [
       "a Tron approve fee limit past int64",
       { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, approve: 2n ** 63n } },
+      /Tron fee limit exceeds int64/,
+    ],
+    [
+      "a Tron swap fee limit past int64",
+      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, swap: 2n ** 63n } },
       /Tron fee limit exceeds int64/,
     ],
     [

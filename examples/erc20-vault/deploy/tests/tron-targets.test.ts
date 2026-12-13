@@ -5,6 +5,7 @@ import { DEFAULT_TOKEN_FEE } from "../src/fee-config.ts";
 import {
   assertTronUsdtSealedIfAllowed,
   resolveAllowedTronTokens,
+  resolveSunswapRouter,
   resolveTronStartHeight,
   resolveTronTokenFactors,
   resolveTronTokenListings,
@@ -283,5 +284,32 @@ describe("resolveTronTokenListings", () => {
   it("lists nothing for an unset list, whatever factors are named", () => {
     const env = { TRON_TOKEN_FACTORS: JSON.stringify({ [OTHER_TOKEN]: "10" }) };
     expect(resolveTronTokenListings(env)).toEqual(new Map());
+  });
+});
+
+describe("resolveSunswapRouter", () => {
+  it.each([
+    { name: "unset to the zero address", env: {}, router: ZERO_ADDRESS },
+    {
+      name: "a 20-byte hex address",
+      env: { TRON_SUNSWAP_ROUTER: OTHER_TOKEN },
+      router: OTHER_TOKEN,
+    },
+    {
+      name: "blank on preprod to Nile's SwapRouter",
+      env: { NETWORK_ID: "preprod", TRON_SUNSWAP_ROUTER: " " },
+      router: "0x3f7bdad42e54928e736be47d2b47d4ab9c6e788e",
+    },
+    {
+      name: "blank on mainnet to the mainnet SwapRouter",
+      env: { NETWORK_ID: "mainnet" },
+      router: "0x9bc8fbecba5d240b977b6fd4e9ac25b0012ef843",
+    },
+  ])("resolves $name", ({ env, router }) => {
+    expect(resolveSunswapRouter(env)).toBe(router);
+  });
+
+  it("refuses a short hex address", () => {
+    expect(() => resolveSunswapRouter({ TRON_SUNSWAP_ROUTER: "0x1234" })).toThrow();
   });
 });

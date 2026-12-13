@@ -26,6 +26,7 @@ import { resolveUserIdentity } from "./vault-identity.ts";
 export const TRON_PIPELINE_KEYS = [
   "TRC20_ADDRESS",
   "TRON_USDT_ADDRESS",
+  "TRON_SUNSWAP_ROUTER",
   "TRON_LEND_SHARE_TOKEN",
   "TRON_LEND_UNDERLYING",
   "TRON_LEND_MIN_SUPPLY",

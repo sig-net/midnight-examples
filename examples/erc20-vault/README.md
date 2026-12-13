@@ -28,7 +28,7 @@ action.
 | Circuit(s) | What it does |
 |---|---|
 | [`initialise`](#setup-step-4-pin-the-derived-addresses-and-the-response-key) | Deployment setup rather than an MPC flow: the deployer-gated one-shot that pins the vault's derived EVM address, the EVM chain, the Uniswap router, the Aave stataToken pair, the MPC response key and the EVM and Tron start heights: an Ethereum attestation must exceed its height, and a Tron one at or below its height settles as unviable. |
-| `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own EVM account signs, and the per-action fee limits (`withdraw`, `approve`, `supply`, `redeem`) of those its Tron account signs. A request keeps the values it was started with. |
+| `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own EVM account signs, and the per-action fee limits (`withdraw`, `approve`, `swap`, `supply`, `redeem`) of those its Tron account signs. A request keeps the values it was started with. |
 | `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Check a token against [Whitelisting](#whitelisting) before you allow it. |
 | `addAllowedTronToken` / `setTronTokenFees` | The deployer lists one more TRC-20 for Tron deposits, withdrawals and lending, once, with the same per-action fees `addAllowedToken` takes (in the token's coin units) and a factor fixed for good (see [Supported tokens](#supported-tokens)), and reprices a listed TRC-20's fees later. `allowedTronTokens` is a separate map from `allowedTokens`, and each entry also holds the factor and the coin colour `tronCoinColour(token, factor)`. A Tron deposit takes no fee, as an Ethereum deposit takes none, a Tron withdrawal takes the token's `withdraw` fee, and no circuit removes a token. |
 | `setFeeRecipient` | The deployer moves the wallet every fee coin is minted to: its coin public key and the encryption public key clients encrypt the coin's ciphertext to. `initialise` names the first one. |
@@ -37,6 +37,8 @@ action.
 | [`startDeposit`](docs/deposit/deposit.md) → [`sendDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** The depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
 | `startTronDeposit` → `sendTronDeposit` → `completeTronDeposit` | The deposit from Tron: the depositor's derived Tron account (a different key from their EVM account) transfers `amount·factor` base units of a TRC-20 to the vault's Tron account, `tronAddress(vaultEvmAddress)`, under the reference block, validity window and fee limit the depositor chose, and `completeTronDeposit` mints `amount` coin units of the shielded Tron vault token when the MPC attests the transfer executed. The MPC attests the transfer's bool return, and `completeTronDeposit` mints only when it matches the expected result. |
 | `startTronWithdraw` → `sendTronWithdraw` → `completeTronWithdraw` | The withdrawal to Tron, the ETH withdrawal's twin: `startTronWithdraw` burns the surrendered Tron vault coin, the vault's Tron account, `tronAddress(vaultEvmAddress)`, transfers `amount·factor` base units of the TRC-20 under the reference block and validity window the withdrawer chose and the vault's withdraw fee limit, and `completeTronWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it moved nothing (see [Tron withdrawals](#tron-withdrawals)). |
+| `startTronApproveRouter` → `sendTronApprove` → `completeTronApprove` | Deployer-gated: the vault's Tron account grants the pinned SunSwap V3 router (`sunswapRouter`) an unlimited allowance of one TRC-20, which a Tron swap of that token draws on. The deployer chooses the reference block and validity window, and the fee limit is the vault's (see [Tron swaps](#tron-swaps)). |
+| `startTronSwap` → `sendTronSwap` → `completeTronSwap` | The swap on Tron: SunSwap V3's `exactOutputSingle` on the pinned router, signed with the vault's Tron account. `startTronSwap` burns the surrendered Tron vault coin of `tokenAddressIn` and takes that token's swap fee, and `completeTronSwap` mints the exact `amountOut` of `tokenAddressOut` plus the unspent input as change, or re-mints the surrendered amount when the MPC attests the swap failed or unviable. Both TRC-20s must be allowed (see [Tron swaps](#tron-swaps)). |
 | `setTronLendPair` | Deployer-gated and one-shot: pairs a listed Tron underlying with its listed ERC-4626 share token, and sets `tronLendMinSupply`, the smallest supply in underlying coin units (see [Tron lending](#tron-lending)). |
 | `startTronApprove` → `sendTronApprove` → `completeTronApprove` | Deployer-gated: the vault's Tron account grants the pinned share token an unlimited allowance on the pinned underlying, which Tron supplies draw on. |
 | `startTronSupply` → `sendTronSupply` → `completeTronSupply` | The Tron twin of supply: `startTronSupply` burns the surrendered underlying coin, the vault's Tron account calls the share token's `deposit(amount·factor, vault)`, and `completeTronSupply` mints the attested shares floored to share coin units, or re-mints the amount when the MPC attests the deposit failed or unviable (see [Tron lending](#tron-lending)). |
@@ -124,6 +126,7 @@ of its call:
 |---|---|---|
 | `withdraw` | 100 TRX | a TRC-20 transfer |
 | `approve` | 50 TRX | ~34k energy for a USDT approve |
+| `swap` | 300 TRX | a SunSwap V3 exactOutputSingle swap |
 | `supply` | 150 TRX | ~397k energy for a JustLend V2 USDT vault deposit |
 | `redeem` | 150 TRX | ~395k energy for a JustLend V2 USDT vault redeem |
 
@@ -177,6 +180,57 @@ otherwise, since a listing cannot change. The vault trusts the
 share token as the Ethereum side trusts the stata pair: see
 [Choosing the Supply and Redeem Pair](#choosing-the-supply-and-redeem-pair)
 for the risks this pair carries.
+
+### Tron swaps
+
+A Tron swap is SunSwap V3's `exactOutputSingle` on the router `initialise`
+seals (`sunswapRouter`), signed and paid by the vault's Tron account. Before a
+TRC-20 can be sold, the deployer has the vault approve the router for it once
+(`startTronApproveRouter`). `TRON_SUNSWAP_ROUTER` names the router, and unset
+it defaults to the network's known SunSwap V3 SwapRouter: on mainnet
+`TQAvWQpT9H916GckwWDJNhYZvQMkuRL7PN`, on preprod Nile's
+`TFkswj6rUfK3cQtFGzungCkNXxD2UCpEVD`, and the zero address elsewhere, which
+disables the Tron approve and swap. SunSwap's router takes a `deadline`, which
+the vault sets to the int64 maximum: the transaction's own expiration already
+bounds when it can execute.
+
+The approval and the swap take the same reference block and validity window a
+Tron withdrawal takes (`TronTxWindow`), and follow the withdrawal's rules: the
+vault never compares the window with the block time, at the start or at the
+send, and anyone may call `sendTronApprove` or `sendTronSwap` at any time.
+`completeTronApprove` and `completeTronSwap` are the only way an approval or a
+swap ends. A transaction whose window closed before the send, or before it
+reached the chain, can never land: the MPC attests it unviable and the
+complete re-mints the surrendered cap, keeping the fee as a failed swap does.
+That answer can come from a block at or below the `lastSeen` the flush
+recorded, and the vault settles such a stale Tron attestation as unviable
+whatever kind the MPC signed (see
+[The last seen height](docs/contention-handling.md#the-last-seen-height)).
+
+Unlike a withdrawal, a swap does not name who receives its result: the coins
+go to the caller whose start was sent. The same fields name the same Tron
+transaction and the same request id, and the fields of an open swap are public.
+So `startTronApproveRouter` and `startTronSwap` refuse a request id already in
+flight (`openTronRequestIds`, shared with Tron withdrawals), before the coin is
+taken: nobody can start a second request with the fields of an open one and
+hold its request id. `completeTronApprove` and `completeTronSwap` free the id,
+so the set holds open requests only. A refused start costs only a retry with a
+fresh timestamp, as the flows do. Once an approval or swap has completed, an
+identical one is accepted, but Tron already took its transaction: its only
+answer is the earlier one, at or below its `lastSeen`, so it settles as
+unviable and is refunded, fee kept.
+
+Each swap may burn at most `vaultTronFeeLimits.swap` (300 TRX from
+`initialise`) and each approval `vaultTronFeeLimits.approve` (50 TRX), both
+in sun, reset with `setGasParams` and copied by each request at its start.
+
+Requests carry coin units and calldata carries base units, as everywhere on
+Tron: `amountOut` and `amountInMaximum` are coin units of the bought and sold
+tokens, scaled by each token's factor on the way to the router. The change is
+the scaled cap minus the base spend, floored to sold coin units: flooring the
+spend first would understate it and over-mint change. The vault never mints
+more than its Tron account holds; the remainder, under one coin unit per swap,
+stays in that account.
 
 The four starts whose EVM transaction the vault's own account pays for
 (`startWithdraw`, `startSwap`, `startSupply`, `startRedeem`) take a flat,
@@ -542,17 +596,18 @@ Three vault-specific points:
 - The contract package exports each event map's resolved ledger-tree path
   (`VAULT_DEPOSIT_REQUESTS_PATH`, `VAULT_WITHDRAW_REQUESTS_PATH`,
   `VAULT_TRON_DEPOSIT_REQUESTS_PATH`, `VAULT_TRON_WITHDRAW_REQUESTS_PATH`,
-  `VAULT_TRON_APPROVE_REQUESTS_PATH`, `VAULT_TRON_SUPPLY_REQUESTS_PATH`,
-  `VAULT_TRON_REDEEM_REQUESTS_PATH`, `VAULT_APPROVE_REQUESTS_PATH`,
+  `VAULT_TRON_APPROVE_REQUESTS_PATH`, `VAULT_TRON_SWAP_REQUESTS_PATH`,
+  `VAULT_TRON_SUPPLY_REQUESTS_PATH`, `VAULT_TRON_REDEEM_REQUESTS_PATH`,
+  `VAULT_APPROVE_REQUESTS_PATH`,
   `VAULT_REPLACE_NONCE_REQUESTS_PATH`, `VAULT_SWAP_REQUESTS_PATH`,
   `VAULT_SUPPLY_REQUESTS_PATH`, `VAULT_REDEEM_REQUESTS_PATH`) so off-chain
   readers cannot drift from them.
-  The vault has 55 ledger fields, past the 15-field flat limit, so the
+  The vault has 58 ledger fields, past the 15-field flat limit, so the
   compiler chunks the state tree from the last field back: chunk 0 holds
-  fields 0–9, chunks 1, 2 and 3 hold fields 10–24, 25–39 and 40–54, and every
+  fields 0–12, chunks 1, 2 and 3 hold fields 13–27, 28–42 and 43–57, and every
   path is depth 2. The
-  deposit map has the path `[2, 5]`, and `sendDeposit` packs
-  `requestsPathDepth` 2 + `requestsPath` [2, 5, 0, 0] into its notification.
+  deposit map has the path `[2, 2]`, and `sendDeposit` packs
+  `requestsPathDepth` 2 + `requestsPath` [2, 2, 0, 0] into its notification.
   The compiler records the same paths as each field's "index" in the compiled
   `contract-info.json`, and a ledger declaration change re-chunks the tree, so
   re-read them there and update every notification vector in the same change.
@@ -984,7 +1039,7 @@ an unattended/backgrounded run.
 
 ## Deploying
 
-The contract has 47 circuits and their verifier keys do not fit in one block, so
+The contract has 51 circuits and their verifier keys do not fit in one block, so
 a deploy is two phases:
 
 1. The base transaction registers the whole ledger state and ONE small circuit.
@@ -1047,7 +1102,7 @@ yarn set-tron-token-fees:erc20-vault
 # reset the gas settings of the transactions the vault's own accounts sign:
 # each of VAULT_MAX_FEE_PER_GAS, VAULT_MAX_PRIORITY_FEE_PER_GAS (wei),
 # VAULT_GAS_LIMIT_WITHDRAW / _APPROVE / _SWAP / _SUPPLY / _REDEEM and
-# VAULT_TRON_FEE_LIMIT_WITHDRAW / _APPROVE / _SUPPLY / _REDEEM (sun) replaces
+# VAULT_TRON_FEE_LIMIT_WITHDRAW / _APPROVE / _SWAP / _SUPPLY / _REDEEM (sun) replaces
 # one setting, an unset one keeps the vault's current value, and a vault
 # already at those settings is left alone. Requests in flight keep the gas
 # they started with.
@@ -1167,12 +1222,13 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `tron-deposit-claimant-not-caller` | 1 | `completeTronDeposit` can direct the mint to a different wallet's coin public key | `TRON_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
 | `tron-false-claimer` | 3 | A Tron deposit recorded for identity A is NOT claimable by identity B, and the rightful identity then claims it | `TRON_FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
 | `tron-withdraw-e2e` | 4 | A full Tron withdraw round trip pays the recipient on Tron and keeps the burn, and a signed withdrawal left unbroadcast past its expiration is attested unviable and `completeTronWithdraw` re-mints the amount, fee kept (it waits out a 10 minute window) | none |
+| `tron-swap-e2e` | 10 | The vault's Tron account approves the SunSwap V3 router and swaps on it: a Tron deposit funds the swap, the MPC signs both vault transactions, the swap executes on a real SunSwap pool, and `completeTronSwap` mints the exact `amountOut` bought plus the unspent input as change. A second swap buys the USDT-like token | `TRON_SWAP_E2E_DEPOSIT_REQUEST_ID` / `TRON_SWAP_E2E_APPROVE_REQUEST_ID` / `TRON_SWAP_E2E_SWAP_REQUEST_ID` |
 | `tron-lend-e2e` | 7 | The deployer lists the test ERC-4626 with factor 10^12, pairs it with the USDT-like TRC-20 and approves it; a supply mints the attested shares (above `2^64` share base units) floored to coin units, a withdrawal of share coins moves `units·10^12` shares on Tron, a redeem after donated yield mints more than the redeemed shares' principal, and a signed supply left unbroadcast past its expiration is attested unviable and `completeTronSupply` re-mints the amount, fee kept (it waits out a 10 minute window) | none |
 | `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
 
-166 tests total across these specs (137 in the fourteen EVM specs, 29 in the
-nine Tron specs). The nine offline specs (62 tests, no stack needed) are not
-pinned and run after them, so a full run reports 228. The
+176 tests total across these specs (137 in the fourteen EVM specs, 39 in the
+ten Tron specs). The nine offline specs (62 tests, no stack needed) are not
+pinned and run after them, so a full run reports 238. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
@@ -1459,7 +1515,7 @@ prefix. The tag carries the example name, the npm version does not:
 
 ## A note on package size
 
-The package ships the verifier keys of the vault's 47 circuits, which also go
+The package ships the verifier keys of the vault's 51 circuits, which also go
 on-chain, and publishes their prover keys nowhere: the package packs to well
 under a megabyte, and the workflow logs the packed and unpacked size before it
 publishes anything.
@@ -1492,7 +1548,7 @@ It compiles the shipped `src/erc20-vault.compact` with the pinned compiler
 manifest, and writes:
 
 ```
-public/keys/<circuit>.prover, <circuit>.verifier    the vault's 47 circuits
+public/keys/<circuit>.prover, <circuit>.verifier    the vault's 51 circuits
 public/zkir/<circuit>.bzkir
 public/compiler/contract-manifest.json, contract-info.json
 public/signet/{keys,zkir,compiler}/...              the signet callee, copied from @sig-net/midnight-signer
