@@ -1,12 +1,21 @@
-// The checks a deploy runs before its first transaction, offline: every case pins
-// TRON_START_HEIGHT, so no chain is consulted.
+// The checks a deploy runs before its first transaction and what configureVault hands its flows,
+// offline: every case pins TRON_START_HEIGHT and every flow is spied on, so no chain is consulted.
 
-import { describe, expect, it } from "vitest";
+import type { WalletRegistry } from "@sig-net/midnight-contract-deploy";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as addAllowedTokens from "../src/add-allowed-tokens.ts";
 import {
   assertNoVaultBoundPresets,
   assertVaultConfigurationInputs,
+  configureVault,
 } from "../src/configure-vault.ts";
+import * as initialise from "../src/initialise-vault.ts";
+import * as setFeeLimits from "../src/set-fee-limits.ts";
+import * as setFeeRecipient from "../src/set-fee-recipient.ts";
+import * as setLendPair from "../src/set-lend-pair.ts";
+import * as setSwapRouter from "../src/set-swap-router.ts";
+import * as setTokenFees from "../src/set-token-fees.ts";
 
 const MPC_KEY_CANONICAL =
   "0x04cb41bab8bc97121f4902514ca57a284f167b9239ecb8176831d1ef0fede87c61ca3e59da1c194aa90108098a9e5cdc55d3b3297cdefbc085ffafd0f2c34ae61a";
@@ -202,5 +211,41 @@ describe("assertNoVaultBoundPresets", () => {
     expect(() => {
       assertNoVaultBoundPresets({ ...VALID_INPUTS, [name]: value });
     }).toThrow(new RegExp(`^${name} is set, but a fresh deploy mints a new vault address`));
+  });
+});
+
+describe("configureVault", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const VAULT_CONTRACT_ADDRESS = "00".repeat(32);
+
+  it("hands initialise the preflight the deploy resolved", async () => {
+    const preflight = await assertVaultConfigurationInputs(VALID_INPUTS);
+    const wallets = {} as WalletRegistry;
+    const initialiseVault = vi
+      .spyOn(initialise, "initialiseVault")
+      .mockResolvedValue(initialise.InitialiseVaultOutcome.Initialised);
+    vi.spyOn(addAllowedTokens, "addAllowedTokensToVault").mockResolvedValue([]);
+    vi.spyOn(setTokenFees, "setTokenFeesOnVault").mockResolvedValue([]);
+    vi.spyOn(setFeeRecipient, "setFeeRecipientOnVault").mockResolvedValue(
+      setFeeRecipient.SetFeeRecipientOutcome.AlreadySet,
+    );
+    vi.spyOn(setFeeLimits, "setFeeLimitsOnVault").mockResolvedValue({
+      withdraw: 1n,
+      approve: 1n,
+      swap: 1n,
+      supply: 1n,
+      redeem: 1n,
+    });
+    vi.spyOn(setLendPair, "setLendPairOnVault").mockResolvedValue(
+      setLendPair.SetLendPairOutcome.NotConfigured,
+    );
+    vi.spyOn(setSwapRouter, "setSwapRouterOnVault").mockResolvedValue(
+      setSwapRouter.SetSwapRouterOutcome.NotConfigured,
+    );
+    await configureVault(VALID_INPUTS, VAULT_CONTRACT_ADDRESS, wallets, preflight);
+    expect(initialiseVault.mock.calls).toEqual([
+      [VALID_INPUTS, VAULT_CONTRACT_ADDRESS, wallets, preflight],
+    ]);
   });
 });

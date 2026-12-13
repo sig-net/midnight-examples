@@ -325,15 +325,28 @@ jobs:
             echo "::error::deploy-initialise exited 0 but printed no MIDNIGHT_VAULT_CONTRACT_ADDRESS=$address line"
             exit 1
           fi
-      # A live contract whose circuits are not all installed has its address only in the raw log.
+      # A run killed before the deploy step's own summary leaves the address in the raw log alone.
       - name: Report a live contract left by a failed or cancelled run
         if: failure() || cancelled()
         env:
           NETWORK_ID: ${{ inputs.network }}
           TAG: ${{ inputs.tag }}
+          # Set only when the deploy step reached its own summary, which then holds the address.
+          SUMMARISED_ADDRESS: ${{ steps.deploy.outputs.contract-address }}
         run: |
-          base="$(sed -n 's/^deployed tron-vault base at //p' deploy.log 2>/dev/null | tail -n 1)"
-          installed="$(sed -n 's/^deployed tron-vault at \([^ ]*\) .*/\1/p' deploy.log 2>/dev/null | tail -n 1)"
+          # A run that failed before the deploy step has no log and leaves no contract.
+          [ -f deploy.log ] || exit 0
+          base="$(sed -n 's/^deployed tron-vault base at //p' deploy.log | tail -n 1)"
+          installed="$(sed -n 's/^deployed tron-vault at \([^ ]*\) .*/\1/p' deploy.log | tail -n 1)"
+          configure_commands() {
+            echo "yarn initialise:tron-vault"
+            echo "yarn add-allowed-tokens:tron-vault"
+            echo "yarn set-token-fees:tron-vault"
+            echo "yarn set-fee-recipient:tron-vault"
+            echo "yarn set-fee-limits:tron-vault"
+            echo "yarn set-lend-pair:tron-vault"
+            echo "yarn set-swap-router:tron-vault"
+          }
           if [ -n "$base" ] && [ -z "$installed" ]; then
             echo "::warning::a live tron-vault exists at $base on $NETWORK_ID: do not re-dispatch, resume it"
             {
@@ -345,16 +358,25 @@ jobs:
               echo '```sh'
               echo "export MIDNIGHT_VAULT_CONTRACT_ADDRESS=$base"
               echo "yarn resume-deploy:tron-vault"
-              echo "yarn initialise:tron-vault"
-              echo "yarn add-allowed-tokens:tron-vault"
-              echo "yarn set-token-fees:tron-vault"
-              echo "yarn set-fee-recipient:tron-vault"
-              echo "yarn set-fee-limits:tron-vault"
-              echo "yarn set-lend-pair:tron-vault"
-              echo "yarn set-swap-router:tron-vault"
+              configure_commands
               echo '```'
               echo ""
               echo "Then record the address with \`yarn record-contract-address:tron-vault --network $NETWORK_ID --address $base\` in a pull request into dev."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$installed" ] && [ -z "$SUMMARISED_ADDRESS" ]; then
+            echo "::warning::tron-vault is deployed at $installed on $NETWORK_ID and the run ended during its configure: do not re-dispatch, finish it by hand"
+            {
+              echo "### live contract left by the run"
+              echo ""
+              echo "Every circuit is installed at \`$installed\` on \`$NETWORK_ID\` (tag \`$TAG\`), so the address is final, and the run ended before the configure was seen to finish."
+              echo "Do NOT re-dispatch: that deploys a second contract. From a checkout of the same tag, after \`yarn compile:tron-vault:zk\`, with this environment's secrets and variables exported, run the configure commands. Each skips what is done already:"
+              echo ""
+              echo '```sh'
+              echo "export MIDNIGHT_VAULT_CONTRACT_ADDRESS=$installed"
+              configure_commands
+              echo '```'
+              echo ""
+              echo "Then record the address with \`yarn record-contract-address:tron-vault --network $NETWORK_ID --address $installed\` in a pull request into dev."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Collect deploy logs
