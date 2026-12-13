@@ -1,15 +1,19 @@
 // The vault's split deploy: a base deploy carrying one circuit, then one maintenance update per
 // remaining circuit, since verifier keys are large. The MPC response key derives from the new
 // contract's own address, so `initialise` pins it after the deploy (see initialise-vault.ts).
+// A deploy that dies after its base landed is finished by `resumeVaultDeploy`, never redeployed.
 
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import {
   type IndexerPublicDataProvider,
   indexerPublicDataProvider,
 } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
-import { contractAddressFromHex } from "@sig-net/midnight";
+import { contractAddressFromHex, redactUrlToOrigin } from "@sig-net/midnight";
 import {
   ensureFeeReady,
   envOrUndefined,
@@ -31,16 +35,22 @@ import {
   buildDeployTransactionDeferring,
   buildMaintenanceInsertTransaction,
   type DeferredCircuit,
+  installedCircuitIds,
   SplitDeployAfterBaseSubmitError,
   type SplitDeployTransaction,
 } from "@sig-net/midnight-examples-lib";
 import {
   createVaultPrivateState,
+  expectedVk,
   pureCircuits,
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { announceDeployerRun, logDeployerBalance } from "./deployer-run-report.ts";
-import { assertVaultKeysPresent, vaultCompiledContract } from "./vault-contract-binding.ts";
+import {
+  assertVaultKeysPresent,
+  VAULT_MANAGED_PATH,
+  vaultCompiledContract,
+} from "./vault-contract-binding.ts";
 
 /**
  * Deploy the vault contract: read config from `env`, derive the deployer identity, build and
@@ -58,6 +68,9 @@ import { assertVaultKeysPresent, vaultCompiledContract } from "./vault-contract-
  * @param wallets - A registry to take the deployer wallet from, when the caller keeps wallets
  *   open across steps. Without one, a private registry is opened for this deploy and closed
  *   after it.
+ * @param onBaseDeploySubmitted - Called with the contract's address once the base deploy is
+ *   submitted, the moment from which a failure is finished by {@link resumeVaultDeploy} and never
+ *   by a second deploy.
  * @returns The deployed contract address and base deploy transaction id.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST: the error
  *   carries the wallet's NIGHT receive address to fund.
@@ -72,6 +85,7 @@ import { assertVaultKeysPresent, vaultCompiledContract } from "./vault-contract-
 export async function deployVault(
   env: Record<string, string | undefined> = process.env,
   wallets?: WalletRegistry,
+  onBaseDeploySubmitted?: (contractAddress: string) => void,
 ): Promise<VaultDeployment> {
   assertVaultKeysPresent();
   const deployConfig = getDeployConfig(env);
@@ -143,6 +157,7 @@ export async function deployVault(
     );
     console.log(`submitted base deploy tx ${txId}`);
     console.log(`deployed tron-vault base at ${contractAddress}`);
+    onBaseDeploySubmitted?.(contractAddress);
 
     try {
       await addDeferredCircuits(
@@ -177,6 +192,151 @@ export interface VaultDeployment {
   readonly contractAddress: string;
   /** Identifier of the submitted base deploy transaction. */
   readonly txId: TransactionIdentifier;
+}
+
+/** The outcome of {@link resumeVaultDeploy}. */
+export interface ResumedVaultDeploy {
+  /** Address of the vault the resume ran against. */
+  readonly contractAddress: string;
+  /** The circuit ids this call installed, in the order they were added. */
+  readonly installed: readonly string[];
+}
+
+/**
+ * Finish a split deploy that died after its base deploy landed: read the live contract and
+ * install every provable circuit it lacks by a maintenance update each, with the same authority
+ * and fee wallet as {@link deployVault}. Idempotent: a contract with every circuit installed is a
+ * no-op. Only circuits change: a base whose `initialise` already ran stays initialised, and one
+ * where it did not still needs `yarn initialise:tron-vault`. The verifier keys come from the
+ * checkout's compiled output, checked against the generated module, so the checkout must be the
+ * one the contract was deployed from (same tag, `compile:tron-vault:zk` run).
+ *
+ * @param env - Environment providing `DEPLOYER_SEED`, `MAINTENANCE_SIGNING_KEY` (the authority
+ *   sealed at deploy, without which no circuit can be installed: a vault with every circuit
+ *   already installed needs neither) and the deploy SDK's Midnight node configuration.
+ *   Defaults to `process.env`.
+ * @param contractAddress - The vault to resume. Defaults to `MIDNIGHT_VAULT_CONTRACT_ADDRESS`.
+ * @param wallets - A registry to take the deployer wallet from. Without one a private registry
+ *   is opened for this resume and closed after it.
+ * @returns The address and the circuits this call installed.
+ * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
+ * @throws {Error} If no address is available, the vault's zk keys are missing (see
+ *   {@link assertVaultKeysPresent}), no contract answers at the address, circuits are missing
+ *   and `MAINTENANCE_SIGNING_KEY` is unset, a verifier key is missing or mismatched, or an add
+ *   fails.
+ */
+export async function resumeVaultDeploy(
+  env: Record<string, string | undefined> = process.env,
+  contractAddress?: string,
+  wallets?: WalletRegistry,
+): Promise<ResumedVaultDeploy> {
+  const explicitAddress = contractAddress?.trim();
+  const vaultContractAddress =
+    explicitAddress === undefined || explicitAddress === ""
+      ? envOrUndefined(env, "MIDNIGHT_VAULT_CONTRACT_ADDRESS")
+      : explicitAddress;
+  if (!vaultContractAddress) {
+    throw new Error(
+      "MIDNIGHT_VAULT_CONTRACT_ADDRESS is required to resume a deploy: the interrupted run printed " +
+        'it as "deployed tron-vault base at <address>"',
+    );
+  }
+  // A --skip-zk compile leaves expectedVk empty, which would make every live vault look whole.
+  assertVaultKeysPresent();
+  const deployConfig = getDeployConfig(env);
+  const nodeConfig = deployConfig.midnightNodeConfig;
+  const { networkId } = nodeConfig;
+
+  const pdp = indexerPublicDataProvider({
+    queryURL: nodeConfig.indexerUrl,
+    subscriptionURL: nodeConfig.indexerWsUrl,
+  });
+  let installed: string[];
+  try {
+    const live = await readContractState(pdp, vaultContractAddress);
+    if (!live) {
+      throw new Error(
+        `no contract at ${vaultContractAddress} on ${networkId} (${redactUrlToOrigin(nodeConfig.indexerUrl)})`,
+      );
+    }
+    installed = installedCircuitIds(live.serialized);
+  } finally {
+    await pdp.dispose();
+  }
+
+  const missing = Object.keys(expectedVk).filter((circuitId) => !installed.includes(circuitId));
+  console.log(
+    `resuming tron-vault ${vaultContractAddress} on ${networkId}: ` +
+      `${String(installed.length)} circuit(s) installed, ${String(missing.length)} missing` +
+      (missing.length > 0 ? ` (${missing.join(", ")})` : ""),
+  );
+  if (missing.length === 0) {
+    return { contractAddress: vaultContractAddress, installed: [] };
+  }
+  if (!envOrUndefined(env, "MAINTENANCE_SIGNING_KEY")) {
+    throw new Error(
+      "MAINTENANCE_SIGNING_KEY is required to resume a deploy: the maintenance adds must be signed " +
+        "by the authority sealed at the base deploy. A local run printed the ephemeral key it " +
+        "generated just before the base deploy.",
+    );
+  }
+
+  const deferred = readDeferredCircuits(missing);
+  announceDeployerRun(
+    `installing ${String(deferred.length)} circuit(s) on tron-vault ${vaultContractAddress} on ${networkId}`,
+    env,
+    deployConfig,
+    {},
+    wallets === undefined,
+  );
+  const registry = wallets ?? new WalletRegistry(nodeConfig, env);
+  try {
+    const deployer = await registry.wallet(deployConfig.deployerSeed, "deployer");
+    logDeployerBalance(await deployer.facade.waitForSyncedState(), deployer.keys, networkId);
+    await addDeferredCircuits(nodeConfig, env, deployer, networkId, vaultContractAddress, deferred);
+  } finally {
+    if (wallets === undefined) await registry.close();
+  }
+  console.log(
+    `resumed tron-vault at ${vaultContractAddress} ` +
+      `(all ${String(Object.keys(expectedVk).length)} circuits installed)`,
+  );
+  return { contractAddress: vaultContractAddress, installed: deferred.map((c) => c.circuitId) };
+}
+
+/**
+ * The deferred-circuit records for `circuitIds`, read from the contract package's compiled
+ * verifier keys, each checked against the generated module's `expectedVk` digest so a checkout
+ * whose keys differ from its module cannot install a key the module's proofs will not verify
+ * against.
+ *
+ * @param circuitIds - The circuits to read keys for.
+ * @returns One record per circuit, in the given order.
+ * @throws {Error} If a key file is missing (run `yarn compile:tron-vault:zk`) or its digest is not
+ *   the module's expected one.
+ */
+export function readDeferredCircuits(circuitIds: readonly string[]): DeferredCircuit[] {
+  return circuitIds.map((circuitId) => {
+    const path = join(VAULT_MANAGED_PATH, "keys", `${circuitId}.verifier`);
+    let verifierKey: Uint8Array;
+    try {
+      verifierKey = new Uint8Array(readFileSync(path));
+    } catch (error) {
+      throw new Error(
+        `no verifier key for ${circuitId} at ${path}: run \`yarn compile:tron-vault:zk\``,
+        { cause: error },
+      );
+    }
+    const digest = computeSha256Hex(verifierKey);
+    const expected = expectedVk[circuitId];
+    if (digest !== expected) {
+      throw new Error(
+        `verifier key ${path} has digest ${digest}, but the generated module expects ${String(expected)}: ` +
+          "the keys and the module come from different compiles",
+      );
+    }
+    return { circuitId, verifierKey };
+  });
 }
 
 const BASE_DEPLOY_CIRCUITS: readonly string[] = ["initialise"];
@@ -240,7 +400,8 @@ export async function estimateVaultDeploymentFee(
  * Resolve the environment the deploy signs its maintenance updates with. On a deployed network
  * `MAINTENANCE_SIGNING_KEY` is required: it becomes the contract's sealed maintenance authority,
  * the only way to add or replace a circuit later. The local standalone chain is throwaway, so an
- * ephemeral key is generated into a COPY of `env`, never the caller's map.
+ * ephemeral key is generated into a COPY of `env`, never the caller's map, and printed: a
+ * {@link resumeVaultDeploy} after a failed add must be signed by that same key.
  *
  * @param env - The caller's environment.
  * @param networkId - The network the deploy targets.
@@ -260,8 +421,14 @@ function resolveMaintenanceEnv(
         "bytes of hex (0x optional) and KEEP it.",
     );
   }
-  console.log("generated an ephemeral MAINTENANCE_SIGNING_KEY for the local split deploy");
-  return { ...env, MAINTENANCE_SIGNING_KEY: randomBytes(32).toString("hex") };
+  const maintenanceSigningKey = randomBytes(32).toString("hex");
+  console.log(
+    `generated an ephemeral MAINTENANCE_SIGNING_KEY for the local split deploy: ${maintenanceSigningKey}`,
+  );
+  console.log(
+    "  (export it as MAINTENANCE_SIGNING_KEY to `yarn resume-deploy:tron-vault` if a maintenance add fails)",
+  );
+  return { ...env, MAINTENANCE_SIGNING_KEY: maintenanceSigningKey };
 }
 
 /**

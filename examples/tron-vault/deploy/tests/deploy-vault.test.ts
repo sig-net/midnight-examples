@@ -1,12 +1,27 @@
-// The split deploy's fee estimate, offline: the builders are spied on and the estimator is a
-// stub.
+// The split deploy's fee estimate and the resume's guards, offline: the builders are spied on,
+// the estimator is a stub, and the verifier-key reads run against the contract package's compiled
+// output (the tests that need its keys are skipped without `compile:tron-vault:zk`).
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import * as ledger from "@midnightntwrk/ledger-v9";
 import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
+import { expectedVk } from "@sig-net/midnight-examples-tron-vault-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { estimateVaultDeploymentFee } from "../src/deploy-vault.ts";
+import {
+  estimateVaultDeploymentFee,
+  readDeferredCircuits,
+  resumeVaultDeploy,
+} from "../src/deploy-vault.ts";
+import { VAULT_MANAGED_PATH } from "../src/vault-contract-binding.ts";
+
+const KEYS_DIR = join(VAULT_MANAGED_PATH, "keys");
+const HAS_VERIFIER_KEYS = existsSync(KEYS_DIR);
+const SOME_ADDRESS = "00".repeat(32);
 
 const circuit = (circuitId: string): DeferredCircuit => ({
   circuitId,
@@ -105,3 +120,48 @@ describe("estimateVaultDeploymentFee", () => {
     expect(estimates).toBe(1);
   });
 });
+
+describe("readDeferredCircuits", () => {
+  it("throws on a circuit the compiled output has no key for", () => {
+    expect(() => readDeferredCircuits(["noSuchCircuit"])).toThrow(
+      /no verifier key for noSuchCircuit/,
+    );
+  });
+});
+
+describe.skipIf(!HAS_VERIFIER_KEYS)(
+  "readDeferredCircuits with keys (SKIPPED without the contract's src/managed keys: run `yarn compile:tron-vault:zk`)",
+  () => {
+    it("reads every provable circuit's verifier key, matching the generated module's digest", () => {
+      const circuitIds = Object.keys(expectedVk);
+      expect(circuitIds).toHaveLength(27);
+      const deferred = readDeferredCircuits(circuitIds);
+      expect(deferred.map((c) => c.circuitId)).toEqual(circuitIds);
+      for (const { circuitId, verifierKey } of deferred) {
+        expect(verifierKey).toEqual(
+          new Uint8Array(readFileSync(join(KEYS_DIR, `${circuitId}.verifier`))),
+        );
+        expect(computeSha256Hex(verifierKey)).toBe(expectedVk[circuitId]);
+      }
+    });
+  },
+);
+
+describe("resumeVaultDeploy", () => {
+  it("throws without a contract address", async () => {
+    await expect(resumeVaultDeploy({}, " ")).rejects.toThrow(
+      /MIDNIGHT_VAULT_CONTRACT_ADDRESS is required to resume a deploy/,
+    );
+  });
+});
+
+describe.skipIf(HAS_VERIFIER_KEYS)(
+  "resumeVaultDeploy without keys (SKIPPED where the contract's src/managed keys exist)",
+  () => {
+    it("refuses before it reads the chain", async () => {
+      await expect(
+        resumeVaultDeploy({ MIDNIGHT_VAULT_CONTRACT_ADDRESS: SOME_ADDRESS }),
+      ).rejects.toThrow(/no zk keys under .*compile:tron-vault:zk/);
+    });
+  },
+);
