@@ -12,6 +12,7 @@ import {
 export * from "./address-bytes.ts";
 export * from "./contract-surface.ts";
 export * from "./managed/tron-vault/contract/index.js";
+export * from "./vault-addresses.ts";
 export * from "./vault-ledger.ts";
 export * from "./vault-queue.ts";
 export * from "./witnesses.ts";
