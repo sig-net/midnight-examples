@@ -14,7 +14,13 @@ import {
   rawTokenType,
   sampleContractAddress,
 } from "@midnight-ntwrk/compact-runtime";
-import { ContractOperation, ContractState } from "@midnightntwrk/onchain-runtime-v4";
+import {
+  type ChargedState,
+  ContractOperation,
+  ContractState,
+  CostModel,
+  QueryContext,
+} from "@midnightntwrk/onchain-runtime-v4";
 import {
   bytesToHex,
   hexToBytes,
@@ -131,7 +137,16 @@ export const vaultContext = (
  * @returns The context.
  */
 export const asCaller = (ctx: VaultContext, secretKey: Uint8Array): VaultContext =>
-  vaultContext(ctx.callContext.currentQueryContext.state, secretKey);
+  vaultContext(stateOf(ctx), secretKey);
+
+/**
+ * The vault's ledger state as `ctx` left it.
+ *
+ * @param ctx - A context a circuit call returned.
+ * @returns The ledger state.
+ */
+export const stateOf = (ctx: VaultContext): ChargedState =>
+  ctx.callContext.currentQueryContext.state;
 
 /**
  * The vault's decoded ledger as `ctx` left it.
@@ -139,8 +154,44 @@ export const asCaller = (ctx: VaultContext, secretKey: Uint8Array): VaultContext
  * @param ctx - A context a circuit call returned.
  * @returns The decoded ledger.
  */
-export const ledgerOf = (ctx: VaultContext): VaultLedgerState =>
-  ledger(ctx.callContext.currentQueryContext.state);
+export const ledgerOf = (ctx: VaultContext): VaultLedgerState => ledger(stateOf(ctx));
+
+/**
+ * Apply the vault's public transcript of `run` to `state`, as the ledger applies a landed
+ * transaction's, so a call can be replayed on a state other than the one it was built on.
+ *
+ * @param state - The ledger state to apply it to.
+ * @param run - The results of a vault circuit call.
+ * @returns `applied`, or `REJECTED: ` followed by the ledger's message.
+ * @throws When `run` made no vault call.
+ */
+export function replay(state: ChargedState, run: { context: VaultContext }): string {
+  const call = run.context.callProofDataTrace
+    .filter((traced) => traced.contractAddress === VAULT_ADDRESS)
+    .at(-1);
+  const gas = run.context.gasCosts[VAULT_ADDRESS];
+  if (!call || !gas) throw new Error("expected a vault call in the run");
+  const query = new QueryContext(state, VAULT_ADDRESS);
+  query.block = call.initialQueryContext.block;
+  try {
+    query.runTranscript(
+      {
+        // The running cost sums every call the context threaded, and the ledger refuses a
+        // transcript claiming more deleted bytes than it deletes as out of gas budget.
+        gas: { ...gas, bytesDeleted: 0n },
+        effects: call.finalQueryContext.effects,
+        program: call.publicTranscript,
+      },
+      CostModel.initialCostModel(),
+    );
+    return "applied";
+  } catch (e) {
+    return `REJECTED: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** How {@link replay} reports a transcript whose read the state contradicts: a lost race. */
+export const READ_CONFLICT = /^REJECTED: mismatch between expected /;
 
 /**
  * Run `flushQueue` over `items`.
