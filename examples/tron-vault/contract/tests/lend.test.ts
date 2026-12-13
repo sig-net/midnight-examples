@@ -45,6 +45,7 @@ import {
   colourOf,
   deployInitialisedVault,
   deployVault,
+  DEST_TRON,
   DISTINCT_FEE_LIMITS,
   flush,
   INT64_MAX,
@@ -795,6 +796,47 @@ describe("startSupply", () => {
       coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT + SHARE_FEES.supply },
       throws: /Coin value must equal the supply amount plus fee/,
     },
+    {
+      name: "a coin above amount plus fee",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...SUPPLY_COIN, value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n },
+      throws: /Coin value must equal the supply amount plus fee/,
+    },
+  ];
+
+  const UNSHIFTED_REJECTION_CASES: SupplyRejectionCase[] = [
+    {
+      name: "a coin of the unshifted underlying's token at the shifted factor",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: {
+        ...PLAIN_SUPPLY_COIN,
+        color: colourOf(pureCircuits.coinColour(PLAIN_UNDERLYING, UNDERLYING_FACTOR)),
+      },
+      throws: /Coin is not the vault token for the underlying/,
+    },
+    {
+      name: "a coin of the shifted underlying's colour",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...PLAIN_SUPPLY_COIN, color: UNDERLYING_COLOUR },
+      throws: /Coin is not the vault token for the underlying/,
+    },
+    {
+      name: "a coin without the fee",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...PLAIN_SUPPLY_COIN, value: SUPPLY_AMOUNT },
+      throws: /Coin value must equal the supply amount plus fee/,
+    },
+    {
+      name: "a coin above amount plus fee",
+      supply: SUPPLY,
+      window: WINDOW,
+      coin: { ...PLAIN_SUPPLY_COIN, value: SUPPLY_AMOUNT + UNDERLYING_FEES.supply + 1n },
+      throws: /Coin value must equal the supply amount plus fee/,
+    },
   ];
 
   it("burns the coin whole and mints the underlying's supply fee in its colour", async () => {
@@ -855,6 +897,30 @@ describe("startSupply", () => {
   it.each(START_REJECTION_CASES)("rejects $name", async ({ supply, window, coin, throws }) => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     await expect(contract.circuits.startSupply(ctx, supply, window, coin)).rejects.toThrow(throws);
+  });
+
+  it.each(UNSHIFTED_REJECTION_CASES)(
+    "rejects $name on an unshifted underlying",
+    async ({ supply, window, coin, throws }) => {
+      const { contract, ctx } = await deployPairedVault(PLAIN_UNDERLYING);
+      await expect(contract.circuits.startSupply(ctx, supply, window, coin)).rejects.toThrow(
+        throws,
+      );
+    },
+  );
+
+  it("burns an unshifted underlying's coin whole and mints its supply fee in its colour", async () => {
+    const { contract, ctx } = await deployPairedVault(PLAIN_UNDERLYING);
+    const started = (await contract.circuits.startSupply(ctx, SUPPLY, WINDOW, PLAIN_SUPPLY_COIN))
+      .context;
+    const { burn, fee } = burnAndFee(started);
+    expect(burn.color).toEqual(PLAIN_UNDERLYING_COLOUR);
+    expect(burn.value).toBe(SUPPLY_AMOUNT + UNDERLYING_FEES.supply);
+    expect(fee).toEqual({
+      nonce: pureCircuits.feeMintNonce(PLAIN_SUPPLY_COIN.nonce),
+      color: PLAIN_UNDERLYING_COLOUR,
+      value: UNDERLYING_FEES.supply,
+    });
   });
 
   it("rejects before the pair is set", async () => {
@@ -1091,11 +1157,40 @@ describe("completeSupply", () => {
     expect(ledgerOf(settled).outputAttestationBuffer.isEmpty()).toBe(true);
   });
 
-  it.each([OutputKind.failed, OutputKind.unviable])(
-    "re-mints the underlying amount, never the fee, on verdict %s",
-    async (outputKind) => {
-      const { contract, ctx } = await deployPairedVault(UNDERLYING);
-      const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+  it.each([
+    {
+      name: "a shifted",
+      underlying: UNDERLYING,
+      coin: SUPPLY_COIN,
+      colour: UNDERLYING_COLOUR,
+      outputKind: OutputKind.failed,
+    },
+    {
+      name: "a shifted",
+      underlying: UNDERLYING,
+      coin: SUPPLY_COIN,
+      colour: UNDERLYING_COLOUR,
+      outputKind: OutputKind.unviable,
+    },
+    {
+      name: "an unshifted",
+      underlying: PLAIN_UNDERLYING,
+      coin: PLAIN_SUPPLY_COIN,
+      colour: PLAIN_UNDERLYING_COLOUR,
+      outputKind: OutputKind.failed,
+    },
+    {
+      name: "an unshifted",
+      underlying: PLAIN_UNDERLYING,
+      coin: PLAIN_SUPPLY_COIN,
+      colour: PLAIN_UNDERLYING_COLOUR,
+      outputKind: OutputKind.unviable,
+    },
+  ])(
+    "re-mints $name underlying's amount, never the fee, on verdict $outputKind",
+    async ({ underlying, coin, colour, outputKind }) => {
+      const { contract, ctx } = await deployPairedVault(underlying);
+      const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, coin);
       const attested = await attest(
         contract,
         sent,
@@ -1111,7 +1206,7 @@ describe("completeSupply", () => {
       ).context;
       expect(coinsMinted(attested, settled)).toEqual([
         {
-          coinInfo: { nonce: MINT_NONCE, color: UNDERLYING_COLOUR, value: SUPPLY_AMOUNT },
+          coinInfo: { nonce: MINT_NONCE, color: colour, value: SUPPLY_AMOUNT },
           recipient: CALLER_MINTED,
         },
       ]);
@@ -1199,9 +1294,33 @@ describe("completeSupply", () => {
     ).rejects.toThrow(throws);
   });
 
+  it("rejects a witness quotient of the Uint<64> maximum for 2^64 share coin units", async () => {
+    const shares = (UINT64_MAX + 1n) * SHARE_FACTOR;
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(shares), TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      offsetQuotient(-1n).circuits.completeSupply(
+        attested,
+        requestId,
+        sharesOutput(shares),
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Quotient too small/);
+  });
+
   it.each([
     { name: "2^128", value: 2n ** 128n, throws: /exceeds maximum value \d+ of Uint<0\.\./ },
     { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
+    {
+      name: "2^64 share coin units",
+      value: (UINT64_MAX + 1n) * SHARE_FACTOR,
+      throws: /unitsOfBase return value .* expected value of type Uint<0\.\.18446744073709551616>/,
+    },
   ])("rejects an attested share count of $name", async ({ value, throws }) => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
@@ -1669,6 +1788,11 @@ describe("completeRedeem", () => {
   it.each([
     { name: "2^128", value: 2n ** 128n, throws: /exceeds maximum value \d+ of Uint<0\.\./ },
     { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
+    {
+      name: "2^64 underlying coin units",
+      value: (UINT64_MAX + 1n) * UNDERLYING_FACTOR,
+      throws: /unitsOfBase return value .* expected value of type Uint<0\.\.18446744073709551616>/,
+    },
   ])("rejects an attested asset amount of $name", async ({ value, throws }) => {
     const { contract, ctx } = await deployPairedVault(UNDERLYING);
     const { context: sent, requestId } = await sentRedeem(contract, ctx, REDEEM, REDEEM_COIN);
@@ -1742,6 +1866,100 @@ describe("completeRedeem", () => {
   });
 });
 
+describe("share coins a supply minted", () => {
+  it("are taken by a withdraw of the share token, at units·10^12", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
+    );
+    const supplied = (
+      await contract.circuits.completeSupply(
+        attested,
+        requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      )
+    ).context;
+    const { coinInfo: shareCoin } = only(coinsMinted(attested, supplied), "share coin");
+    const amount = SUPPLY_SHARE_UNITS - SHARE_FEES.withdraw;
+    const { context: withdrawn, result: withdrawId } = await contract.circuits.startWithdraw(
+      supplied,
+      { tokenAddress: SHARE_TOKEN, amount, destAddress: DEST_TRON },
+      WINDOW,
+      shareCoin,
+    );
+    const { txParams } = ledgerOf(withdrawn).bidirectionalWithdrawMap.lookup(withdrawId);
+    expect(txParams.contractAddress).toEqual(Uint8Array.of(0x41, ...SHARE_TOKEN));
+    expect(txParams.calldata).toEqual({
+      is_some: true,
+      value: {
+        selector: pureCircuits.transferSelector(),
+        noWords: 2n,
+        words: [evmAddressAbiWord(DEST_TRON), numericAbiWord(amount * SHARE_FACTOR)],
+      },
+    });
+  });
+
+  it("are spent by a redeem", async () => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: sent, requestId } = await sentSupply(contract, ctx, SUPPLY, SUPPLY_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, sharesOutput(SUPPLY_SHARES), TRON_ATTESTED_HEIGHT),
+    );
+    const supplied = (
+      await contract.circuits.completeSupply(
+        attested,
+        requestId,
+        sharesOutput(SUPPLY_SHARES),
+        MINT_NONCE,
+      )
+    ).context;
+    const { coinInfo: shareCoin } = only(coinsMinted(attested, supplied), "share coin");
+    const shares = SUPPLY_SHARE_UNITS - SHARE_FEES.redeem;
+    const { context: redeemed, result: redeemId } = await contract.circuits.startRedeem(
+      supplied,
+      { shares },
+      WINDOW,
+      shareCoin,
+    );
+    const { txParams } = ledgerOf(redeemed).bidirectionalRedeemMap.lookup(redeemId);
+    expect(txParams.calldata.value.words).toEqual([
+      numericAbiWord(shares * SHARE_FACTOR),
+      evmAddressAbiWord(VAULT_TRON),
+      evmAddressAbiWord(VAULT_TRON),
+    ]);
+  });
+});
+
+// A copy names the same Tron transaction as the original from another coin: by another caller
+// for supply and redeem, and by the deployer for the deployer-gated approve.
+describe("lend copies", () => {
+  it.each(
+    LEND_COPY_CASES.flatMap((copyCase) => copyCase.stages.map((stage) => ({ ...copyCase, stage }))),
+  )("refuses a $name copy while the original is $stage", async (copyCase) => {
+    const { contract, ctx } = await deployPairedVault(UNDERLYING);
+    const { context: started, requestId } = await copyCase.start(contract, ctx);
+    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
+    let original = flushed;
+    if (copyCase.stage !== OriginalStage.Flushed) {
+      original = await copyCase.send(contract, flushed, requestId);
+    }
+    if (copyCase.stage === OriginalStage.Attested) {
+      original = await attest(
+        contract,
+        original,
+        respond(requestId, OutputKind.executed, copyCase.executedOutput, TRON_ATTESTED_HEIGHT),
+      );
+    }
+    await expect(copyCase.copy(contract, original)).rejects.toThrow(/Identical request in flight/);
+  });
+});
+
 // A share coin counts 10^12 base units and an underlying coin 10^3, so attested shares and
 // assets both floor. PLAIN_UNDERLYING is unshifted.
 const SHARE_TOKEN = bytes(20, 0x5a);
@@ -1777,6 +1995,10 @@ const SUPPLY_COIN: EncodedShieldedCoinInfo = {
 };
 // Another caller's coin for the same supply.
 const SUPPLY_COPY_COIN: EncodedShieldedCoinInfo = { ...SUPPLY_COIN, nonce: bytes(32, 0x0d) };
+const PLAIN_SUPPLY_COIN: EncodedShieldedCoinInfo = {
+  ...SUPPLY_COIN,
+  color: PLAIN_UNDERLYING_COLOUR,
+};
 // The shares a supply returns: whole share coin units and a remainder of 840_766_226_500
 // share base units that stays in the vault's Tron account.
 const SUPPLY_SHARES = 99_285_280_840_766_226_500n;
@@ -1904,3 +2126,104 @@ async function sentRedeem(
   const sent = (await contract.circuits.sendRedeem(flushed, requestId)).context;
   return { context: sent, requestId };
 }
+
+/** How far the original of a copied request has gone. */
+enum OriginalStage {
+  Flushed = "flushed",
+  Sent = "sent",
+  Attested = "attested but not completed",
+}
+
+/** One lend action's original, its copy, and the stages its copy is refused at. */
+interface LendCopyCase {
+  /** The action. */
+  name: string;
+  /** Start the original as the deployer, returning the context and its request id. */
+  start: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+  ) => Promise<{ context: VaultContext; requestId: Uint8Array }>;
+  /** Send the flushed original. */
+  send: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+    requestId: Uint8Array,
+  ) => Promise<VaultContext>;
+  /** The executed output the MPC attests for the original. */
+  executedOutput: Uint8Array;
+  /** Start the copy. */
+  copy: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+  ) => Promise<{ context: VaultContext }>;
+  /** The stages of the original this case covers. */
+  stages: OriginalStage[];
+}
+
+// The queued copies, and approve's attested one, are refused in each start's own describe.
+const LEND_COPY_CASES: LendCopyCase[] = [
+  {
+    name: "supply",
+    start: async (contract, ctx) => {
+      const { context, result } = await contract.circuits.startSupply(
+        ctx,
+        SUPPLY,
+        WINDOW,
+        SUPPLY_COIN,
+      );
+      return { context, requestId: result };
+    },
+    send: async (contract, ctx, requestId) =>
+      (await contract.circuits.sendSupply(ctx, requestId)).context,
+    executedOutput: sharesOutput(SUPPLY_SHARES),
+    copy: (contract, ctx) =>
+      contract.circuits.startSupply(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        SUPPLY,
+        WINDOW,
+        SUPPLY_COPY_COIN,
+      ),
+    stages: [OriginalStage.Flushed, OriginalStage.Sent, OriginalStage.Attested],
+  },
+  {
+    name: "redeem",
+    start: async (contract, ctx) => {
+      const { context, result } = await contract.circuits.startRedeem(
+        ctx,
+        REDEEM,
+        WINDOW,
+        REDEEM_COIN,
+      );
+      return { context, requestId: result };
+    },
+    send: async (contract, ctx, requestId) =>
+      (await contract.circuits.sendRedeem(ctx, requestId)).context,
+    executedOutput: assetsOutput(REDEEM_ASSETS),
+    copy: (contract, ctx) =>
+      contract.circuits.startRedeem(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        REDEEM,
+        WINDOW,
+        REDEEM_COPY_COIN,
+      ),
+    stages: [OriginalStage.Flushed, OriginalStage.Sent, OriginalStage.Attested],
+  },
+  {
+    name: "approve",
+    start: async (contract, ctx) => {
+      const { context, result } = await contract.circuits.startApprove(
+        ctx,
+        WINDOW,
+        UNDERLYING,
+        ApproveSpender.lendShareToken,
+      );
+      return { context, requestId: result };
+    },
+    send: async (contract, ctx, requestId) =>
+      (await contract.circuits.sendApprove(ctx, requestId)).context,
+    executedOutput: OUTPUT_TRUE,
+    copy: (contract, ctx) =>
+      contract.circuits.startApprove(ctx, WINDOW, UNDERLYING, ApproveSpender.lendShareToken),
+    stages: [OriginalStage.Flushed, OriginalStage.Sent],
+  },
+];
