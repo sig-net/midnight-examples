@@ -156,7 +156,8 @@ It works in this order:
    or malformed one stops the run before any transaction, with an error that
    names its variable. So does a known USDT in `TRON_ALLOWED_TOKENS` while the
    sealed USDT is the zero address, and a token in `VAULT_TOKEN_FEES` or the
-   lend pair that `TRON_ALLOWED_TOKENS` leaves out.
+   lend pair that `TRON_ALLOWED_TOKENS` leaves out. The `initialise` of step 5
+   seals the values this step resolved, the start height included.
 2. It refuses to run while `MIDNIGHT_VAULT_CONTRACT_ADDRESS`,
    `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` is set, in the shell or in
    `.env`: each derives from a vault address, so it belongs to a previous

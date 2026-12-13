@@ -41,6 +41,9 @@ import {
  * @param contractAddress - The vault to initialise. Defaults to `MIDNIGHT_VAULT_CONTRACT_ADDRESS`.
  * @param wallets - A registry to take the deployer wallet from, when the caller keeps wallets
  *   open across steps. Without one the wallet is opened for this call and closed after it.
+ * @param addressFree - The inputs a preflight already resolved from `env` (see
+ *   {@link resolveInitialiseAddressFreeInputs}), sealed as they are. Without them they are
+ *   resolved here.
  * @returns Whether this call initialised the vault or found it already initialised.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST: the error
  *   carries the wallet's NIGHT receive address to fund.
@@ -52,11 +55,12 @@ export async function initialiseVault(
   env: Record<string, string | undefined> = process.env,
   contractAddress?: string,
   wallets?: WalletRegistry,
+  addressFree?: InitialiseAddressFreeInputs,
 ): Promise<InitialiseVaultOutcome> {
   const vaultContractAddress = resolveVaultContractAddress(env, contractAddress, "initialise");
 
   // Resolved before a wallet starts, so a missing variable fails ahead of a sync.
-  const config = await resolveInitialiseConfig(env, vaultContractAddress);
+  const config = await resolveInitialiseConfig(env, vaultContractAddress, addressFree);
 
   return withDeployerVault(
     env,
@@ -116,6 +120,8 @@ export interface VaultInitialiseConfig {
  *   read, `TRON_ALLOWED_TOKENS`, and the optional pins `TRON_VAULT_ADDRESS` and
  *   `MPC_RESPONSE_KEY`.
  * @param vaultContractAddress - The deployed vault contract's address.
+ * @param addressFree - The arguments a preflight already resolved from `env`, taken as they are.
+ *   Without them they are resolved here (see {@link resolveInitialiseAddressFreeInputs}).
  * @returns The resolved arguments.
  * @throws {Error} If no MPC root public key or start height resolves, `MPC_SECP256K1_PUBKEY` is
  *   not a secp256k1 public key, a Tron variable is malformed, a known USDT is allowed while no
@@ -125,9 +131,10 @@ export interface VaultInitialiseConfig {
 export async function resolveInitialiseConfig(
   env: Record<string, string | undefined>,
   vaultContractAddress: string,
+  addressFree?: InitialiseAddressFreeInputs,
 ): Promise<VaultInitialiseConfig> {
   const { mpcSecp256k1PublicKey, tronStartHeight, usdtAddress, feeRecipient } =
-    await resolveInitialiseAddressFreeInputs(env);
+    addressFree ?? (await resolveInitialiseAddressFreeInputs(env));
 
   const vaultTronAddress = deriveVaultTronAddress(mpcSecp256k1PublicKey, vaultContractAddress);
   assertDerivedMatch(
