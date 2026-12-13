@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The Tron vault Compact contract, which keys each request by its request id. src/index.ts is the curated export surface.",
+  "description": "The Tron vault Compact contract, which keys each request by its request id, and the per-network table of its published addresses. src/index.ts is the curated export surface.",
   "exports": {
     ".": "./src/index.ts",
     "./managed/*": "./src/managed/*"

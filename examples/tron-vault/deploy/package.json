@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The Tron vault's deploy flows (deploy, the deployer-gated initialise, and the deployer's token listings with their fees, token repricing, fee recipient, fee limits, lend pair and swap router), their entrypoint environment, and the Node pieces those flows and the integration tests share. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
+  "description": "The Tron vault's deploy flows (deploy, the resume of a split deploy, the deployer-gated initialise, the one-shot deploy-initialise, and the deployer's token listings with their fees, token repricing, fee recipient, fee limits, lend pair and swap router), the command that records a deployed address in the contract package's table, their entrypoint environment, and the Node pieces those flows and the integration tests share. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,13 +11,16 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "deploy": "tsx scripts/deploy.ts",
+    "deploy-initialise": "tsx scripts/deploy-initialise.ts",
     "initialise": "tsx scripts/initialise.ts",
     "add-allowed-tokens": "tsx scripts/add-allowed-tokens.ts",
     "set-token-fees": "tsx scripts/set-token-fees.ts",
     "set-fee-recipient": "tsx scripts/set-fee-recipient.ts",
     "set-fee-limits": "tsx scripts/set-fee-limits.ts",
     "set-lend-pair": "tsx scripts/set-lend-pair.ts",
-    "set-swap-router": "tsx scripts/set-swap-router.ts"
+    "set-swap-router": "tsx scripts/set-swap-router.ts",
+    "resume-deploy": "tsx scripts/resume-deploy.ts",
+    "record-contract-address": "tsx scripts/record-contract-address.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/midnight-js": "5.0.0",
