@@ -35,6 +35,7 @@ import {
   burnAndFee,
   bytes,
   CALLER_MINTED,
+  CALLER_RECIPIENT,
   coinsMinted,
   colourOf,
   deployInitialisedVault,
@@ -61,11 +62,13 @@ import {
   TRC20_COLOUR,
   TRON_ATTESTED_HEIGHT,
   TRON_START_HEIGHT,
+  TRON_TX,
   UINT64_MAX,
   UNKNOWN_REQUEST_ID,
   UNSHIFTED,
   USDT,
   VAULT_ADDRESS,
+  VAULT_TRON,
   type VaultContext,
   WINDOW,
   WITHDRAW,
@@ -150,6 +153,53 @@ describe("withdraw round trip", () => {
     expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
     expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
     expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+  });
+
+  it("settles three distinct withdrawals flushed together, each completing", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const withdrawals: { withdraw: WithdrawRequest; coin: EncodedShieldedCoinInfo }[] = [
+      { withdraw: WITHDRAW, coin: WITHDRAW_COIN },
+      { withdraw: { ...WITHDRAW, destAddress: bytes(20, 0x78) }, coin: COPY_COIN },
+      {
+        withdraw: { ...WITHDRAW, amount: AMOUNT + 1n },
+        coin: {
+          ...WITHDRAW_COIN,
+          nonce: bytes(32, 0x0e),
+          value: AMOUNT + 1n + TOKEN_FEES.withdraw,
+        },
+      },
+    ];
+    let next = ctx;
+    const requestIds: Uint8Array[] = [];
+    for (const { withdraw, coin } of withdrawals) {
+      const started = await contract.circuits.startWithdraw(next, withdraw, WINDOW, coin);
+      next = started.context;
+      requestIds.push(started.result);
+    }
+    expect(new Set(requestIds.map(requestIdHex)).size).toBe(3);
+
+    next = await flush(contract, next, { requestIds, attestationIds: [] });
+    expect(ledgerOf(next).inputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(next).outputRequestBuffer.size()).toBe(3n);
+    for (const requestId of requestIds) {
+      next = (await contract.circuits.sendWithdraw(next, requestId)).context;
+    }
+    for (const requestId of requestIds) {
+      const attested = await attest(
+        contract,
+        next,
+        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+      );
+      next = (
+        await contract.circuits.completeWithdraw(attested, requestId, OUTPUT_TRUE, MINT_NONCE)
+      ).context;
+      expect(coinsMinted(attested, next)).toEqual([]);
+    }
+    const settled = ledgerOf(next);
+    expect(settled.bidirectionalWithdrawMap.isEmpty()).toBe(true);
+    expect(settled.withdrawSettleViews.isEmpty()).toBe(true);
+    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
     expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
   });
 });
@@ -321,6 +371,22 @@ describe("startWithdraw", () => {
         bytesToHex(recipient.left.bytes) === bytesToHex(FEE_RECIPIENT_COIN_KEY.bytes),
     );
     expect(toFeeRecipient).toEqual([]);
+  });
+
+  it("accepts the Uint<64> maximum when the token's withdraw fee is zero", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const free = (await contract.circuits.setTokenFees(ctx, TRC20, { ...TOKEN_FEES, withdraw: 0n }))
+      .context;
+    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
+      free,
+      { ...WITHDRAW, amount: UINT64_MAX },
+      WINDOW,
+      { ...WITHDRAW_COIN, value: UINT64_MAX },
+    );
+    expect(
+      ledgerOf(started).bidirectionalWithdrawMap.lookup(requestId).txParams.calldata.value.words,
+    ).toEqual([evmAddressAbiWord(DEST_TRON), numericAbiWord(UINT64_MAX)]);
+    expect(ledgerOf(started).withdrawSettleViews.lookup(requestId).amount).toBe(UINT64_MAX);
   });
 
   it("takes the withdraw fee setTokenFees last set", async () => {
@@ -938,6 +1004,75 @@ describe("withdraw of a shifted token", () => {
       evmAddressAbiWord(DEST_TRON),
       numericAbiWord((UINT64_MAX - TOKEN_FEES.withdraw) * SHIFT_12),
     ]);
+  });
+
+  it("withdraws the coin a shifted deposit minted, moving out its base units less the fee", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const { context: depositStarted, result: depositId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      { tokenAddress: SHIFTED_TRC20, amount: AMOUNT },
+    );
+    const depositFlushed = await flush(contract, depositStarted, {
+      requestIds: [depositId],
+      attestationIds: [],
+    });
+    const depositSent = (await contract.circuits.sendDeposit(depositFlushed, depositId)).context;
+    expect(
+      ledgerOf(depositSent).bidirectionalDepositMap.lookup(depositId).txParams.calldata.value.words,
+    ).toEqual([evmAddressAbiWord(VAULT_TRON), numericAbiWord(AMOUNT * SHIFT_12)]);
+    const depositAttested = await attest(
+      contract,
+      depositSent,
+      respond(depositId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    const deposited = (
+      await contract.circuits.completeDeposit(
+        depositAttested,
+        depositId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+        CALLER_RECIPIENT,
+      )
+    ).context;
+    const coin = only(coinsMinted(depositAttested, deposited), "deposited coin").coinInfo;
+    expect(coin).toEqual({ nonce: MINT_NONCE, color: SHIFTED_COLOUR, value: AMOUNT });
+
+    const withdrawAmount = AMOUNT - TOKEN_FEES.withdraw;
+    const { context: withdrawSent, requestId: withdrawId } = await sentWithdraw(
+      contract,
+      deposited,
+      { ...SHIFTED_WITHDRAW, amount: withdrawAmount },
+      WINDOW,
+      coin,
+    );
+    expect(
+      ledgerOf(withdrawSent).bidirectionalWithdrawMap.lookup(withdrawId).txParams.calldata.value
+        .words,
+    ).toEqual([evmAddressAbiWord(DEST_TRON), numericAbiWord(withdrawAmount * SHIFT_12)]);
+    const { fee } = burnAndFee(withdrawSent);
+    expect(fee).toEqual({
+      nonce: pureCircuits.feeMintNonce(MINT_NONCE),
+      color: SHIFTED_COLOUR,
+      value: TOKEN_FEES.withdraw,
+    });
+
+    const withdrawAttested = await attest(
+      contract,
+      withdrawSent,
+      respond(withdrawId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT + 1n),
+    );
+    const withdrawn = (
+      await contract.circuits.completeWithdraw(
+        withdrawAttested,
+        withdrawId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(withdrawAttested, withdrawn)).toEqual([]);
+    expect(ledgerOf(withdrawn).bidirectionalWithdrawMap.isEmpty()).toBe(true);
+    expect(ledgerOf(withdrawn).withdrawSettleViews.isEmpty()).toBe(true);
   });
 
   it("burns the coin and mints the fee in the shifted colour, in coin units", async () => {
