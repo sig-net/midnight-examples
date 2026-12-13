@@ -925,8 +925,8 @@ export circuit completeWithdraw(
 // amountInMaximum of tokenIn into the vault's own Tron account, signed by the MPC with that
 // account under the vault's swap fee limit. The router spends tokenIn from the account's
 // allowance (see Approvals). Requests carry coin units, calldata carries units·factor, and the
-// attested amount spent comes back floored to coin units: the remainder, under one coin unit
-// per swap, stays in the vault's Tron account.
+// change, amountInMaximum·factor less the attested amount spent, comes back floored to coin
+// units: the remainder, under one coin unit per swap, stays in the vault's Tron account.
 
 // The router setSwapRouter pins, and its address as an ABI address word.
 export ledger swapRouter: Bytes<20>;

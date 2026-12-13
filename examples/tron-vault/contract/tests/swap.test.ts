@@ -286,10 +286,17 @@ describe("startSwap", () => {
       throws: /Coin is not the vault token for tokenIn/,
     },
     {
-      name: "a coin of tokenIn's colour at another factor",
+      name: "a coin of tokenIn's unshifted colour",
       swap: SWAP,
       window: WINDOW,
       coin: { ...SWAP_COIN, color: colourOf(pureCircuits.coinColour(TOKEN_IN, UNSHIFTED)) },
+      throws: /Coin is not the vault token for tokenIn/,
+    },
+    {
+      name: "a coin of tokenIn's colour at another factor",
+      swap: SWAP,
+      window: WINDOW,
+      coin: { ...SWAP_COIN, color: colourOf(pureCircuits.coinColour(TOKEN_IN, 10n)) },
       throws: /Coin is not the vault token for tokenIn/,
     },
     {
@@ -569,19 +576,25 @@ describe("startSwap", () => {
     },
   );
 
-  it("accepts a swap that differs from one in flight only in the fee limit set between", async () => {
+  it("accepts a swap that differs from one in flight only in the fee limit set between, each under its own limit", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const first = (await contract.circuits.startSwap(ctx, SWAP, WINDOW, SWAP_COIN)).context;
+    const { context: first, result: firstId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      WINDOW,
+      SWAP_COIN,
+    );
     const limited = (await contract.circuits.setFeeLimits(first, DISTINCT_FEE_LIMITS)).context;
-    const second = (
-      await contract.circuits.startSwap(
-        asCaller(limited, OTHER_SECRET_KEY),
-        SWAP,
-        WINDOW,
-        COPY_COIN,
-      )
-    ).context;
-    expect(ledgerOf(second).bidirectionalSwapMap.size()).toBe(2n);
+    const { context: second, result: secondId } = await contract.circuits.startSwap(
+      asCaller(limited, OTHER_SECRET_KEY),
+      SWAP,
+      WINDOW,
+      COPY_COIN,
+    );
+    const swaps = ledgerOf(second).bidirectionalSwapMap;
+    expect(swaps.size()).toBe(2n);
+    expect(swaps.lookup(firstId).txParams.feeLimit).toBe(DEFAULT_SWAP_FEE_LIMIT);
+    expect(swaps.lookup(secondId).txParams.feeLimit).toBe(DISTINCT_FEE_LIMITS.swap);
   });
 
   // Tron took the transaction once, so the copy's only answer is the original's, at the
@@ -1048,22 +1061,40 @@ describe("completeSwap", () => {
     expect(coinsMinted(attested, settled).map(({ coinInfo }) => coinInfo)).toEqual([REFUND_COIN]);
   });
 
-  it.each([OutputKind.executed, OutputKind.failed])(
-    "rejects a caller other than the swapper on verdict %s",
-    async (outputKind) => {
+  it.each([
+    {
+      name: "executed",
+      outputKind: OutputKind.executed,
+      signedOutput: swapOutput(SPENT),
+      presentedOutput: swapOutput(SPENT),
+    },
+    {
+      name: "failed",
+      outputKind: OutputKind.failed,
+      signedOutput: OUTPUT_EMPTY,
+      presentedOutput: OUTPUT_IGNORED_AMOUNT,
+    },
+    {
+      name: "unviable",
+      outputKind: OutputKind.unviable,
+      signedOutput: OUTPUT_EMPTY,
+      presentedOutput: OUTPUT_IGNORED_AMOUNT,
+    },
+  ])(
+    "rejects a caller other than the swapper on the $name verdict",
+    async ({ outputKind, signedOutput, presentedOutput }) => {
       const { contract, ctx } = await deploySwapVault();
       const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
-      const output = outputKind === OutputKind.executed ? swapOutput(SPENT) : OUTPUT_EMPTY;
       const attested = await attest(
         contract,
         sent,
-        respond(requestId, outputKind, output, TRON_ATTESTED_HEIGHT),
+        respond(requestId, outputKind, signedOutput, TRON_ATTESTED_HEIGHT),
       );
       await expect(
         contract.circuits.completeSwap(
           asCaller(attested, OTHER_SECRET_KEY),
           requestId,
-          swapOutput(SPENT),
+          presentedOutput,
           MINT_NONCE,
           CHANGE_NONCE,
         ),
