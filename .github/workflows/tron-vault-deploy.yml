@@ -1,0 +1,445 @@
+# Deploys the tron-vault contract to one Midnight network at a chosen release
+# tag and configures it, with `yarn deploy-initialise:tron-vault` run from the
+# tag's own checkout. The record-address job then opens a pull request into
+# dev that records the new address in the contract package's
+# vault-addresses table. It runs whenever the deploy installed every circuit,
+# a failed configure included: the address is final at that point, and the
+# pull request says what is still to be run by hand.
+#
+# A run that fails AFTER printing "deployed tron-vault base at ..." has left a
+# live contract, whose address the failure step repeats in the step summary.
+# Never re-dispatch then, since that deploys a second contract: finish by hand
+# from a checkout of the same tag with `yarn resume-deploy:tron-vault`, then
+# the configure commands the summary lists, each of which skips what is done
+# already.
+#
+# Each `network` choice option is a GitHub environment of the same name (keep
+# the two lists in lockstep) carrying:
+#
+# secrets:
+# - DEPLOYER_SEED
+#   - wallet seed paying the fees, faucet-funded with NIGHT
+#   - example: c0ffee...c0ffee (32 or 64 bytes of hex) or a 24-word mnemonic
+# - BLOCKFROST_PROJECT_ID (preprod and mainnet only)
+#   - token of a Blockfrost project for that network, which serves its public
+#     node and indexer
+#   - example: nightpreprod... (the project id from the Blockfrost dashboard)
+# - VAULT_DEPLOYER_SECRET_KEY
+#   - identity sealed as `deployer`, the only one initialise and every configure
+#     command accepts: KEEP it. Optional when DEPLOYER_SEED is itself 32 bytes
+#     of hex, which then doubles as the identity
+#   - example: facade...facade (exactly 64 hex chars, 0x optional)
+# - MAINTENANCE_SIGNING_KEY
+#   - signs the maintenance adds, sealed as the contract's only
+#     circuit-upgrade authority forever: KEEP it
+#   - example: decade...decade (exactly 64 hex chars, 0x optional)
+# - TRON_RPC_URL
+#   - HTTP API base URL of a Tron node, which can carry its API key. The
+#     configure reads the latest block from it as the start height initialise
+#     seals. Required unless TRON_START_HEIGHT is set
+#   - example: https://nile.trongrid.io
+#
+# vars:
+# - MIDNIGHT_SIGNER_CONTRACT_ADDRESS (optional)
+#   - the network's signet signer, sealed as the vault's cross-contract
+#     signer. Unset, the one @sig-net/midnight publishes for the network is
+#     sealed, and a set value must agree with it
+#   - example: 0badf00d...1dea (64 hex chars, 0x optional)
+# - MPC_SECP256K1_PUBKEY (optional)
+#   - the network's MPC root public key, from which the vault's Tron account
+#     derives. Unset, the one @sig-net/midnight publishes for the network is
+#     used, and a set value must agree with it
+#   - example: 04 followed by 128 hex chars (uncompressed SEC1), or NEAR
+#     secp256k1:<base58>
+# - TRON_START_HEIGHT (optional)
+#   - the Tron height sealed as the vault's first lastSeen: an attestation at
+#     or below it is recorded unviable. Unset, the latest block TRON_RPC_URL
+#     reports
+#   - example: 61234567
+# - TRON_USDT_ADDRESS (optional)
+#   - the Tron USDT contract sealed at initialise, whose executed transfer
+#     the vault reads as a success whatever it returns. Unset, the network's
+#     known USDT (Nile USDT on preprod, USDT on mainnet), else the zero
+#     address, which refuses a known USDT in TRON_ALLOWED_TOKENS
+#   - example: TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf (base58, or 20-byte hex)
+# - TRON_ALLOWED_TOKENS (optional)
+#   - comma-separated TRC-20s the deployer lists. Unset, no token is listed
+#   - example: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t,TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg
+# - TRON_TOKEN_FACTORS (optional)
+#   - JSON object mapping a listed TRC-20 to its factor, the base units one
+#     coin unit counts, fixed at listing. Unnamed tokens get 1, and it must
+#     name TRON_LEND_SHARE_TOKEN when that is listed
+#   - example: {"TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg":"1000000000000"}
+# - VAULT_TOKEN_FEES (optional)
+#   - JSON object mapping a listed TRC-20 to its withdraw, swap, supply and
+#     redeem fees, each in THAT token's coin units
+#   - example: {"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t":{"withdraw":"1000000","swap":"1000000","supply":"1000000","redeem":"1000000"}}
+# - VAULT_FEE_WITHDRAW / VAULT_FEE_SWAP / VAULT_FEE_SUPPLY / VAULT_FEE_REDEEM
+#   - the flat fee each action takes, in the token's coin units, on every
+#     listed token VAULT_TOKEN_FEES leaves out. Required on a deployed network
+#     whenever a token needs them
+#   - example: 1000000
+# - VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY / VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY (optional)
+#   - the wallet the fee coins are minted to, set both or neither. Unset,
+#     the deployer wallet's own shielded keys
+#   - example: 64 hex chars each
+# - VAULT_TRON_FEE_LIMIT_WITHDRAW / VAULT_TRON_FEE_LIMIT_APPROVE /
+#   VAULT_TRON_FEE_LIMIT_SWAP / VAULT_TRON_FEE_LIMIT_SUPPLY /
+#   VAULT_TRON_FEE_LIMIT_REDEEM (optional)
+#   - the fee limit, in sun, of each kind of transaction the vault's Tron
+#     account signs. Unset, the vault keeps its current limit
+#   - example: 100000000
+# - TRON_LEND_UNDERLYING / TRON_LEND_SHARE_TOKEN / TRON_LEND_MIN_SUPPLY (optional)
+#   - the lend pair, a listed underlying and its listed ERC-4626 share token,
+#     with the smallest supply in underlying coin units. Set all three or none
+#   - example: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t / TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg / 1000000
+# - TRON_SUNSWAP_ROUTER (optional)
+#   - the SunSwap V3 router every Tron swap calls. Unset, the network's known
+#     router (Nile on preprod, mainnet on mainnet), else none is pinned
+#   - example: TFkswj6rUfK3cQtFGzungCkNXxD2UCpEVD (base58, or 20-byte hex)
+# - MIDNIGHT_NODE_URL / MIDNIGHT_NODE_INDEXER_URL (optional)
+#   - endpoint overrides, defaulting to the SDK's per-network endpoints
+#   - example: https://rpc.preview.midnight.network
+
+name: tron-vault-deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      network:
+        description: "Midnight network to deploy to (must match a GitHub environment name)"
+        required: true
+        type: choice
+        options:
+          - preview
+          - preprod
+          - mainnet
+      tag:
+        description: "Release tag to deploy, tron-vault-vX.Y.Z (mainnet takes stable tags only)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# No cancel-in-progress: a cancelled run can leave a submitted deploy
+# transaction whose address nothing records.
+concurrency:
+  group: tron-vault-deploy-${{ inputs.network }}
+
+jobs:
+  deploy:
+    name: deploy and configure the vault contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: ${{ inputs.network }}
+    permissions:
+      contents: read
+    outputs:
+      # Set once every circuit is installed, whatever the configure that follows does.
+      contract-address: ${{ steps.deploy.outputs.contract-address }}
+      configured: ${{ steps.deploy.outputs.configured }}
+    steps:
+      - name: Refuse an input that is not a release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" |
+            grep -Eq '^tron-vault-v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+            echo "::error::deploy runs on a tron-vault-vX.Y.Z or tron-vault-vX.Y.Z-rc.N tag only, got $TAG"
+            exit 1
+          fi
+      - name: Mainnet deploys a stable tag only
+        if: ${{ inputs.network == 'mainnet' && contains(inputs.tag, '-rc.') }}
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "::error::mainnet deploys a stable tron-vault-vX.Y.Z tag only, got the prerelease $TAG"
+          exit 1
+      # The deploy step resolves its endpoints only after the toolchain install and the keygen.
+      - name: Preprod and mainnet need a Blockfrost token or both endpoint overrides
+        if: ${{ inputs.network == 'preprod' || inputs.network == 'mainnet' }}
+        env:
+          NETWORK_ID: ${{ inputs.network }}
+          BLOCKFROST_PROJECT_ID: ${{ secrets.BLOCKFROST_PROJECT_ID }}
+          MIDNIGHT_NODE_URL: ${{ vars.MIDNIGHT_NODE_URL }}
+          MIDNIGHT_NODE_INDEXER_URL: ${{ vars.MIDNIGHT_NODE_INDEXER_URL }}
+        run: |
+          if [ -z "$BLOCKFROST_PROJECT_ID" ] &&
+            { [ -z "$MIDNIGHT_NODE_URL" ] || [ -z "$MIDNIGHT_NODE_INDEXER_URL" ]; }; then
+            echo "::error::$NETWORK_ID is served by Blockfrost: set the BLOCKFROST_PROJECT_ID secret on the $NETWORK_ID environment, or both the MIDNIGHT_NODE_URL and MIDNIGHT_NODE_INDEXER_URL variables"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The refs/tags/ prefix fails the checkout of a ref that is not a tag.
+          ref: refs/tags/${{ inputs.tag }}
+          # The stable-tag guard needs the history of main.
+          fetch-depth: 0
+          persist-credentials: false
+      # Tag rulesets gate who may create a stable tag, and this guards where it points.
+      - name: Stable tags must point at a commit on main
+        if: ${{ !contains(inputs.tag, '-rc.') }}
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::stable tag $TAG is not on main. Only prerelease (-rc.N) tags may come from other branches"
+            exit 1
+          }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          # corepack owns yarn: the action's yarn-1 cache probe would die here
+          package-manager-cache: false
+      - name: Enable corepack (yarn 4 via the packageManager field)
+        run: corepack enable
+      # No compact-* cache: a cache in a deploy job is a cache-poisoning surface.
+      - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
+          if ! command -v compact >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
+            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
+            sh /tmp/compact-installer.sh
+          fi
+          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          if [ ! -x "$COMPACTC_DIR/compactc" ]; then
+            mkdir -p "$COMPACTC_DIR"
+            curl -fsSL --retry 4 -o /tmp/compactc.zip \
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+            unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
+            chmod +x "$COMPACTC_DIR"/*
+          fi
+          # If the launcher refuses the on-disk version, wire its symlinks by hand.
+          mkdir -p "$HOME/.compact/bin"
+          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact compile --version
+      - name: Install dependencies (frozen, from the committed yarn.lock)
+        run: yarn install --immutable
+      # No cache: the verifier keys are sealed into the deployed contract, and a
+      # cache written by another workflow would deploy bytes this job did not build.
+      - name: Generate the vault's zk keys (the deploy transaction seals the verifier keys)
+        run: yarn compile:tron-vault:zk
+      # The proof server sees private witness data, so it runs on the runner for every network.
+      - name: Start the local proof server
+        run: docker compose up -d proof-server
+      - name: Wait for the proof server
+        run: |
+          timeout 120 bash -c 'until curl -s -o /dev/null http://127.0.0.1:6300; do sleep 3; done'
+      - name: Deploy and configure the vault contract
+        id: deploy
+        env:
+          NETWORK_ID: ${{ inputs.network }}
+          DEPLOYER_SEED: ${{ secrets.DEPLOYER_SEED }}
+          VAULT_DEPLOYER_SECRET_KEY: ${{ secrets.VAULT_DEPLOYER_SECRET_KEY }}
+          MAINTENANCE_SIGNING_KEY: ${{ secrets.MAINTENANCE_SIGNING_KEY }}
+          TRON_RPC_URL: ${{ secrets.TRON_RPC_URL }}
+          # A blank variable reads as unset, so every optional one falls through to its default.
+          MIDNIGHT_SIGNER_CONTRACT_ADDRESS: ${{ vars.MIDNIGHT_SIGNER_CONTRACT_ADDRESS }}
+          MPC_SECP256K1_PUBKEY: ${{ vars.MPC_SECP256K1_PUBKEY }}
+          TRON_START_HEIGHT: ${{ vars.TRON_START_HEIGHT }}
+          TRON_USDT_ADDRESS: ${{ vars.TRON_USDT_ADDRESS }}
+          TRON_ALLOWED_TOKENS: ${{ vars.TRON_ALLOWED_TOKENS }}
+          TRON_TOKEN_FACTORS: ${{ vars.TRON_TOKEN_FACTORS }}
+          VAULT_TOKEN_FEES: ${{ vars.VAULT_TOKEN_FEES }}
+          VAULT_FEE_WITHDRAW: ${{ vars.VAULT_FEE_WITHDRAW }}
+          VAULT_FEE_SWAP: ${{ vars.VAULT_FEE_SWAP }}
+          VAULT_FEE_SUPPLY: ${{ vars.VAULT_FEE_SUPPLY }}
+          VAULT_FEE_REDEEM: ${{ vars.VAULT_FEE_REDEEM }}
+          VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY: ${{ vars.VAULT_FEE_RECIPIENT_COIN_PUBLIC_KEY }}
+          VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY: ${{ vars.VAULT_FEE_RECIPIENT_ENCRYPTION_PUBLIC_KEY }}
+          VAULT_TRON_FEE_LIMIT_WITHDRAW: ${{ vars.VAULT_TRON_FEE_LIMIT_WITHDRAW }}
+          VAULT_TRON_FEE_LIMIT_APPROVE: ${{ vars.VAULT_TRON_FEE_LIMIT_APPROVE }}
+          VAULT_TRON_FEE_LIMIT_SWAP: ${{ vars.VAULT_TRON_FEE_LIMIT_SWAP }}
+          VAULT_TRON_FEE_LIMIT_SUPPLY: ${{ vars.VAULT_TRON_FEE_LIMIT_SUPPLY }}
+          VAULT_TRON_FEE_LIMIT_REDEEM: ${{ vars.VAULT_TRON_FEE_LIMIT_REDEEM }}
+          TRON_LEND_UNDERLYING: ${{ vars.TRON_LEND_UNDERLYING }}
+          TRON_LEND_SHARE_TOKEN: ${{ vars.TRON_LEND_SHARE_TOKEN }}
+          TRON_LEND_MIN_SUPPLY: ${{ vars.TRON_LEND_MIN_SUPPLY }}
+          TRON_SUNSWAP_ROUTER: ${{ vars.TRON_SUNSWAP_ROUTER }}
+          MIDNIGHT_NODE_URL: ${{ vars.MIDNIGHT_NODE_URL }}
+          MIDNIGHT_NODE_INDEXER_URL: ${{ vars.MIDNIGHT_NODE_INDEXER_URL }}
+          MIDNIGHT_NODE_PROOF_SERVER_URL: http://127.0.0.1:6300
+          BLOCKFROST_PROJECT_ID: ${{ secrets.BLOCKFROST_PROJECT_ID }}
+          # $GITHUB_REF_NAME is the dispatching branch, so the tag comes from the input.
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          status=0
+          yarn deploy-initialise:tron-vault 2>&1 | tee deploy.log || status=$?
+          # The deploy prints this line once every circuit is installed, before the configure runs.
+          address="$(sed -n 's/^deployed tron-vault at \([^ ]*\) .*/\1/p' deploy.log | tail -n 1)"
+          # deploy-initialise prints the address line after its DONE banner only when the configure ended well.
+          configured=false
+          if [ "$status" -eq 0 ] && [ -n "$address" ] &&
+            grep -qx "MIDNIGHT_VAULT_CONTRACT_ADDRESS=$address" deploy.log; then
+            configured=true
+          fi
+          if [ -n "$address" ]; then
+            echo "contract-address=$address" >> "$GITHUB_OUTPUT"
+            echo "configured=$configured" >> "$GITHUB_OUTPUT"
+            {
+              if [ "$configured" = true ]; then
+                echo "### tron-vault deployed and configured"
+              else
+                echo "### tron-vault deployed, configure FAILED"
+              fi
+              echo ""
+              echo "| field | value |"
+              echo "| --- | --- |"
+              echo "| network | $NETWORK_ID |"
+              echo "| tag | $TAG |"
+              echo "| address | \`$address\` |"
+              echo "| configured | $configured |"
+              if [ "$configured" != true ]; then
+                echo ""
+                echo "Every circuit is installed, so the address above is final and the record job opens its pull request. Finish by hand from a checkout of the same tag, after \`yarn compile:tron-vault:zk\`, with this environment's secrets and variables exported. Each command skips what is done already:"
+                echo ""
+                echo '```sh'
+                echo "export MIDNIGHT_VAULT_CONTRACT_ADDRESS=$address"
+                echo "yarn initialise:tron-vault"
+                echo "yarn add-allowed-tokens:tron-vault"
+                echo "yarn set-token-fees:tron-vault"
+                echo "yarn set-fee-recipient:tron-vault"
+                echo "yarn set-fee-limits:tron-vault"
+                echo "yarn set-lend-pair:tron-vault"
+                echo "yarn set-swap-router:tron-vault"
+                echo '```'
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "::error::deploy-initialise exited with status $status"
+            exit "$status"
+          fi
+          if [ -z "$address" ]; then
+            echo "::error::the deploy printed no contract address"
+            exit 1
+          fi
+          if [ "$configured" != true ]; then
+            echo "::error::deploy-initialise exited 0 but printed no MIDNIGHT_VAULT_CONTRACT_ADDRESS=$address line"
+            exit 1
+          fi
+      # A live contract whose circuits are not all installed has its address only in the raw log.
+      - name: Report a live contract left by a failed run
+        if: failure()
+        env:
+          NETWORK_ID: ${{ inputs.network }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          base="$(sed -n 's/^deployed tron-vault base at //p' deploy.log 2>/dev/null | tail -n 1)"
+          installed="$(sed -n 's/^deployed tron-vault at \([^ ]*\) .*/\1/p' deploy.log 2>/dev/null | tail -n 1)"
+          if [ -n "$base" ] && [ -z "$installed" ]; then
+            echo "::warning::a live tron-vault exists at $base on $NETWORK_ID: do not re-dispatch, resume it"
+            {
+              echo "### live contract left by the failed run"
+              echo ""
+              echo "The base deploy landed at \`$base\` on \`$NETWORK_ID\` (tag \`$TAG\`) and installing the rest of its circuits failed."
+              echo "Do NOT re-dispatch: that deploys a second contract. From a checkout of the same tag, after \`yarn compile:tron-vault:zk\`, with this environment's secrets and variables exported, run the resume and then the configure commands. Each skips what is done already:"
+              echo ""
+              echo '```sh'
+              echo "export MIDNIGHT_VAULT_CONTRACT_ADDRESS=$base"
+              echo "yarn resume-deploy:tron-vault"
+              echo "yarn initialise:tron-vault"
+              echo "yarn add-allowed-tokens:tron-vault"
+              echo "yarn set-token-fees:tron-vault"
+              echo "yarn set-fee-recipient:tron-vault"
+              echo "yarn set-fee-limits:tron-vault"
+              echo "yarn set-lend-pair:tron-vault"
+              echo "yarn set-swap-router:tron-vault"
+              echo '```'
+              echo ""
+              echo "Then record the address with \`yarn record-contract-address:tron-vault --network $NETWORK_ID --address $base\` in a pull request into dev."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Collect deploy logs
+        if: failure()
+        run: |
+          mkdir -p deploy-logs
+          docker compose logs --no-color proof-server > deploy-logs/proof-server.log 2>&1 || true
+          sed -E 's/(project_id=)[^&[:space:]"]+/\1REDACTED/g' deploy.log > deploy-logs/deploy.log 2>/dev/null || true
+      - name: Upload deploy logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-logs
+          path: deploy-logs/
+
+  record-address:
+    name: open the address-recording pull request
+    needs: deploy
+    # A failed deploy job still has a final address once every circuit is installed.
+    if: ${{ !cancelled() && needs.deploy.outputs.contract-address != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The write token lives in the job that holds no deployer secret.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # The pull request edits dev, where every change lands on its way to main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          # corepack owns yarn: the action's yarn-1 cache probe would die here
+          package-manager-cache: false
+      - name: Enable corepack (yarn 4 via the packageManager field)
+        run: corepack enable
+      - name: Install dependencies (frozen, from the committed yarn.lock)
+        run: yarn install --immutable
+      - name: Record the address in the contract package's vault-addresses table
+        env:
+          NETWORK: ${{ inputs.network }}
+          ADDRESS: ${{ needs.deploy.outputs.contract-address }}
+        run: |
+          set -euo pipefail
+          yarn record-contract-address:tron-vault --network "$NETWORK" --address "$ADDRESS"
+      # A pull request opened with GITHUB_TOKEN triggers none of this repository's workflows.
+      - name: Commit, push and open the pull request
+        env:
+          NETWORK: ${{ inputs.network }}
+          TAG: ${{ inputs.tag }}
+          ADDRESS: ${{ needs.deploy.outputs.contract-address }}
+          CONFIGURED: ${{ needs.deploy.outputs.configured }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          branch="deploy/record-$NETWORK-$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add examples/tron-vault/contract/src/vault-addresses.ts
+          git commit -m "record the $NETWORK tron-vault contract address from $TAG"
+          git push "https://x-access-token:$GITHUB_TOKEN@github.com/$REPOSITORY.git" "$branch"
+          if [ "$CONFIGURED" = true ]; then
+            outcome="Deployed and configured the tron-vault on \`$NETWORK\` at \`$TAG\`."
+          else
+            outcome="Deployed the tron-vault on \`$NETWORK\` at \`$TAG\` with every circuit installed, but its configure FAILED (see the deploy job). Before merging, finish it from a checkout of the same tag with the commands the deploy job's summary lists, starting with \`MIDNIGHT_VAULT_CONTRACT_ADDRESS=$ADDRESS yarn initialise:tron-vault\`."
+          fi
+          body="$(cat <<EOF
+          $outcome
+
+          Address: \`$ADDRESS\`
+
+          Opened by the tron-vault-deploy workflow. A pull request from GITHUB_TOKEN does not trigger CI: close and reopen this pull request (or push to its branch) to run the checks before merging.
+          EOF
+          )"
+          url="$(gh pr create --base dev --head "$branch" \
+            --title "record the $NETWORK tron-vault contract address ($TAG)" \
+            --body "$body")"
+          {
+            echo "### address-recording pull request"
+            echo ""
+            echo "$url"
+          } >> "$GITHUB_STEP_SUMMARY"
