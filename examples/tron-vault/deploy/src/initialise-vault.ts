@@ -126,12 +126,8 @@ export async function resolveInitialiseConfig(
   env: Record<string, string | undefined>,
   vaultContractAddress: string,
 ): Promise<VaultInitialiseConfig> {
-  // The SDK's published key for a deployed network, or MPC_SECP256K1_PUBKEY in any spelling,
-  // canonicalised so the derivations below read one form.
-  const mpcSecp256k1PublicKey = resolveMpcRootPublicKey(env).value;
-  const tronStartHeight = await resolveTronStartHeight(env);
-  const usdtAddress = resolveUsdtAddress(env);
-  assertUsdtSealedIfAllowed(resolveAllowedTokens(env), usdtAddress);
+  const { mpcSecp256k1PublicKey, tronStartHeight, usdtAddress, feeRecipient } =
+    await resolveInitialiseAddressFreeInputs(env);
 
   const vaultTronAddress = deriveVaultTronAddress(mpcSecp256k1PublicKey, vaultContractAddress);
   assertDerivedMatch(
@@ -157,6 +153,43 @@ export async function resolveInitialiseConfig(
     usdtAddress,
     mpcResponseKey,
     mpcKeyVersion: SIGNET_DEFAULT_KEY_VERSION,
+    feeRecipient,
+  };
+}
+
+/** The `initialise` arguments that do not derive from the vault's contract address. */
+export interface InitialiseAddressFreeInputs {
+  /** The MPC root public key, canonical uncompressed SEC1 hex. */
+  readonly mpcSecp256k1PublicKey: string;
+  /** See {@link VaultInitialiseConfig.tronStartHeight}. */
+  readonly tronStartHeight: bigint;
+  /** See {@link VaultInitialiseConfig.usdtAddress}. */
+  readonly usdtAddress: string;
+  /** See {@link VaultInitialiseConfig.feeRecipient}. */
+  readonly feeRecipient: FeeRecipientKeys;
+}
+
+/**
+ * Resolve every `initialise` argument that holds before the vault exists, so a deploy can fail
+ * on one before it spends a transaction.
+ *
+ * @param env - The environment {@link resolveInitialiseConfig} reads, less its two pins.
+ * @returns The resolved arguments.
+ * @throws {Error} As {@link resolveInitialiseConfig} does, except for the two pins.
+ */
+export async function resolveInitialiseAddressFreeInputs(
+  env: Record<string, string | undefined>,
+): Promise<InitialiseAddressFreeInputs> {
+  // The SDK's published key for a deployed network, or MPC_SECP256K1_PUBKEY in any spelling,
+  // canonicalised so the derivations read one form.
+  const mpcSecp256k1PublicKey = resolveMpcRootPublicKey(env).value;
+  const tronStartHeight = await resolveTronStartHeight(env);
+  const usdtAddress = resolveUsdtAddress(env);
+  assertUsdtSealedIfAllowed(resolveAllowedTokens(env), usdtAddress);
+  return {
+    mpcSecp256k1PublicKey,
+    tronStartHeight,
+    usdtAddress,
     feeRecipient: resolveFeeRecipient(env),
   };
 }

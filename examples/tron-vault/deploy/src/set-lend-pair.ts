@@ -11,9 +11,12 @@ import {
   readVaultLedger,
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
-import { address20Hex } from "./address-20.ts";
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
-import { resolveTokenFactors, type TokenListings } from "./vault-targets.ts";
+import {
+  resolveTokenFactors,
+  type TokenListings,
+  tronAddressVariableBytes,
+} from "./vault-targets.ts";
 
 /** The pair and minimum `setLendPair` records. */
 export interface LendPair {
@@ -186,8 +189,8 @@ export function resolveLendPair(env: Record<string, string | undefined>): LendPa
       `TRON_LEND_MIN_SUPPLY must be a positive integer that fits a Uint<64>, got "${minSupply}".`,
     );
   }
-  const underlyingAddress = address20Hex(underlying);
-  const shareTokenAddress = address20Hex(shareToken);
+  const underlyingAddress = `0x${bytesToHex(tronAddressVariableBytes("TRON_LEND_UNDERLYING", underlying))}`;
+  const shareTokenAddress = `0x${bytesToHex(tronAddressVariableBytes("TRON_LEND_SHARE_TOKEN", shareToken))}`;
   for (const [name, token] of [
     ["TRON_LEND_UNDERLYING", underlyingAddress],
     ["TRON_LEND_SHARE_TOKEN", shareTokenAddress],
