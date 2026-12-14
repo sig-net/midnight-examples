@@ -95,7 +95,8 @@ minted.
 - **Deposits of one depositor are linkable.** The path is public in the
   request, and every deposit by the same secret key names the same path, so all
   of them come from one derived Tron address. The token, the amount and the
-  window are public too.
+  window are public too. See
+  [Linkability](../README.md#linkability).
 - **A starting height above the chain stops every mint.** `initialise` seeds
   `lastSeen` with a height it does not check, and only a flushed attestation
   raises it. In a vault seeded above the Tron chain's height every attestation

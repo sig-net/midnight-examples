@@ -468,6 +468,53 @@ its allowance over USDT, and supplies can start.
   and the fee limits in sun, so a change in the price of a token, of TRX or of
   energy leaves them wrong until the deployer resets them.
 
+## Linkability
+
+The vault's coins are shielded, but every request is public: its token, its
+amount, its window and, for a deposit, the depositor's path. What a client
+reuses or repeats across requests is what an observer can link.
+
+### Secret keys
+
+A deposit's request names its path, `userCommitment(sk)`, and the Tron transfer
+comes from the account derived at that path. Every deposit made with one secret
+key therefore shows the same path and the same Tron account.
+
+- **Use a new secret key for each deposit** when deposits must not be linked to
+  each other. Each key has its own derived Tron account, which the depositor
+  funds with the TRC-20 and with TRX before the deposit. That funding is public
+  on Tron, so accounts funded from one source are linked there whatever the
+  keys. Keep each key until its deposit has completed: only the identity that
+  started a request can complete it.
+- **Use a different secret key for each vault contract.** `userCommitment`
+  hashes the secret key alone, so one key gives the same commitment in every
+  vault that defines it this way, the ERC-20 vault included. Each contract has
+  its own ledger state and none can read another's, but the same commitment in
+  the public requests of two vaults shows that one user deposits in both.
+
+The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
+`USER_SEED` when it is unset.
+
+### Coins
+
+`startWithdraw` receives a coin worth exactly the amount plus the withdraw fee,
+and that coin's nonce, colour and value are public, as are the amount and the
+Tron destination in the request. `completeDeposit` mints a coin whose value is
+the deposit's public amount.
+
+- **Amounts link a deposit to a withdrawal.** A withdrawal of what one deposit
+  minted, less the fee, points at that deposit. A wallet that holds several
+  vault coins and withdraws amounts that match no single deposit, at other
+  times, gives an observer less to go on.
+- **The withdrawn coin is made for the call.** The flow in
+  [`integration-tests/src/flows/start-withdraw.ts`](integration-tests/src/flows/start-withdraw.ts)
+  names a coin with a fresh random nonce, and the wallet pays for it from the
+  vault coins it holds. Never give a withdrawal a nonce that has been public
+  before.
+- **A named recipient is public.** `completeDeposit` discloses the recipient it
+  is given, so deposits completed to one named coin public key are linked by
+  it.
+
 ## Running it
 
 Everything runs from the repository root, with the prerequisites of the root
