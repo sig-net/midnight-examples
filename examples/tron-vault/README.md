@@ -431,8 +431,10 @@ its allowance over USDT, and supplies can start.
 ### Client
 
 - Every request names Tron's solidified head as its reference block
-  (`getSolidifiedTronReferenceBlock` in `@sig-net/midnight`), the current time
-  as its `timestamp`, and a window of one hour. A transaction naming a block the
+  (`getSolidifiedTronReferenceBlock` in `@sig-net/midnight`), that block's
+  timestamp as its `timestamp`, and a window of one hour, both set by
+  `tronRequestTimeWindow` in `@sig-net/midnight`: Tron judges the `expiration`
+  against its own chain time. A transaction naming a block the
   chain does not hold can never land, and the MPC attests it unviable only
   once its window has closed. The `timestamp` and `expiration` are public, so a window of another
   length sets a client's requests apart from the others.

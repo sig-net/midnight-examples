@@ -32,8 +32,11 @@ nothing to refund.
 
 A Tron transaction names a reference block (`refBlockBytes`, `refBlockHash`) and
 a validity window (`timestamp`, `expiration`, in milliseconds), and Tron takes a
-transaction once. The depositor chooses all of them at `startDeposit`, and the
-MPC signs exactly the transaction they describe: it neither fills in nor
+transaction once. The depositor chooses all of them at `startDeposit`: the
+example client names Tron's solidified head as the reference block and takes
+the `timestamp` from that block's timestamp, with the `expiration` an hour
+later, through `tronRequestTimeWindow` in `@sig-net/midnight`. The MPC signs
+exactly the transaction they describe: it neither fills in nor
 refreshes a field. The request id is therefore a function of the stored event
 alone and is known at the start. `startDeposit` refuses a request whose id is
 already in flight, and the client retries with a fresh `timestamp`. The event

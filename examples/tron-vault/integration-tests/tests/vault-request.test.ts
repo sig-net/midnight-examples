@@ -15,20 +15,22 @@ import {
 import type { TronContext } from "../src/tron-context.ts";
 
 const NOW_MS = 1_800_000_000_000;
+// The solidified head trails the clock, so a window counted from the clock fails these cases.
+const HEAD_TIMESTAMP_MS = NOW_MS - 57_000;
 const TRON = { tronRpcUrl: "http://tron.invalid" } as TronContext;
 
 // Block 0x1234, whose id carries 0x11 in bytes 8..16: the TaPoS reference of FRESH_WINDOW.
 const SOLIDIFIED_HEAD = {
   blockID: `${"00".repeat(8)}${"11".repeat(8)}${"22".repeat(16)}`,
-  block_header: { raw_data: { number: 0x1234, timestamp: NOW_MS } },
+  block_header: { raw_data: { number: 0x1234, timestamp: HEAD_TIMESTAMP_MS } },
 };
 
-/** The window a start gets at NOW_MS on SOLIDIFIED_HEAD. Never mutated: a case spreads it with its delta. */
+/** The window a start gets on SOLIDIFIED_HEAD. Never mutated: a case spreads it with its delta. */
 const FRESH_WINDOW: TxWindow = {
   refBlockBytes: Uint8Array.of(0x12, 0x34),
   refBlockHash: new Uint8Array(8).fill(0x11),
-  timestamp: BigInt(NOW_MS),
-  expiration: BigInt(NOW_MS) + REQUEST_WINDOW_MS,
+  timestamp: BigInt(HEAD_TIMESTAMP_MS),
+  expiration: BigInt(HEAD_TIMESTAMP_MS) + REQUEST_WINDOW_MS,
 };
 
 const NAMED_WINDOW: TxWindow = {
@@ -75,7 +77,7 @@ describe("startInWindow", () => {
 
     const { window } = await startInWindow(TRON, { windowMs: 30_000n }, start);
 
-    expect(window).toEqual({ ...FRESH_WINDOW, expiration: BigInt(NOW_MS) + 30_000n });
+    expect(window).toEqual({ ...FRESH_WINDOW, expiration: FRESH_WINDOW.timestamp + 30_000n });
   });
 
   it.each([1, 2, START_ATTEMPTS - 1])(

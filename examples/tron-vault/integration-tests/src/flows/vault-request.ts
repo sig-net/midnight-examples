@@ -2,7 +2,11 @@
 // the requester picks, the retry of a start whose request is already in flight, and the coin
 // units an attested supply, redeem or swap mints. Tron has no nonce, so the window's fields name the
 // transaction, and a start naming one already in flight retries with a fresh timestamp.
-import { bytesToBigint, getSolidifiedTronReferenceBlock } from "@sig-net/midnight";
+import {
+  bytesToBigint,
+  getSolidifiedTronReferenceBlock,
+  tronRequestTimeWindow,
+} from "@sig-net/midnight";
 import { pureCircuits, type TxWindow } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { TronContext } from "../tron-context.ts";
@@ -114,7 +118,7 @@ export function swapChangeUnits(
 }
 
 /**
- * A window on the solidified head, which cannot be reorganised away: a timestamp of now,
+ * A window on the solidified head, which cannot be reorganised away: the head's timestamp,
  * expiring `windowMs` later.
  *
  * @param tron - The Tron context whose node serves the solidified head.
@@ -124,11 +128,9 @@ export function swapChangeUnits(
  */
 export async function freshWindow(tron: TronContext, windowMs: bigint): Promise<TxWindow> {
   const reference = await getSolidifiedTronReferenceBlock(tron.tronRpcUrl);
-  const timestamp = BigInt(Date.now());
   return {
     refBlockBytes: reference.refBlockBytes,
     refBlockHash: reference.refBlockHash,
-    timestamp,
-    expiration: timestamp + windowMs,
+    ...tronRequestTimeWindow(reference.timestamp, windowMs),
   };
 }

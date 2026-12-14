@@ -3,6 +3,7 @@ import {
   type RequestIdHex,
   requestIdHex,
   tronAddressFromEvm,
+  tronRequestTimeWindow,
 } from "@sig-net/midnight";
 import {
   pureCircuits,
@@ -63,12 +64,10 @@ export async function startDeposit(
   }
 
   const reference = await getSolidifiedTronReferenceBlock(tron.tronRpcUrl);
-  const timestamp = BigInt(Date.now());
   const tronTx: TxFields = {
     refBlockBytes: reference.refBlockBytes,
     refBlockHash: reference.refBlockHash,
-    timestamp,
-    expiration: timestamp + (options.windowMs ?? DEPOSIT_WINDOW_MS),
+    ...tronRequestTimeWindow(reference.timestamp, options.windowMs ?? DEPOSIT_WINDOW_MS),
     feeLimit: DEPOSIT_FEE_LIMIT,
   };
 
