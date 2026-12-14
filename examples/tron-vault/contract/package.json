@@ -1,6 +1,6 @@
 {
   "name": "@sig-net/midnight-examples-tron-vault-contract",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "The Tron vault Compact contract, which keys each request by its request id, and the per-network table of its published addresses. src/index.ts is the curated export surface.",
