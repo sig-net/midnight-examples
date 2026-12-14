@@ -2,7 +2,7 @@
 // vault's derived EVM account with a locally re-derived private key. A real
 // MPC never exposes its root key, so this can never be a flow capability —
 // it stays in test-support code.
-import { deriveEpsilon, SECP256K1_ORDER, stripHexPrefix } from "@sig-net/midnight";
+import { deriveBidirectionalEpsilon, SECP256K1_ORDER, stripHexPrefix } from "@sig-net/midnight";
 import { VAULT_PATH_HEX } from "@sig-net/midnight-examples-erc20-vault-contract";
 import {
   type ContractReadMethod,
@@ -63,13 +63,13 @@ export async function drainVaultErc20(
   const expectedAddress = requireEnv(env, "EVM_VAULT_ADDRESS");
   const erc20Address = tokenAddress ?? requireEnv(env, "ERC20_ADDRESS");
 
-  // The private-key side of the sig-net v2.0.0 epsilon scheme:
-  // epsilon = deriveEpsilon(contract, path) (keccak of the colon-separated
-  // "<prefix>:<chainId>:<contract>:<path>" derivation string reduced mod the
-  // curve order), derivedPriv = rootPriv + epsilon mod n. deriveEpsilon
-  // takes the requester verbatim, so render the address the way
-  // deriveEvmAddress does (lowercase, no 0x prefix).
-  const epsilon = deriveEpsilon(stripHexPrefix(vaultContractAddress).toLowerCase(), VAULT_PATH_HEX);
+  // The secret half of the vault account's bidirectional key is the root key
+  // plus its epsilon mod the curve order, with the requester rendered as
+  // deriveEvmAddress renders it (lowercase, no 0x prefix).
+  const epsilon = deriveBidirectionalEpsilon(
+    stripHexPrefix(vaultContractAddress).toLowerCase(),
+    VAULT_PATH_HEX,
+  );
   const rootKey = BigInt(requireEnv(env, "MPC_ROOT_KEY"));
   const derivedPriv = (rootKey + epsilon) % SECP256K1_ORDER;
 

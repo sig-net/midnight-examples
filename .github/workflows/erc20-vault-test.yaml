@@ -2,9 +2,10 @@
 # example-test workflow. PRs/pushes run the gate specs listed below, and the
 # full e2e suite is opt-in via workflow_dispatch. The weekly schedule runs
 # the same gate on the default branch: a pull_request run can restore caches
-# only from its own or the DEFAULT branch's scope, and nothing else runs on
-# dev — without it every fresh PR misses the zk-keys cache and pays ~10 min
-# of keygen. The weekly cadence also outlives GitHub's 7-day unused-cache
+# only from its own or the DEFAULT branch's scope, and the zk-keys cache is
+# keyed per example, so this caller's run on dev is the one that fills
+# erc20-vault's. Without it every fresh PR misses the zk-keys cache and pays for
+# the keygen. The weekly cadence also outlives GitHub's 7-day unused-cache
 # eviction, and workflow_dispatch on dev repopulates after a key change.
 
 name: erc20-vault-test
@@ -75,6 +76,7 @@ jobs:
       SEPOLIA_FORK_RPC_URL: ${{ secrets.SEPOLIA_FORK_RPC_URL }}
     with:
       example-dir: erc20-vault
+      compose-profile: evm
       # PR/push gate, in FILE_ORDER: happy-day (deposit+withdraw), the withdraw refund,
       # the two approvals (the allowances the swap and supply specs draw on), the swap
       # success path, the Aave lending round trip (supply USDC -> stataUSDC -> redeem),
@@ -82,5 +84,5 @@ jobs:
       # of the circuit that unstalls the vault's EVM nonce sequence. One spec per refund
       # branch, so a broken refund fails the gate. The full suite stays opt-in via
       # workflow_dispatch.
-      gate-spec: "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/supply-redeem-e2e.test.ts tests/supply-refund-e2e.test.ts tests/swap-refund-e2e.test.ts tests/redeem-refund-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts tests/tron-allowed-tokens-e2e.test.ts tests/tron-deposit-e2e.test.ts tests/tron-deposit-usdt-e2e.test.ts tests/tron-deposit-failure-e2e.test.ts tests/tron-deposit-expiry-e2e.test.ts tests/tron-deposit-claimant-not-caller.test.ts tests/tron-false-claimer.test.ts"
+      gate-spec: "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/supply-redeem-e2e.test.ts tests/supply-refund-e2e.test.ts tests/swap-refund-e2e.test.ts tests/redeem-refund-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts"
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}

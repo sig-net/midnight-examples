@@ -1,7 +1,7 @@
 // Handwritten witnesses live beside the contract they serve. The vault's
 // identity model: callerSecretKey supplies the user's secret from private
-// state; only its commitments (userCommitment and tronUserCommitment in the
-// contract) ever reach the ledger.
+// state; only its commitment (userCommitment in the contract) ever reaches
+// the ledger.
 
 import type { Witnesses } from "./managed/erc20-vault/contract/index.js";
 
@@ -24,17 +24,11 @@ export const createVaultPrivateState = (secretKey: Uint8Array): VaultPrivateStat
 /**
  * Witness implementations, typed against the generated `Witnesses` shape.
  * `callerSecretKey` feeds the contract's identity commitment (and thereby the
- * MPC derivation path) from private state. `unitsOfBase` divides a Tron
- * base-unit amount by its token's factor, which Compact cannot; the circuit
- * checks the quotient.
+ * MPC derivation path) from private state.
  */
 export const witnesses: Witnesses<VaultPrivateState> = {
   callerSecretKey: ({ privateState }): [VaultPrivateState, Uint8Array] => [
     privateState,
     privateState.secretKey,
-  ],
-  unitsOfBase: ({ privateState }, base, factor): [VaultPrivateState, bigint] => [
-    privateState,
-    base / factor,
   ],
 };

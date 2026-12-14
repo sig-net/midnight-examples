@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { redactUrlQuery } from "@sig-net/midnight";
+import { redactUrlToOrigin } from "@sig-net/midnight";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,14 +17,14 @@ const execFileAsync = promisify(execFile);
  * @param name - Human-readable service name for the error message.
  * @param url - The endpoint to probe.
  * @throws {Error} If the request cannot reach the service at all, naming the
- *   endpoint with its query values masked.
+ *   endpoint by its origin alone.
  */
 export async function assertHttpReachable(name: string, url: string): Promise<void> {
   try {
     await fetch(url, { signal: AbortSignal.timeout(5_000) });
   } catch (error) {
     throw new Error(
-      `${name} is not reachable at ${redactUrlQuery(url)}. The local stack starts with \`docker compose up -d\` at the repo root. (${String(error)})`,
+      `${name} is not reachable at ${redactUrlToOrigin(url)}. The local stack starts with \`docker compose up -d\` at the repo root. (${String(error)})`,
       { cause: error },
     );
   }

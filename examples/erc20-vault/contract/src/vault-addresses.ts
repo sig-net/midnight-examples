@@ -12,8 +12,8 @@ import { type DeployedNetwork, MidnightNetwork } from "@sig-net/midnight";
 // entry). An empty string means "not yet deployed or published" and makes
 // getVaultContractAddress throw for that network.
 const vaultContractAddresses: Record<DeployedNetwork, string> = {
-  [MidnightNetwork.Preview]: "",
-  [MidnightNetwork.Preprod]: "8b7c17a8bd244d262e0b1221d8987d8bf9c016936d4b9e130dba451a195ee3d4",
+  [MidnightNetwork.Preview]: "8706bdd5afb227136ab7895e306ed8b24f7e89a629c41f8d46c76d227f54a768",
+  [MidnightNetwork.Preprod]: "a918049fd137feda6ff8d6d095f6bc6894962eca737866f01e676e1cfab98d56",
   [MidnightNetwork.Mainnet]: "",
 };
 

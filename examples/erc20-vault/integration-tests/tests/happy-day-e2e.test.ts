@@ -346,7 +346,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       // and the MPC signature reordered or reinterpreted the calldata.
       const record = await session
         .responseReader(VAULT_DEPOSIT_REQUESTS_PATH)
-        .getEvmType2SignatureRequest(depositTransactionSignatureRequestId);
+        .getSignatureRequest(depositTransactionSignatureRequestId);
       const storedCalldata = record.txParams.calldata.value;
       const expectedData =
         `0x${bytesToHex(storedCalldata.selector)}` +

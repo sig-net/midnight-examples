@@ -12,9 +12,8 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (216 tests: twenty-one e2e specs carrying 155, of which the seven
-Tron specs carry 18 and run only when `TRON_RPC_URL` is set, plus eight
-offline specs carrying 61). The pipeline itself (globalSetup steps + flow test
+suite (193 tests: fourteen e2e specs carrying 137, plus seven offline
+specs carrying 56). The pipeline itself (globalSetup steps + flow test
 files) lives in `examples/erc20-vault/integration-tests/`. Setup (compile,
 deploy, key and address derivation, responder hand-off) runs in vitest
 globalSetup before ANY flow file (including single-file runs), and flow files
@@ -29,7 +28,7 @@ corepack enable                # yarn 4 via the packageManager field
 yarn install                   # NEVER from inside a member package
 compact update 0.36.0          # the pinned toolchain, see the toolchain note
 yarn compile                   # run before the e2e
-docker compose up -d           # node :9944, indexer :8088, proof server :6300, anvil :8545
+docker compose --profile evm up -d   # node :9944, indexer :8088, proof server :6300, anvil :8545
 yarn test:erc20-vault:e2e > e2e-run.log 2>&1 &        # BACKGROUND it, watch the log
 ```
 
@@ -119,12 +118,8 @@ vault with every circuit).
   `bearer-transfer` **10**, `approve-e2e` **14**, `swap-e2e` **8**,
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
-  `admin-replace-nonce-e2e` **12**, `tron-allowed-tokens-e2e` **3**,
-  `tron-deposit-e2e` **7**, `tron-deposit-usdt-e2e` **2**,
-  `tron-deposit-failure-e2e` **1**, `tron-deposit-expiry-e2e` **1**,
-  `tron-deposit-claimant-not-caller` **1**, `tron-false-claimer` **3**,
-  `concurrent-flush-e2e` **10**,
-  then the eight unpinned offline specs (**61**) last. 216 total. The setup
+  `admin-replace-nonce-e2e` **12**, `concurrent-flush-e2e` **10**,
+  then the seven unpinned offline specs (**56**) last. 193 total. The setup
   pipeline verifies Uniswap and the stataUSDC wrapper are deployed on the fork,
   so a fork missing either fails the run at setup rather than mid-spec.
 - **Wallets are role wallets funded from ROOT at setup.** The setup's
@@ -170,9 +165,9 @@ posts responses to the signet responder through the proof server.
   exactly when values newly landed in `.env` (recreate re-reads `.env` AND
   resets the responder's container-local LevelDB state). A running responder
   with current values is left untouched.
-- **The service is profiled**: a plain `docker compose up -d` does not start
-  it, and a plain `docker compose down` does NOT remove it: use
-  `docker compose --profile fakenet down` to tear the whole stack down.
+- **The service is profiled**, as is `evm` (profile `evm`): a plain
+  `docker compose up -d` starts neither. A plain `docker compose down`
+  removes every service of the project, both of these included.
 - **Healthy startup check:** `docker logs fakenet-responder` prints
   `MidnightMonitor: polling signet signer events at <signet address>`.
   Verify the address matches your `.env`.
@@ -255,13 +250,6 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
     `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID`
   - `admin-replace-nonce-e2e`: `REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
     `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
-  - `tron-deposit-e2e`: `TRON_DEPOSIT_REQUEST_ID`
-  - `tron-deposit-usdt-e2e`: `TRON_USDT_DEPOSIT_REQUEST_ID`
-  - `tron-deposit-failure-e2e`: `TRON_FAILURE_DEPOSIT_REQUEST_ID`
-  - `tron-deposit-expiry-e2e`: `TRON_EXPIRY_DEPOSIT_REQUEST_ID`
-  - `tron-deposit-claimant-not-caller`:
-    `TRON_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID`
-  - `tron-false-claimer`: `TRON_FALSE_CLAIMER_DEPOSIT_REQUEST_ID`
   - `concurrent-flush-e2e`: `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` /
     `CONCURRENT_FLUSH_CANARY_REQUEST_ID`
 
@@ -302,7 +290,7 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   re-answered old request emits MORE events, pushing live traffic further past
   the horizon). Recover by moving to the paginating pins, or on a stack that
   must keep an old image, by tearing the whole stack down and redeploying
-  (`docker compose --profile fakenet down && docker compose up -d`, then the
+  (`docker compose --profile evm --profile fakenet down && docker compose --profile evm up -d`, then the
   redeploy flow above) so the registry starts empty, keeping redeploy
   campaigns short of ~30 requests. Every fresh vault deploy leaves its
   requests in the shared registry forever, so frequent redeploys against one
@@ -343,7 +331,7 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   runtime NIGHT movement can cause. It does not reproduce on the 2.0.0-rc.4
   node line, where the setup's root-funding transfers are routine. If it does
   surface, reset the stack
-  (`docker compose --profile fakenet down && docker compose up -d`),
+  (`docker compose --profile evm --profile fakenet down && docker compose --profile evm up -d`),
   comment out the contract-address vars in `.env`, and redeploy. The full
   node error table lives at
   https://docs.midnight.network/nodes/error-codes.

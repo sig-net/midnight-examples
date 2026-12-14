@@ -71,7 +71,6 @@ import * as SignetSigner from "@sig-net/midnight-signer/managed/contract/index.j
 
 import {
   Action,
-  Chain,
   Contract,
   createVaultPrivateState,
   FLUSH_WIDTH,
@@ -91,7 +90,6 @@ import {
   VAULT_WITHDRAW_REQUESTS_PATH,
   type VaultLedgerState,
   type VaultPrivateState,
-  type VaultTronFeeLimits,
   witnesses,
 } from "../src/index.ts";
 import { compiledFieldIndex } from "./compiled-ledger.ts";
@@ -113,6 +111,18 @@ const first = <T>(items: Iterable<T>, what: string): T => {
   throw new Error(`expected at least one ${what}`);
 };
 
+// The vault records only evmType2 requests, so narrow the SDK's index to them.
+const evmEventIndex = (
+  map: Parameters<typeof toSignBidirectionalEventIndex>[0],
+): Map<RequestIdHex, SignBidirectionalEvent> => {
+  const index = new Map<RequestIdHex, SignBidirectionalEvent>();
+  for (const [idHex, record] of toSignBidirectionalEventIndex(map)) {
+    if (!isEvmRequest(record)) throw new Error(`request ${idHex} is not evmType2`);
+    index.set(idHex, record);
+  }
+  return index;
+};
+
 // Identity secrets for the simulated deployer/caller (same key: the deployer
 // deposits in these tests) and for a stranger.
 const SECRET_KEY = bytes(32, 7);
@@ -123,17 +133,14 @@ const DEPLOYER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY);
 const OTHER_COMMITMENT = pureCircuits.userCommitment(OTHER_SECRET_KEY);
 
 // The "MPC" of these tests: its response key (secp256k1, derived per client
-// contract from the contract address + the fixed path "midnight response
-// key") is pinned by the one-shot initialise circuit right after deploy,
-// exactly as a real deployment pins the off-chain-derived key (the key
-// depends on the contract's own address, so it cannot be a constructor arg).
+// contract from the contract address alone) is pinned by the one-shot
+// initialise circuit right after deploy, exactly as a real deployment pins the
+// off-chain-derived key (the key depends on the contract's own address, so it
+// cannot be a constructor arg).
 const MPC_RESPONSE_SECRET = bytes(32, 0x42);
 const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 const EVM_START_HEIGHT = 100n;
-const TRON_START_HEIGHT = 5_000n;
-const TRON_USDT_ADDRESS = new Uint8Array(20);
-const SUNSWAP_ROUTER = new Uint8Array(20);
-const MPC_KEY_VERSION = 1n;
+const MPC_KEY_VERSION = 2n;
 const ATTESTED_HEIGHT = 101n;
 
 // The signet signer (callee) the vault seals + cross-contract-calls. A valid
@@ -295,19 +302,6 @@ const VALID_DEPOSIT: DepositCallArgs = {
   deposit: { erc20Address: ERC20, amount: AMOUNT },
 };
 
-const evmEventIndex = (
-  map: Parameters<typeof toSignBidirectionalEventIndex>[0],
-): Map<RequestIdHex, SignBidirectionalEvent> => {
-  const index = new Map<RequestIdHex, SignBidirectionalEvent>();
-  for (const [idHex, record] of toSignBidirectionalEventIndex(map)) {
-    if (!isEvmRequest(record)) {
-      throw new Error(`request ${idHex} is not an evmType2 record`);
-    }
-    index.set(idHex, record);
-  }
-  return index;
-};
-
 // ---- Harness ----
 
 const deployContract = async (deployerCommitment: Uint8Array = DEPLOYER_COMMITMENT) => {
@@ -372,9 +366,6 @@ const deployInitialised = async (evmStartHeight: bigint = EVM_START_HEIGHT) => {
       MPC_RESPONSE_KEY,
       MPC_KEY_VERSION,
       evmStartHeight,
-      TRON_START_HEIGHT,
-      TRON_USDT_ADDRESS,
-      SUNSWAP_ROUTER,
       STATA_UNDERLYING_FEES,
       STATA_TOKEN_FEES,
       { bytes: FEE_RECIPIENT_CPK },
@@ -497,9 +488,6 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         MPC_KEY_VERSION,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -510,7 +498,8 @@ describe("initialise", () => {
 
   it.each([
     { name: "the legacy key version 0", keyVersion: 0n },
-    { name: "key version 2, beyond the latest the MPC supports", keyVersion: 2n },
+    { name: "key version 1, which predates bidirectional keys", keyVersion: 1n },
+    { name: "key version 3, beyond the latest the MPC serves", keyVersion: 3n },
   ])("rejects $name", async ({ keyVersion }) => {
     const { contract, ctx } = await deployContract();
     await expect(
@@ -524,15 +513,12 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         keyVersion,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
         FEE_RECIPIENT_EPK,
       ),
-    ).rejects.toThrow(/keyVersion must be 1/);
+    ).rejects.toThrow(/keyVersion must be 2/);
   });
 
   it("is one-shot", async () => {
@@ -548,9 +534,6 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         MPC_KEY_VERSION,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -572,9 +555,6 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         MPC_KEY_VERSION,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -618,9 +598,6 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         MPC_KEY_VERSION,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -652,9 +629,6 @@ describe("initialise", () => {
         MPC_RESPONSE_KEY,
         MPC_KEY_VERSION,
         EVM_START_HEIGHT,
-        TRON_START_HEIGHT,
-        TRON_USDT_ADDRESS,
-        SUNSWAP_ROUTER,
         STATA_UNDERLYING_FEES,
         STATA_TOKEN_FEES,
         { bytes: FEE_RECIPIENT_CPK },
@@ -810,7 +784,6 @@ describe("deposit round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.deposit,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: false,
       evmNonce: VALID_DEPOSIT.evmNonce,
       inIndex: VALID_DEPOSIT.inIndex,
@@ -1491,7 +1464,6 @@ describe("withdraw round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.withdraw,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: true,
       evmNonce: 0n,
       inIndex: VALID_WITHDRAW.inIndex,
@@ -2211,7 +2183,6 @@ describe("approve round-trip", () => {
       const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
       expect(entry).toEqual({
         action: Action.approve,
-        chain: Chain.ethereum,
         useNextVaultAccountNonce: true,
         evmNonce: 0n,
         inIndex: APPROVE_INDEX,
@@ -2714,7 +2685,6 @@ describe("replace nonce round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.replaceNonce,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: false,
       evmNonce: 0n,
       inIndex: VALID_REPLACE_NONCE.inIndex,
@@ -3357,7 +3327,6 @@ describe("swap round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.swap,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: true,
       evmNonce: 0n,
       inIndex: VALID_SWAP.inIndex,
@@ -4176,7 +4145,6 @@ describe("supply round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.supply,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: true,
       evmNonce: 0n,
       inIndex: VALID_SUPPLY.inIndex,
@@ -4466,7 +4434,6 @@ describe("queueAttestation", () => {
 
     const queued = (await contract.circuits.queueAttestation(ctx, attestation)).context;
     expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId)).toEqual({
-      chain: Chain.ethereum,
       blockHeight: ATTESTED_HEIGHT,
       outputKind: OutputKind.executed,
       serializedOutputLength: BigInt(OUTPUT_SUPPLY.length),
@@ -4863,7 +4830,6 @@ describe("redeem round-trip", () => {
     const { entry, lastSeen } = ledger(state).outputRequestBuffer.lookup(outIndex);
     expect(entry).toEqual({
       action: Action.redeem,
-      chain: Chain.ethereum,
       useNextVaultAccountNonce: true,
       evmNonce: 0n,
       inIndex: VALID_REDEEM.inIndex,
@@ -6126,75 +6092,6 @@ const VAULT_NONCE_CASES: VaultNonceCase[] = [
   },
 ];
 
-// The Tron rows of the start matrices: a TRC-20 the arrange step lists, and one Tron
-// withdrawal's start arguments. A Tron request's id is fixed at start, so a second start
-// differs in a transaction field (here the timestamp) unless it is meant to collide.
-const MATRIX_TRC20 = bytes(20, 0x7a);
-const MATRIX_TRON_COLOR = hexToBytes(
-  rawTokenType(pureCircuits.tronCoinColour(MATRIX_TRC20, 1n), VAULT_ADDRESS),
-);
-const MATRIX_TRON_WITHDRAW = {
-  inIndex: 900n,
-  withdraw: { tokenAddress: MATRIX_TRC20, amount: AMOUNT, destTronAddress: DEST_EVM },
-  tronTx: {
-    refBlockBytes: Uint8Array.of(0x12, 0x34),
-    refBlockHash: bytes(8, 0x56),
-    timestamp: 1_800_000_000_000n,
-    expiration: 1_800_003_600_000n,
-  },
-  coin: vaultCoin(AMOUNT, MATRIX_TRON_COLOR),
-};
-const withMatrixTrc20 = async (
-  contract: Contract<VaultPrivateState>,
-  ctx: CircuitContext<VaultPrivateState>,
-): Promise<CircuitContext<VaultPrivateState>> =>
-  (await contract.circuits.addAllowedTronToken(ctx, MATRIX_TRC20, NO_FEES, 1n)).context;
-// The lend pair of the Tron lend rows: MATRIX_TRC20 under a share token, both at factor 1.
-const MATRIX_SHARE_TOKEN = bytes(20, 0x5a);
-const MATRIX_SHARE_COLOR = hexToBytes(
-  rawTokenType(pureCircuits.tronCoinColour(MATRIX_SHARE_TOKEN, 1n), VAULT_ADDRESS),
-);
-const withMatrixLendPair = async (
-  contract: Contract<VaultPrivateState>,
-  ctx: CircuitContext<VaultPrivateState>,
-): Promise<CircuitContext<VaultPrivateState>> => {
-  const listed = await withMatrixTrc20(contract, ctx);
-  const shares = (
-    await contract.circuits.addAllowedTronToken(listed, MATRIX_SHARE_TOKEN, NO_FEES, 1n)
-  ).context;
-  return (await contract.circuits.setTronLendPair(shares, MATRIX_TRC20, MATRIX_SHARE_TOKEN, 1n))
-    .context;
-};
-const startMatrixTronSupply = (
-  contract: Contract<VaultPrivateState>,
-  ctx: CircuitContext<VaultPrivateState>,
-  inIndex: bigint,
-  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
-  coinNonce: Uint8Array,
-) =>
-  contract.circuits.startTronSupply(ctx, inIndex, { amount: AMOUNT }, tronTx, {
-    ...vaultCoin(AMOUNT, MATRIX_TRON_COLOR),
-    nonce: coinNonce,
-  });
-const startMatrixTronRedeem = (
-  contract: Contract<VaultPrivateState>,
-  ctx: CircuitContext<VaultPrivateState>,
-  inIndex: bigint,
-  tronTx: typeof MATRIX_TRON_WITHDRAW.tronTx,
-  coinNonce: Uint8Array,
-) =>
-  contract.circuits.startTronRedeem(ctx, inIndex, { shares: AMOUNT }, tronTx, {
-    ...vaultCoin(AMOUNT, MATRIX_SHARE_COLOR),
-    nonce: coinNonce,
-  });
-const MATRIX_LATER_TX = { ...MATRIX_TRON_WITHDRAW.tronTx, timestamp: 1_800_000_000_001n };
-
-const startMatrixTronWithdraw = (
-  contract: Contract<VaultPrivateState>,
-  ctx: CircuitContext<VaultPrivateState>,
-  args: typeof MATRIX_TRON_WITHDRAW,
-) => contract.circuits.startTronWithdraw(ctx, args.inIndex, args.withdraw, args.tronTx, args.coin);
-
 /** Two starts of one action under different indexes, built on the same state. */
 interface ConcurrentStartsCase {
   /** The start circuit and who calls it twice. */
@@ -6295,123 +6192,6 @@ const CONCURRENT_STARTS_CASES: ConcurrentStartsCase[] = [
         inIndex: VALID_REDEEM.inIndex + 1n,
       }),
   },
-  {
-    name: "startTronWithdraw, two different Tron transfers by the withdrawer and a stranger",
-    arrange: withMatrixTrc20,
-    first: (contract, ctx) => startMatrixTronWithdraw(contract, ctx, MATRIX_TRON_WITHDRAW),
-    second: (contract, ctx) =>
-      startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
-        ...MATRIX_TRON_WITHDRAW,
-        inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
-        tronTx: MATRIX_LATER_TX,
-      }),
-  },
-  {
-    name: "startTronApprove, two different Tron approvals by the deployer",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
-    second: (contract, ctx) => contract.circuits.startTronApprove(ctx, 901n, MATRIX_LATER_TX),
-  },
-  {
-    name: "startTronSupply, two different Tron deposits by the supplier and a stranger",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
-    second: (contract, ctx) =>
-      startMatrixTronSupply(
-        contract,
-        strangerContext("startTronSupply", ctx),
-        901n,
-        MATRIX_LATER_TX,
-        bytes(32, 0x0d),
-      ),
-  },
-  {
-    name: "startTronRedeem, two different Tron redeems by the redeemer and a stranger",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
-    second: (contract, ctx) =>
-      startMatrixTronRedeem(
-        contract,
-        strangerContext("startTronRedeem", ctx),
-        901n,
-        MATRIX_LATER_TX,
-        bytes(32, 0x0d),
-      ),
-  },
-];
-
-/** Two starts naming the same Tron request, built on the same state. */
-interface IdenticalTronStartsCase {
-  /** The start circuit and who calls it twice. */
-  name: string;
-  /** What both starts need first. */
-  arrange: (
-    contract: Contract<VaultPrivateState>,
-    ctx: CircuitContext<VaultPrivateState>,
-  ) => Promise<CircuitContext<VaultPrivateState>>;
-  /** The first start. */
-  first: (
-    contract: Contract<VaultPrivateState>,
-    ctx: CircuitContext<VaultPrivateState>,
-  ) => Promise<CircuitResults<VaultPrivateState, []>>;
-  /** The second start: another key, index and coin, the same Tron request. */
-  second: (
-    contract: Contract<VaultPrivateState>,
-    ctx: CircuitContext<VaultPrivateState>,
-  ) => Promise<CircuitResults<VaultPrivateState, []>>;
-}
-
-const IDENTICAL_TRON_STARTS_CASES: IdenticalTronStartsCase[] = [
-  {
-    name: "startTronWithdraw, by the withdrawer and a stranger",
-    arrange: withMatrixTrc20,
-    first: (contract, ctx) => startMatrixTronWithdraw(contract, ctx, MATRIX_TRON_WITHDRAW),
-    second: (contract, ctx) =>
-      startMatrixTronWithdraw(contract, strangerContext("startTronWithdraw", ctx), {
-        ...MATRIX_TRON_WITHDRAW,
-        inIndex: MATRIX_TRON_WITHDRAW.inIndex + 1n,
-        coin: { ...MATRIX_TRON_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
-      }),
-  },
-  {
-    name: "startTronApprove, twice by the deployer",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      contract.circuits.startTronApprove(ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx),
-    second: (contract, ctx) =>
-      contract.circuits.startTronApprove(ctx, 901n, MATRIX_TRON_WITHDRAW.tronTx),
-  },
-  {
-    name: "startTronSupply, by the supplier and a stranger",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      startMatrixTronSupply(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
-    second: (contract, ctx) =>
-      startMatrixTronSupply(
-        contract,
-        strangerContext("startTronSupply", ctx),
-        901n,
-        MATRIX_TRON_WITHDRAW.tronTx,
-        bytes(32, 0x0d),
-      ),
-  },
-  {
-    name: "startTronRedeem, by the redeemer and a stranger",
-    arrange: withMatrixLendPair,
-    first: (contract, ctx) =>
-      startMatrixTronRedeem(contract, ctx, 900n, MATRIX_TRON_WITHDRAW.tronTx, bytes(32, 0x0c)),
-    second: (contract, ctx) =>
-      startMatrixTronRedeem(
-        contract,
-        strangerContext("startTronRedeem", ctx),
-        901n,
-        MATRIX_TRON_WITHDRAW.tronTx,
-        bytes(32, 0x0d),
-      ),
-  },
 ];
 
 describe("contention: user circuits never conflict, only flushes do", () => {
@@ -6450,19 +6230,6 @@ describe("contention: user circuits never conflict, only flushes do", () => {
       const secondRun = await secondStart(contract, ctx);
       expect(replay(stateOf(firstRun.context), secondRun, true)).toBe("applied");
       expect(replay(stateOf(secondRun.context), firstRun, true)).toBe("applied");
-    },
-  );
-
-  it.each(IDENTICAL_TRON_STARTS_CASES)(
-    "$name: two starts of one Tron request conflict, whichever lands first",
-    async ({ arrange, first: firstStart, second: secondStart }) => {
-      const { contract, ctx: fresh } = await deployInitialised();
-      const ctx = await arrange(contract, fresh);
-      const firstRun = await firstStart(contract, ctx);
-      const secondRun = await secondStart(contract, ctx);
-      expect(replay(stateOf(ctx), secondRun, true)).toBe("applied");
-      expect(replay(stateOf(firstRun.context), secondRun, true)).toMatch(READ_CONFLICT);
-      expect(replay(stateOf(secondRun.context), firstRun, true)).toMatch(READ_CONFLICT);
     },
   );
 
@@ -6639,13 +6406,6 @@ const DEFAULT_APPROVE_GAS_LIMIT = 200_000n;
 const DEFAULT_SWAP_GAS_LIMIT = 700_000n;
 const DEFAULT_SUPPLY_GAS_LIMIT = 500_000n;
 const DEFAULT_REDEEM_GAS_LIMIT = 500_000n;
-const DEFAULT_TRON_FEE_LIMITS: VaultTronFeeLimits = {
-  withdraw: 100_000_000n,
-  approve: 50_000_000n,
-  swap: 300_000_000n,
-  supply: 150_000_000n,
-  redeem: 150_000_000n,
-};
 
 const NEW_MAX_FEE_PER_GAS = 750_000_000_000n;
 const NEW_MAX_PRIORITY_FEE_PER_GAS = 3_000_000_000n;
@@ -6654,13 +6414,6 @@ const NEW_APPROVE_GAS_LIMIT = 122_000n;
 const NEW_SWAP_GAS_LIMIT = 733_000n;
 const NEW_SUPPLY_GAS_LIMIT = 544_000n;
 const NEW_REDEEM_GAS_LIMIT = 555_000n;
-const NEW_TRON_FEE_LIMITS: VaultTronFeeLimits = {
-  withdraw: 66_000_000n,
-  approve: 67_000_000n,
-  swap: 68_000_000n,
-  supply: 69_000_000n,
-  redeem: 70_000_000n,
-};
 
 interface GasParamArgs {
   maxFeePerGas: bigint;
@@ -6670,7 +6423,6 @@ interface GasParamArgs {
   swapGasLimit: bigint;
   supplyGasLimit: bigint;
   redeemGasLimit: bigint;
-  tronFeeLimits: VaultTronFeeLimits;
 }
 
 const NEW_GAS_PARAMS: GasParamArgs = {
@@ -6681,7 +6433,6 @@ const NEW_GAS_PARAMS: GasParamArgs = {
   swapGasLimit: NEW_SWAP_GAS_LIMIT,
   supplyGasLimit: NEW_SUPPLY_GAS_LIMIT,
   redeemGasLimit: NEW_REDEEM_GAS_LIMIT,
-  tronFeeLimits: NEW_TRON_FEE_LIMITS,
 };
 
 const setGasParams = (
@@ -6698,7 +6449,6 @@ const setGasParams = (
     args.swapGasLimit,
     args.supplyGasLimit,
     args.redeemGasLimit,
-    args.tronFeeLimits,
   );
 
 const envelopeOf = (
@@ -6957,7 +6707,6 @@ describe("gas parameters: initialise defaults", () => {
     expect(state.vaultGasLimits.swap).toBe(DEFAULT_SWAP_GAS_LIMIT);
     expect(state.vaultGasLimits.supply).toBe(DEFAULT_SUPPLY_GAS_LIMIT);
     expect(state.vaultGasLimits.redeem).toBe(DEFAULT_REDEEM_GAS_LIMIT);
-    expect(state.vaultTronFeeLimits).toEqual(DEFAULT_TRON_FEE_LIMITS);
   });
 
   it("the default cap clears the highest base fee of the last year", async () => {
@@ -7016,7 +6765,6 @@ describe("setGasParams", () => {
     expect(state.vaultGasLimits.swap).toBe(NEW_SWAP_GAS_LIMIT);
     expect(state.vaultGasLimits.supply).toBe(NEW_SUPPLY_GAS_LIMIT);
     expect(state.vaultGasLimits.redeem).toBe(NEW_REDEEM_GAS_LIMIT);
-    expect(state.vaultTronFeeLimits).toEqual(NEW_TRON_FEE_LIMITS);
   });
 
   it("is repeatable: the fee envelope tracks the market, unlike one-shot initialise", async () => {
@@ -7039,56 +6787,6 @@ describe("setGasParams", () => {
     ["a zero supply gas limit", { supplyGasLimit: 0n }, /Gas limit must be positive/],
     ["a zero redeem gas limit", { redeemGasLimit: 0n }, /Gas limit must be positive/],
     ["a zero fee cap", { maxFeePerGas: 0n }, /maxFeePerGas must be positive/],
-    [
-      "a zero Tron withdraw fee limit",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, withdraw: 0n } },
-      /Tron fee limit must be positive/,
-    ],
-    [
-      "a zero Tron approve fee limit",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, approve: 0n } },
-      /Tron fee limit must be positive/,
-    ],
-    [
-      "a zero Tron swap fee limit",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, swap: 0n } },
-      /Tron fee limit must be positive/,
-    ],
-    [
-      "a zero Tron supply fee limit",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, supply: 0n } },
-      /Tron fee limit must be positive/,
-    ],
-    [
-      "a zero Tron redeem fee limit",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, redeem: 0n } },
-      /Tron fee limit must be positive/,
-    ],
-    [
-      "a Tron withdraw fee limit past int64",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, withdraw: 2n ** 63n } },
-      /Tron fee limit exceeds int64/,
-    ],
-    [
-      "a Tron approve fee limit past int64",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, approve: 2n ** 63n } },
-      /Tron fee limit exceeds int64/,
-    ],
-    [
-      "a Tron swap fee limit past int64",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, swap: 2n ** 63n } },
-      /Tron fee limit exceeds int64/,
-    ],
-    [
-      "a Tron supply fee limit past int64",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, supply: 2n ** 63n } },
-      /Tron fee limit exceeds int64/,
-    ],
-    [
-      "a Tron redeem fee limit past int64",
-      { tronFeeLimits: { ...NEW_TRON_FEE_LIMITS, redeem: 2n ** 63n } },
-      /Tron fee limit exceeds int64/,
-    ],
     [
       "a tip above the cap",
       { maxFeePerGas: 1_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n },
