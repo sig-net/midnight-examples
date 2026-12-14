@@ -36,7 +36,8 @@
 # - TRON_RPC_URL
 #   - HTTP API base URL of a Tron node, which can carry its API key. The
 #     configure reads the latest block from it as the start height initialise
-#     seals. Required unless TRON_START_HEIGHT is set
+#     seals, and asks it for the lend share token's asset(). Required unless
+#     TRON_START_HEIGHT is set and no lend pair is named
 #   - example: https://nile.trongrid.io
 #
 # vars:
@@ -58,9 +59,11 @@
 #   - example: 61234567
 # - TRON_USDT_ADDRESS (optional)
 #   - the Tron USDT contract sealed at initialise, whose executed transfer
-#     the vault reads as a success whatever it returns. Unset, the network's
-#     known USDT (Nile USDT on preprod, USDT on mainnet), else the zero
-#     address, which refuses a known USDT in TRON_ALLOWED_TOKENS
+#     the vault reads as a success whatever it returns. On preprod and
+#     mainnet the network's known USDT (Nile USDT, USDT) is sealed, and a set
+#     value that differs from it, the zero address included, is refused.
+#     Elsewhere this value, else the zero address, which refuses a known USDT
+#     in TRON_ALLOWED_TOKENS
 #   - example: TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf (base58, or 20-byte hex)
 # - TRON_ALLOWED_TOKENS (optional)
 #   - comma-separated TRC-20s the deployer lists. Unset, no token is listed
@@ -91,11 +94,14 @@
 #   - example: 100000000
 # - TRON_LEND_UNDERLYING / TRON_LEND_SHARE_TOKEN / TRON_LEND_MIN_SUPPLY (optional)
 #   - the lend pair, a listed underlying and its listed ERC-4626 share token,
-#     with the smallest supply in underlying coin units. Set all three or none
+#     with the smallest supply in underlying coin units. Set all three or none.
+#     The configure reads the share token's asset() from TRON_RPC_URL and
+#     refuses the pair unless it returns TRON_LEND_UNDERLYING
 #   - example: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t / TXejU9jmd1ooQyY3Zmpo15yN7MjSFYUESg / 1000000
 # - TRON_SUNSWAP_ROUTER (optional)
-#   - the SunSwap V3 router every Tron swap calls. Unset, the network's known
-#     router (Nile on preprod, mainnet on mainnet), else none is pinned
+#   - the SunSwap V3 router every Tron swap calls. On preprod and mainnet the
+#     network's known router (Nile, mainnet) is pinned, and a set value that
+#     differs from it is refused. Elsewhere this value, else none is pinned
 #   - example: TFkswj6rUfK3cQtFGzungCkNXxD2UCpEVD (base58, or 20-byte hex)
 # - MIDNIGHT_NODE_URL / MIDNIGHT_NODE_INDEXER_URL (optional)
 #   - endpoint overrides, defaulting to the SDK's per-network endpoints

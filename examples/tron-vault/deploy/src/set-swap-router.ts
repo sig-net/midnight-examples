@@ -18,7 +18,7 @@ import {
 } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
-import { tronAddressVariableBytes } from "./vault-targets.ts";
+import { resolveNetworkPinnedAddress } from "./vault-targets.ts";
 
 /** What a {@link setSwapRouterOnVaultContract} or {@link setSwapRouterOnVault} call did. */
 export enum SetSwapRouterOutcome {
@@ -132,14 +132,14 @@ export function swapRouterOutcomeFor(
  * Resolve the SunSwap V3 SwapRouter the vault's Tron swaps call.
  *
  * @param env - The environment to read `TRON_SUNSWAP_ROUTER` and `NETWORK_ID` from.
- * @returns The router in its 20-byte form as lowercased 0x hex: `TRON_SUNSWAP_ROUTER` when set,
- *   else the network's known router (Nile on preprod, mainnet on mainnet), else the zero address.
- * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address.
+ * @returns The router in its 20-byte form as lowercased 0x hex, as
+ *   {@link resolveNetworkPinnedAddress} resolves it against the network's known router (Nile on
+ *   preprod, mainnet on mainnet).
+ * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address, or
+ *   differs from the known router on a network that has one.
  */
 export function resolveSwapRouter(env: Record<string, string | undefined>): string {
-  const value = envOrUndefined(env, "TRON_SUNSWAP_ROUTER") ?? KNOWN_SWAP_ROUTER[getNetworkId(env)];
-  if (!value) return `0x${"00".repeat(20)}`;
-  return `0x${bytesToHex(tronAddressVariableBytes("TRON_SUNSWAP_ROUTER", value))}`;
+  return resolveNetworkPinnedAddress(env, "TRON_SUNSWAP_ROUTER", KNOWN_SWAP_ROUTER);
 }
 
 const KNOWN_SWAP_ROUTER: Partial<Record<NetworkId, string>> = {

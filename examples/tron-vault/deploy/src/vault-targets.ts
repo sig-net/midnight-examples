@@ -81,7 +81,13 @@ interface TronNowBlock {
   readonly block_header?: { readonly raw_data?: { readonly number?: number } };
 }
 
-function stripTrailingSlashes(url: string): string {
+/**
+ * Drop the trailing slashes of a Tron node URL, so an API path appends to it.
+ *
+ * @param url - The node's HTTP API base URL.
+ * @returns The URL without trailing slashes.
+ */
+export function stripTrailingSlashes(url: string): string {
   let stripped = url;
   while (stripped.endsWith("/")) {
     stripped = stripped.slice(0, -1);
@@ -243,15 +249,48 @@ const KNOWN_USDT: Partial<Record<NetworkId, string>> = {
  * vault reads as a success whatever it returned.
  *
  * @param env - The environment to read `TRON_USDT_ADDRESS` and `NETWORK_ID` from.
- * @returns The USDT contract in its 20-byte form as lowercased 0x hex: `TRON_USDT_ADDRESS` when
- *   set, else the network's known USDT (Nile on preprod, mainnet USDT on mainnet), else the zero
- *   address.
- * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address.
+ * @returns The USDT contract in its 20-byte form as lowercased 0x hex, as
+ *   {@link resolveNetworkPinnedAddress} resolves it against the network's known USDT (Nile on
+ *   preprod, mainnet USDT on mainnet).
+ * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address, or
+ *   differs from the known USDT on a network that has one.
  */
 export function resolveUsdtAddress(env: Record<string, string | undefined>): string {
-  const value = envOrUndefined(env, "TRON_USDT_ADDRESS") ?? KNOWN_USDT[getNetworkId(env)];
-  if (!value) return `0x${"00".repeat(20)}`;
-  return `0x${bytesToHex(tronAddressVariableBytes("TRON_USDT_ADDRESS", value))}`;
+  return resolveNetworkPinnedAddress(env, "TRON_USDT_ADDRESS", KNOWN_USDT);
+}
+
+/**
+ * Resolve a Tron contract that a deployed network pins and a local or preview run names in the
+ * environment.
+ *
+ * @param env - The environment to read `name` and `NETWORK_ID` from.
+ * @param name - The variable that names the contract.
+ * @param known - The contract each network pins, base58.
+ * @returns The contract in its 20-byte form as lowercased 0x hex: the network's known contract
+ *   when it has one, else the variable's value, else the zero address.
+ * @throws {Error} If the value is neither a base58 Tron address nor a 20-byte hex address, or the
+ *   network has a known contract and the value resolves to other bytes, naming the variable, the
+ *   network, the value and the known contract.
+ */
+export function resolveNetworkPinnedAddress(
+  env: Record<string, string | undefined>,
+  name: string,
+  known: Partial<Record<NetworkId, string>>,
+): string {
+  const value = envOrUndefined(env, name);
+  const given =
+    value === undefined ? undefined : `0x${bytesToHex(tronAddressVariableBytes(name, value))}`;
+  const network = getNetworkId(env);
+  const pinned = known[network];
+  if (pinned === undefined) return given ?? `0x${"00".repeat(20)}`;
+  const pinnedAddress = address20Hex(pinned);
+  if (given !== undefined && given !== pinnedAddress) {
+    throw new Error(
+      `${name} holds "${String(value)}", but ${network} pins it to ${pinned} ` +
+        `(${pinnedAddress}): unset ${name}, or set it to that address.`,
+    );
+  }
+  return pinnedAddress;
 }
 
 /**

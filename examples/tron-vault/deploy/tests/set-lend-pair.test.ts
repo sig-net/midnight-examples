@@ -1,10 +1,17 @@
-// How the TRON_LEND_* variables resolve into the pair setLendPair records. Offline: resolution
-// only parses the environment.
+// How the TRON_LEND_* variables resolve into the pair setLendPair records, and the check of the
+// share token's asset. Offline: every Tron node answer is a stubbed fetch.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { addAllowedTokensToVault } from "../src/add-allowed-tokens.ts";
-import { assertLendPairListed, type LendPair, resolveLendPair } from "../src/set-lend-pair.ts";
+import {
+  assertLendPairListed,
+  assertLendShareTokenAsset,
+  type LendPair,
+  resolveLendPair,
+  setLendPairOnVault,
+  SetLendPairOutcome,
+} from "../src/set-lend-pair.ts";
 import type { TokenListing } from "../src/vault-targets.ts";
 
 const USDT_BASE58 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
@@ -194,5 +201,132 @@ describe("addAllowedTokensToVault", () => {
         MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32),
       }),
     ).rejects.toThrow(`TRON_TOKEN_FACTORS must name TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}`);
+  });
+});
+
+describe("assertLendShareTokenAsset", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const PAIR: LendPair = {
+    underlying: USDT_HEX,
+    shareToken: SHARE_TOKEN,
+    minSupply: 1_000_000n,
+    shareFactor: SHARE_FACTOR,
+  };
+  const RPC_ENV = { TRON_RPC_URL: "https://tron.example:8443/v1/PLANTED-KEY/" } as const;
+  const UNDERLYING_WORD = `${"00".repeat(12)}${USDT_HEX.slice(2)}`;
+
+  it("accepts a share token's asset that is the underlying, asking the node for asset()", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ constant_result: [UNDERLYING_WORD.toUpperCase()] }));
+    await expect(assertLendShareTokenAsset(RPC_ENV, PAIR)).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://tron.example:8443/v1/PLANTED-KEY/wallet/triggerconstantcontract",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          owner_address: `41${SHARE_TOKEN.slice(2)}`,
+          contract_address: `41${SHARE_TOKEN.slice(2)}`,
+          function_selector: "asset()",
+          parameter: "",
+        }),
+      }),
+    );
+  });
+
+  /** A Tron node answer the check refuses, and the refusal. */
+  interface AnsweredCase {
+    readonly name: string;
+    readonly answer: Response;
+    readonly error: string;
+  }
+
+  const ANSWERED: readonly AnsweredCase[] = [
+    {
+      name: "another address",
+      answer: Response.json({ constant_result: [`${"00".repeat(12)}${"cc".repeat(20)}`] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() is 0x${"cc".repeat(20)}, not TRON_LEND_UNDERLYING ${USDT_HEX}`,
+    },
+    {
+      name: "the empty result of a token with no asset()",
+      answer: Response.json({ result: { result: true }, constant_result: [""] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
+    },
+    {
+      name: "no result",
+      answer: Response.json({ result: { code: "OTHER_ERROR" } }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
+    },
+    {
+      name: "a result longer than one word",
+      answer: Response.json({ constant_result: [`${UNDERLYING_WORD}${"00".repeat(32)}`] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
+    },
+    {
+      name: "an HTTP error",
+      answer: new Response("", { status: 503 }),
+      error: "TRON_RPC_URL (https://tron.example:8443) is not answering",
+    },
+  ];
+
+  it.each(ANSWERED)(
+    "refuses a share token's asset answered with $name",
+    async ({ answer, error }) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(answer);
+      await expect(assertLendShareTokenAsset(RPC_ENV, PAIR)).rejects.toThrow(error);
+    },
+  );
+
+  it("refuses a share token's asset a silent node cannot give, naming only its origin", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+    const error = await assertLendShareTokenAsset(RPC_ENV, PAIR).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("TRON_RPC_URL (https://tron.example:8443)");
+    expect((error as Error).message).not.toContain("PLANTED-KEY");
+  });
+
+  it.each([
+    { name: "unset", env: {}, error: /^TRON_RPC_URL is required to read TRON_LEND_SHARE_TOKEN/ },
+    { name: "blank", env: { TRON_RPC_URL: " " }, error: /^TRON_RPC_URL is required/ },
+    {
+      name: "not a URL",
+      env: { TRON_RPC_URL: "PLANTED-KEY" },
+      error: /^TRON_RPC_URL is not a URL/,
+    },
+  ])("refuses a share token's asset with TRON_RPC_URL $name", async ({ env, error }) => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await expect(assertLendShareTokenAsset(env, PAIR)).rejects.toThrow(error);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("setLendPairOnVault", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("asks no node for a share token's asset when no pair is named", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await expect(
+      setLendPairOnVault({ MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32) }),
+    ).resolves.toBe(SetLendPairOutcome.NotConfigured);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a share token's asset that is not the underlying, before any wallet", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ constant_result: [`${"00".repeat(12)}${"cc".repeat(20)}`] }),
+    );
+    await expect(
+      setLendPairOnVault({
+        ...VALID_ENV,
+        TRON_RPC_URL: "https://tron.example",
+        MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32),
+      }),
+    ).rejects.toThrow(`TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() is 0x${"cc".repeat(20)}`);
   });
 });
