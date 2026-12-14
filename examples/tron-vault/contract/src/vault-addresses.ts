@@ -4,8 +4,8 @@ import { type DeployedNetwork, MidnightNetwork } from "@sig-net/midnight";
 // so each row keeps the form `[MidnightNetwork.<Member>]: "<hex>"`, and an empty string means
 // the network has no published vault.
 const vaultContractAddresses: Record<DeployedNetwork, string> = {
-  [MidnightNetwork.Preview]: "",
-  [MidnightNetwork.Preprod]: "",
+  [MidnightNetwork.Preview]: "09f30efd2e5d2185bcb8e2354c6ce03db30a64135ba727f58f81d6e9748b4a5e",
+  [MidnightNetwork.Preprod]: "8d9418264f250ef3e7a6639c53e2f6d42a2d7093c5b6e147bec98da684fbe7ad",
   [MidnightNetwork.Mainnet]: "",
 };
 
