@@ -21,7 +21,8 @@ import { resolveTokenFeesFor } from "./fee-config.ts";
  * @param env - The environment to read `TRON_START_HEIGHT` and `TRON_RPC_URL` from.
  * @returns `TRON_START_HEIGHT` when set, else the latest block `TRON_RPC_URL` reports.
  * @throws {Error} If `TRON_START_HEIGHT` is malformed, neither variable is set, or
- *   `TRON_RPC_URL` is not a URL or does not answer, naming only the URL's origin.
+ *   `TRON_RPC_URL` is not a URL, fails {@link assertTronNodeChain} or does not answer, naming
+ *   only the URL's origin.
  */
 export async function resolveTronStartHeight(
   env: Record<string, string | undefined>,
@@ -43,6 +44,7 @@ export async function resolveTronStartHeight(
   if (!URL.canParse(rpcUrl)) {
     throw new Error("TRON_RPC_URL is not a URL, so the Tron start height cannot be read");
   }
+  await assertTronNodeChain(env, rpcUrl);
   try {
     return await getTronBlockNumber(rpcUrl);
   } catch (error) {
@@ -237,6 +239,65 @@ export function resolveTokenListings(env: Record<string, string | undefined>): T
     }
   }
   return listings;
+}
+
+// Block 0's id on each network's Tron chain, as `/wallet/getblockbynum` answers it.
+const KNOWN_TRON_GENESIS_BLOCK_ID: Partial<Record<NetworkId, string>> = {
+  [MidnightNetwork.Preprod]: "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+  [MidnightNetwork.Mainnet]: "00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc",
+};
+
+/**
+ * Refuse a Tron node that is not on the Tron chain of the network `NETWORK_ID` names (Nile on
+ * preprod, Tron mainnet on mainnet), by its block 0 id. A network with no known chain asks
+ * nothing.
+ *
+ * @param env - The environment to read `NETWORK_ID` from.
+ * @param rpcUrl - The node's HTTP API base URL, from `TRON_RPC_URL`.
+ * @throws {Error} If the node does not answer or answers another block 0 id, naming only the
+ *   URL's origin.
+ */
+export async function assertTronNodeChain(
+  env: Record<string, string | undefined>,
+  rpcUrl: string,
+): Promise<void> {
+  const network = getNetworkId(env);
+  const genesisBlockId = KNOWN_TRON_GENESIS_BLOCK_ID[network];
+  if (genesisBlockId === undefined) return;
+  // The origin alone: an RPC URL can carry its API key in the path or the query.
+  const node = `TRON_RPC_URL (${new URL(rpcUrl).origin})`;
+  let blockId: string | undefined;
+  try {
+    blockId = await getTronGenesisBlockId(rpcUrl);
+  } catch (error) {
+    throw new Error(`${node} is not answering, so its Tron chain cannot be proven ${network}'s`, {
+      cause: error,
+    });
+  }
+  if (blockId?.toLowerCase() !== genesisBlockId) {
+    throw new Error(
+      `${node} answers block 0 as ${blockId ?? "nothing"}, but ${network}'s Tron chain starts ` +
+        `at ${genesisBlockId}: point TRON_RPC_URL at a node of that chain.`,
+    );
+  }
+}
+
+async function getTronGenesisBlockId(rpcUrl: string): Promise<string | undefined> {
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/wallet/getblockbynum`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ num: 0 }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Tron getblockbynum answered HTTP ${String(response.status)}`);
+  }
+  const block = (await response.json()) as TronBlock | null;
+  return typeof block?.blockID === "string" ? block.blockID : undefined;
+}
+
+interface TronBlock {
+  readonly blockID?: string;
 }
 
 const KNOWN_USDT: Partial<Record<NetworkId, string>> = {

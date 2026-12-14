@@ -13,6 +13,7 @@ import {
 
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
 import {
+  assertTronNodeChain,
   resolveTokenFactors,
   stripTrailingSlashes,
   type TokenListings,
@@ -244,11 +245,12 @@ export function assertLendPairListed(pair: LendPair, listings: TokenListings): v
  * Refuse a pair whose share token, asked through `TRON_RPC_URL`, does not answer ERC-4626
  * `asset()` with the pair's underlying.
  *
- * @param env - The environment to read `TRON_RPC_URL` from.
+ * @param env - The environment to read `TRON_RPC_URL` and `NETWORK_ID` from.
  * @param pair - The pair the environment names, from {@link resolveLendPair}.
- * @throws {Error} If `TRON_RPC_URL` is unset or not a URL, the node does not answer (naming only
- *   the URL's origin), the answer holds no 32-byte word, or the word's address is not
- *   `pair.underlying`.
+ * @throws {Error} If `TRON_RPC_URL` is unset or not a URL, the node fails
+ *   {@link assertTronNodeChain} or does not answer (naming only the URL's origin), the answer
+ *   carries a `result.code` or `result.message`, it holds anything but one 32-byte word with
+ *   twelve zero upper bytes, or the word's address is not `pair.underlying`.
  */
 export async function assertLendShareTokenAsset(
   env: Record<string, string | undefined>,
@@ -265,7 +267,8 @@ export async function assertLendShareTokenAsset(
   if (!URL.canParse(rpcUrl)) {
     throw new Error(`TRON_RPC_URL is not a URL, so ${subject} cannot be read`);
   }
-  let answer: TronConstantCallAnswer;
+  await assertTronNodeChain(env, rpcUrl);
+  let answer: TronConstantCallAnswer | null;
   try {
     answer = await callShareTokenAsset(rpcUrl, pair.shareToken);
   } catch (error) {
@@ -275,12 +278,20 @@ export async function assertLendShareTokenAsset(
       { cause: error },
     );
   }
-  const word = answer.constant_result?.[0];
-  if (word === undefined || !/^[0-9a-fA-F]{64}$/.test(word)) {
+  const notErc4626 =
+    `so it is not an ERC-4626 over TRON_LEND_UNDERLYING ${pair.underlying}: ` +
+    "the pair is left unset.";
+  const failure = answer?.result;
+  if (failure?.code !== undefined || failure?.message !== undefined) {
     throw new Error(
-      `${subject} returned no 32-byte word, so it is not an ERC-4626 over TRON_LEND_UNDERLYING ` +
-        `${pair.underlying}: the pair is left unset.`,
+      `${subject} was answered with an error (${failure.code ?? "no code"}), ${notErc4626}`,
     );
+  }
+  const words = answer?.constant_result;
+  const word = words?.length === 1 ? words[0] : undefined;
+  // An address is an ABI word whose upper 12 bytes are zero.
+  if (typeof word !== "string" || !/^(?:00){12}[0-9a-fA-F]{40}$/.test(word)) {
+    throw new Error(`${subject} returned no 32-byte address word, ${notErc4626}`);
   }
   const asset = `0x${word.slice(24).toLowerCase()}`;
   if (asset !== pair.underlying) {
@@ -294,12 +305,13 @@ const ERC4626_ASSET_SIGNATURE = "asset()";
 
 interface TronConstantCallAnswer {
   readonly constant_result?: readonly string[];
+  readonly result?: { readonly code?: string; readonly message?: string };
 }
 
 async function callShareTokenAsset(
   rpcUrl: string,
   shareToken: string,
-): Promise<TronConstantCallAnswer> {
+): Promise<TronConstantCallAnswer | null> {
   // The node refuses a constant call that names no owner_address, so the share token stands in.
   const tronHex = `41${shareToken.slice(2)}`;
   const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/wallet/triggerconstantcontract`, {
@@ -316,5 +328,5 @@ async function callShareTokenAsset(
   if (!response.ok) {
     throw new Error(`Tron triggerconstantcontract answered HTTP ${String(response.status)}`);
   }
-  return (await response.json()) as TronConstantCallAnswer;
+  return (await response.json()) as TronConstantCallAnswer | null;
 }

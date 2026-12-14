@@ -36,8 +36,11 @@
 # - TRON_RPC_URL
 #   - HTTP API base URL of a Tron node, which can carry its API key. The
 #     configure reads the latest block from it as the start height initialise
-#     seals, and asks it for the lend share token's asset(). Required unless
-#     TRON_START_HEIGHT is set and no lend pair is named
+#     seals, and asks it for the lend share token's asset(). Before either,
+#     the node's block 0 must be the genesis block of the network's Tron
+#     chain (Nile on preprod, Tron mainnet on mainnet), or the run stops
+#     before any wallet opens. Required unless TRON_START_HEIGHT is set and
+#     no lend pair is named
 #   - example: https://nile.trongrid.io
 #
 # vars:

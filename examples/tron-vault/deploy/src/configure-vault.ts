@@ -94,7 +94,8 @@ export interface VaultConfiguration {
  *   height read from the chain is read once.
  * @throws {Error} If an input is missing or malformed, a known USDT is allowed while none is
  *   sealed, `VAULT_TOKEN_FEES` or the lend pair names a TRC-20 `TRON_ALLOWED_TOKENS` leaves out,
- *   or the lend share token's asset is not the underlying (see
+ *   `TRON_RPC_URL` is read and is not a node of the network's Tron chain (see
+ *   `assertTronNodeChain`), or the lend share token's asset is not the underlying (see
  *   {@link assertLendShareTokenAsset}): each error names its variable.
  */
 export async function assertVaultConfigurationInputs(

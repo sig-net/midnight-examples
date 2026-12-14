@@ -217,6 +217,7 @@ describe("assertLendShareTokenAsset", () => {
   };
   const RPC_ENV = { TRON_RPC_URL: "https://tron.example:8443/v1/PLANTED-KEY/" } as const;
   const UNDERLYING_WORD = `${"00".repeat(12)}${USDT_HEX.slice(2)}`;
+  const NILE_GENESIS_BLOCK_ID = "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc";
 
   it("accepts a share token's asset that is the underlying, asking the node for asset()", async () => {
     const fetch = vi
@@ -253,22 +254,58 @@ describe("assertLendShareTokenAsset", () => {
     {
       name: "the empty result of a token with no asset()",
       answer: Response.json({ result: { result: true }, constant_result: [""] }),
-      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
-    },
-    {
-      name: "no result",
-      answer: Response.json({ result: { code: "OTHER_ERROR" } }),
-      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
     },
     {
       name: "a result longer than one word",
       answer: Response.json({ constant_result: [`${UNDERLYING_WORD}${"00".repeat(32)}`] }),
-      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte word`,
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
     },
     {
-      name: "an HTTP error",
-      answer: new Response("", { status: 503 }),
-      error: "TRON_RPC_URL (https://tron.example:8443) is not answering",
+      name: "a word with dirty upper bytes",
+      answer: Response.json({ constant_result: [`${"ff".repeat(12)}${USDT_HEX.slice(2)}`] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
+    },
+    {
+      name: "a word whose twelfth upper byte is 41",
+      answer: Response.json({ constant_result: [`${"00".repeat(11)}41${USDT_HEX.slice(2)}`] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
+    },
+    {
+      name: "two words",
+      answer: Response.json({ constant_result: [UNDERLYING_WORD, UNDERLYING_WORD] }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
+    },
+    {
+      name: "a null body",
+      answer: Response.json(null),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() returned no 32-byte address word`,
+    },
+    {
+      name: "an error code and no result",
+      answer: Response.json({ result: { code: "OTHER_ERROR" } }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() was answered with an error (OTHER_ERROR)`,
+    },
+    {
+      name: "an error code beside a good word",
+      answer: Response.json({
+        result: { code: "CONTRACT_VALIDATE_ERROR" },
+        constant_result: [UNDERLYING_WORD],
+      }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() was answered with an error (CONTRACT_VALIDATE_ERROR)`,
+    },
+    {
+      name: "a revert message beside a good word",
+      answer: Response.json({
+        result: { message: "REVERT opcode executed" },
+        constant_result: [UNDERLYING_WORD],
+      }),
+      error: `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() was answered with an error (no code)`,
+    },
+    {
+      name: "an HTTP error carrying a good word",
+      answer: Response.json({ constant_result: [UNDERLYING_WORD] }, { status: 503 }),
+      error: `TRON_RPC_URL (https://tron.example:8443) is not answering, so TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() cannot be read`,
     },
   ];
 
@@ -279,6 +316,30 @@ describe("assertLendShareTokenAsset", () => {
       await expect(assertLendShareTokenAsset(RPC_ENV, PAIR)).rejects.toThrow(error);
     },
   );
+
+  it("proves the Tron node's chain on preprod before asking the share token's asset", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ blockID: NILE_GENESIS_BLOCK_ID }))
+      .mockResolvedValueOnce(Response.json({ constant_result: [UNDERLYING_WORD] }));
+    await expect(
+      assertLendShareTokenAsset({ ...RPC_ENV, NETWORK_ID: "preprod" }, PAIR),
+    ).resolves.toBeUndefined();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://tron.example:8443/v1/PLANTED-KEY/wallet/getblockbynum",
+      "https://tron.example:8443/v1/PLANTED-KEY/wallet/triggerconstantcontract",
+    ]);
+  });
+
+  it("refuses a share token's asset from another Tron node's chain on preprod, asking no asset()", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ blockID: `0000000000000000${"ab".repeat(24)}` }));
+    await expect(
+      assertLendShareTokenAsset({ ...RPC_ENV, NETWORK_ID: "preprod" }, PAIR),
+    ).rejects.toThrow(`but preprod's Tron chain starts at ${NILE_GENESIS_BLOCK_ID}`);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
 
   it("refuses a share token's asset a silent node cannot give, naming only its origin", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
@@ -315,6 +376,20 @@ describe("setLendPairOnVault", () => {
       setLendPairOnVault({ MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32) }),
     ).resolves.toBe(SetLendPairOutcome.NotConfigured);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a local Tron node's chain on preprod, before any wallet", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ blockID: `0000000000000000${"ab".repeat(24)}` }),
+    );
+    await expect(
+      setLendPairOnVault({
+        ...VALID_ENV,
+        NETWORK_ID: "preprod",
+        TRON_RPC_URL: "http://127.0.0.1:9090",
+        MIDNIGHT_VAULT_CONTRACT_ADDRESS: "00".repeat(32),
+      }),
+    ).rejects.toThrow("TRON_RPC_URL (http://127.0.0.1:9090) answers block 0 as");
   });
 
   it("refuses a share token's asset that is not the underlying, before any wallet", async () => {
