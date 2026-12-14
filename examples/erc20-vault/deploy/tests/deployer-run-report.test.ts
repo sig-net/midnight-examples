@@ -37,14 +37,22 @@ describe("deployerRunSettingsTable", () => {
       expected: { VAULT_TOKEN_FEES: { value: "(none)", source: DeploySettingSource.Default } },
     },
     {
-      name: "a URL, whose query values are masked",
-      env: { ...LOCAL_ENV, EVM_RPC_URL: "https://rpc.example/?key=secret" },
-      vaultSettings: { EVM_RPC_URL: "https://rpc.example/?key=secret" },
+      name: "a URL, cut to its origin",
+      env: { ...LOCAL_ENV, EVM_RPC_URL: "https://rpc.example/v1/apikey?key=secret" },
+      vaultSettings: { EVM_RPC_URL: "https://rpc.example/v1/apikey?key=secret" },
       expected: {
         EVM_RPC_URL: {
-          value: "https://rpc.example/?key=REDACTED",
+          value: "https://rpc.example",
           source: DeploySettingSource.Environment,
         },
+      },
+    },
+    {
+      name: "a URL that does not parse, shown as redacted",
+      env: { ...LOCAL_ENV, EVM_RPC_URL: "rpc.example/apikey" },
+      vaultSettings: { EVM_RPC_URL: "rpc.example/apikey" },
+      expected: {
+        EVM_RPC_URL: { value: "<redacted URL>", source: DeploySettingSource.Environment },
       },
     },
   ])("tabulates $name", ({ env, vaultSettings, expected }) => {

@@ -1,6 +1,9 @@
 # Local development stack for the examples' integration tests: Midnight (node +
-# indexer + proof server), a local EVM dev chain, and the fakenet MPC
-# responder. Start with `docker compose up -d`.
+# indexer + proof server), a local EVM dev chain, a local Tron dev chain, and the
+# fakenet MPC responder. `docker compose up -d` starts the Midnight services
+# alone, and each chain an example targets joins through its profile:
+# erc20-vault's stack is `docker compose --profile evm up -d`, tron-vault's
+# `docker compose --profile tron up -d`.
 #
 # The three midnight image tags are a MATCHED SET on the ledger-9 line: the
 # release set Midnight mainnet runs (node 2.1.101, indexer 4.4.101, proof
@@ -74,6 +77,7 @@ services:
     # forks but every state read returns empty).
     container_name: 'local-evm'
     image: 'ghcr.io/foundry-rs/foundry:v1.5.1'
+    profiles: ['evm']
     entrypoint: ['sh', '-c']
     command:
       # Forked: inherit Sepolia's chain id (11155111) so real-token semantics hold; the suites
@@ -88,6 +92,15 @@ services:
         ${SEPOLIA_FORK_BLOCK:+--fork-block-number ${SEPOLIA_FORK_BLOCK}}
     ports:
       - '127.0.0.1:8545:8545'
+
+  tron:
+    container_name: 'local-tron'
+    image: 'tronbox/tre:2.0.0'
+    profiles: ['tron']
+    environment:
+      useDefaultPrivateKey: 'true'
+    ports:
+      - '127.0.0.1:9090:9090'
 
   fakenet:
     # The MPC fakenet responder (sig-net/solana-signet-program, fakenet-signer
@@ -104,7 +117,7 @@ services:
     # service. Manual equivalent (and the FAKENET_MANAGED=0 path):
     #   docker compose --profile fakenet up -d --force-recreate fakenet
     container_name: 'fakenet-responder'
-    image: 'ghcr.io/sig-net/fakenet:0.43.0'
+    image: '${FAKENET_IMAGE:-ghcr.io/sig-net/fakenet:0.47.0}'
     profiles: ['fakenet']
     depends_on:
       indexer:
@@ -113,6 +126,10 @@ services:
         condition: service_started
       evm:
         condition: service_started
+        required: false
+      tron:
+        condition: service_started
+        required: false
     extra_hosts: # To let the container reach services on the HOST (e.g. a hardhat node)
       - 'host.docker.internal:host-gateway'
     # The responder's output cache simulation: the exact bytes of every
@@ -127,6 +144,7 @@ services:
       # Container-side twin of the tests' EVM RPC endpoint — both must point
       # at the SAME chain.
       EVM_RPC_URL: '${FAKENET_EVM_RPC_URL:-http://evm:8545}'
+      TRON_RPC_URL: '${FAKENET_TRON_RPC_URL:-http://tron:9090}'
       MIDNIGHT_NETWORK_ID: '${MIDNIGHT_NETWORK_ID:-undeployed}'
       MIDNIGHT_INDEXER_URL: '${MIDNIGHT_INDEXER_URL:-http://indexer:8088/api/v4/graphql}'
       MIDNIGHT_INDEXER_WS_URL: '${MIDNIGHT_INDEXER_WS_URL:-ws://indexer:8088/api/v4/graphql/ws}'
