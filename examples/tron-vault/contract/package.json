@@ -1,18 +1,40 @@
 {
   "name": "@sig-net/midnight-examples-tron-vault-contract",
   "version": "0.1.0",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sig-net/midnight-examples",
+    "directory": "examples/tron-vault/contract"
+  },
   "type": "module",
   "description": "The Tron vault Compact contract, which keys each request by its request id, and the per-network table of its published addresses. src/index.ts is the curated export surface.",
+  "//exports": "Local dev consumes raw TS source and the compiler output under src/managed. `publishConfig.exports` below swaps both to the emitted ./dist at publish time, where prepack copies the shippable managed/ parts.",
   "exports": {
     ".": "./src/index.ts",
     "./managed/*": "./src/managed/*"
   },
+  "files": [
+    "dist",
+    "src/*.compact"
+  ],
   "scripts": {
     "compile": "COMPACT_PATH=../../../node_modules compact compile --skip-zk src/tron-vault.compact src/managed/tron-vault && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
     "compile:zk": "COMPACT_PATH=../../../node_modules compact compile src/tron-vault.compact src/managed/tron-vault && ln -sfn ../../../../../node_modules/@sig-net/midnight-signer/dist/managed src/managed/SignetSigner",
     "build": "tsc -p tsconfig.json",
+    "prepack": "ls src/managed/tron-vault/keys/*.prover >/dev/null 2>&1 || { echo 'tron-vault-contract prepack: no prover keys in src/managed/tron-vault/keys, run `yarn compile:zk` first (compile uses --skip-zk)' >&2; exit 1; } && rm -rf dist && tsc -p tsconfig.build.json && mkdir -p dist/managed/tron-vault && cp -R src/managed/tron-vault/contract src/managed/tron-vault/compiler src/managed/tron-vault/zkir dist/managed/tron-vault/ && mkdir -p dist/managed/tron-vault/keys && cp src/managed/tron-vault/keys/*.verifier dist/managed/tron-vault/keys/ && mkdir -p dist/managed/SignetSigner && cp -R src/managed/SignetSigner/contract dist/managed/SignetSigner/",
     "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./managed/*": "./dist/managed/*"
+    }
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0",

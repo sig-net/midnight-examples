@@ -75,21 +75,22 @@ any instinct carried in from product-repo conventions.
   thing separating an example from a product package: never drop it, and never
   clear `"private"` without meaning to publish into the SDK's scope. Anything
   else worth publishing graduates to the protocol repo's SDK packages.
-  The one package published today is
-  `@sig-net/midnight-examples-erc20-vault-contract`, for downstream applications
-  that combine many chains. It alone drops `"private"` and carries `files`,
-  `publishConfig` and a `prepack`; every other member, `packages/lib` and
-  each example's `deploy` included, stays private and is consumed only inside this
-  workspace. A contract package ships no `*.prover`: keygen is deterministic
-  under the pinned toolchain (independent runs produce byte-identical keys), so
-  a consumer regenerates the prover keys locally and verifies them against the
-  `compiler/contract-manifest.json` the package ships, which pins every
-  artefact's size and sha256. The package ships that regeneration as its
-  `erc20-vault-zk-assets` bin (`src/bin/`, logic in `src/zk-assets/`, neither
-  reachable from the export surface): it compiles the shipped `.compact`
-  source with the pinned compiler, refuses anything that does not match the
-  manifest, and lays the vault's and the signet callee's trees out for a
-  fetch-based zk config provider.
+  Two packages are published, each example's contract package, for downstream
+  applications that combine many chains:
+  `@sig-net/midnight-examples-erc20-vault-contract` and
+  `@sig-net/midnight-examples-tron-vault-contract`. They alone drop `"private"`
+  and carry `files`, `publishConfig` and a `prepack`; every other member,
+  `packages/lib` and each example's `deploy` included, stays private and is
+  consumed only inside this workspace. A contract package ships no `*.prover`:
+  keygen is deterministic under the pinned toolchain (independent runs produce
+  byte-identical keys), so a consumer regenerates the prover keys locally and
+  verifies them against the `compiler/contract-manifest.json` the package
+  ships, which pins every artefact's size and sha256. The erc20-vault package
+  ships that regeneration as its `erc20-vault-zk-assets` bin (`src/bin/`, logic
+  in `src/zk-assets/`, neither reachable from the export surface): it compiles
+  the shipped `.compact` source with the pinned compiler, refuses anything that
+  does not match the manifest, and lays the vault's and the signet callee's
+  trees out for a fetch-based zk config provider.
 - **Intra-workspace deps are `"workspace:*"`, SDK deps a fixed npm version.** A
   private member names its siblings with `"workspace:*"`, which yarn resolves to
   the workspace copy whatever version the sibling carries (a bare `"*"` is a
@@ -97,7 +98,7 @@ any instinct carried in from product-repo conventions.
   satisfy, so yarn would fall through to npm and fail the install). It names
   `@sig-net/midnight` / `@sig-net/midnight-signer` as a plain npm version:
   never a `workspace:`, `link:`, `portal:` or `file:` reference back to the
-  protocol repo. The published contract package has no intra-workspace deps at
+  protocol repo. A published contract package has no intra-workspace deps at
   all (see the corollary below).
 - **The published package's version moves in lockstep with its example's release
   tag.** A release is tagged `<example-dir>-vX.Y.Z` (or `-vX.Y.Z-rc.N`) and the
@@ -142,8 +143,9 @@ exception for that specific case.
   pinned: install it with `compact update 0.36.0` (the exact version named
   in the README's prerequisites), and CI installs exactly that version. The
   toolchain pin lives in several places that move TOGETHER, in EVERY workflow
-  that installs the toolchain (`example-test.yaml`, `erc20-vault-publish.yml`
-  and `erc20-vault-deploy.yml` all do): each workflow's launcher URL
+  that installs the toolchain (`example-test.yaml`, and each example's
+  `<example-dir>-publish.yml` and `<example-dir>-deploy.yml` all do): each
+  workflow's launcher URL
   (`compact-v0.5.3`) and compiler zip
   URL, the SHA-256 checksums it verifies for those two downloads (recompute
   each from a fresh download of the new URL), the workflow cache keys, and the
@@ -164,7 +166,7 @@ exception for that specific case.
   No `dist/`, no `tsc --outDir`, no ts-node loaders, no copy steps. Tests run under
   vitest; entrypoints run under `tsx`. If you think you need a build step, stop and
   ask — a build step is a defect in this workspace, not a missing feature.
-  **The one exception is publishing:** the npm-published contract package
+  **The one exception is publishing:** an npm-published contract package
   additionally emits `dist/` via a `tsconfig.build.json`, ships `dist/` plus its
   `.compact` source (`files`), and swaps its entry to `dist/` through
   `publishConfig.exports` at pack time. The emit belongs to `prepack`, never to
