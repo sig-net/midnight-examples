@@ -497,11 +497,40 @@ its allowance over USDT, and supplies can start.
   kept. A fresh `timestamp` for every request avoids it. See
   [`docs/withdraw.md`](docs/withdraw.md).
 - A swap keeps its fee and floors its change, and a supply or redeem floors
-  what it mints to coin units. See [`docs/swap.md`](docs/swap.md) and
-  [`docs/lend.md`](docs/lend.md).
+  what it mints to coin units. See [Truncation](#truncation),
+  [`docs/swap.md`](docs/swap.md) and [`docs/lend.md`](docs/lend.md).
 - Fees and fee limits are fixed figures. A token's fees are in its coin units
   and the fee limits in sun, so a change in the price of a token, of TRX or of
   energy leaves them wrong until the deployer resets them.
+
+## Truncation
+
+A vault coin is a 64-bit number, which holds only 18.4 whole tokens of an
+18-decimal token counted in base units. A token's factor is what widens the
+range: one coin unit counts that many base units, so the coin is the token
+truncated to fewer decimals.
+
+Deposits and withdrawals move whole coin units and lose nothing. Truncation
+happens where Tron decides an amount: the change of a swap, the shares of a
+supply and the underlying of a redeem are each minted floored to coin units.
+The remainder, always less than one coin unit, stays in the vault's Tron
+account for good: no coin stands for it, so no circuit ever pays it out, to the
+user or to the operator.
+
+How much that is depends on the factor the operator lists the token at:
+
+| Token | Factor | One coin unit | Lost per floored mint | A coin holds up to |
+| --- | --- | --- | --- | --- |
+| USDT, 6 decimals | 1 | 0.000001 USDT | nothing | 18.4 trillion USDT |
+| jUSDTv2, 18 decimals | 10^12 | 0.000001 jUSDTv2 | under 0.000001 jUSDTv2 | 18.4 trillion jUSDTv2 |
+| jUSDTv2, 18 decimals | 10^18 | 1 jUSDTv2 | under 1 jUSDTv2 | far more than exists |
+
+The first two rows are the configuration the operator section works through: a
+user who supplies, redeems or swaps loses less than a millionth of a token each
+time, whatever the size of the request. The third shows a factor set too high,
+where the same actions lose up to a whole token. The rule for an operator is a
+factor that leaves the coin at least six decimals, and the factor is fixed at
+listing, since changing it would reprice every coin already minted.
 
 ## Linkability
 
