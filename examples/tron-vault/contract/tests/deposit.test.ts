@@ -84,7 +84,9 @@ describe("deposit round trip", () => {
     if (!isTronRequest(signEvent)) throw new Error("expected a Tron request");
     expect(requestIdHex(calculateRequestId(signEvent))).toBe(requestIdHex(requestId));
     expect(signEvent.txParamType).toBe(TxParamType.tronTriggerSmartContract);
-    expect(signEvent.path).toEqual(pureCircuits.userCommitment(SECRET_KEY));
+    expect(signEvent.path).toEqual(
+      pureCircuits.userCommitment(SECRET_KEY, { bytes: hexToBytes(VAULT_ADDRESS) }),
+    );
     expect(signEvent.keyVersion).toBe(MPC_KEY_VERSION);
     expect(signEvent.algo).toBe(MPCSignatureAlgorithm.ecdsa);
     expect(signEvent.signatureDest).toBe(MPCDestination.unused);

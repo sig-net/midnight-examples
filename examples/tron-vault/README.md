@@ -476,9 +476,9 @@ reuses or repeats across requests is what an observer can link.
 
 ### Secret keys
 
-A deposit's request names its path, `userCommitment(sk)`, and the Tron transfer
-comes from the account derived at that path. Every deposit made with one secret
-key therefore shows the same path and the same Tron account.
+A deposit's request names its path, `userCommitment(sk, vault)`, and the Tron
+transfer comes from the account derived at that path. Every deposit one secret
+key makes in one vault therefore shows the same path and the same Tron account.
 
 - **Use a new secret key for each deposit** when deposits must not be linked to
   each other. Each key has its own derived Tron account, which the depositor
@@ -486,11 +486,13 @@ key therefore shows the same path and the same Tron account.
   on Tron, so accounts funded from one source are linked there whatever the
   keys. Keep each key until its deposit has completed: only the identity that
   started a request can complete it.
-- **Use a different secret key for each vault contract.** `userCommitment`
-  hashes the secret key alone, so one key gives the same commitment in every
-  vault that defines it this way, the ERC-20 vault included. Each contract has
-  its own ledger state and none can read another's, but the same commitment in
-  the public requests of two vaults shows that one user deposits in both.
+- **One secret key can serve several vaults.** `userCommitment` hashes the
+  secret key with the vault's own contract address, so one key gives a
+  different path, and a different Tron account, in every deployed vault, and
+  an observer cannot tell that two vaults' deposits share a key. The deployer's
+  identity, `deployerCommitment(sk)`, is sealed before the vault has an address
+  and binds none, so a deployer key reused for two vaults shows the same
+  commitment in both: use a new deployer key for each deployment to avoid that.
 
 The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
 `USER_SEED` when it is unset.

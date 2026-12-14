@@ -99,7 +99,7 @@ export async function deployVault(
       env,
       deployConfig.deployerSeed,
     );
-    const deployerCommitment = pureCircuits.userCommitment(secretKey);
+    const deployerCommitment = pureCircuits.deployerCommitment(secretKey);
     const signet = resolveSignerContractAddress(env);
     const signetSigner = contractAddressFromHex(signet.value);
 

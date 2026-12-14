@@ -13,7 +13,8 @@ and the circuits are in the Deposit section of
 
 `startDeposit` builds `transfer(vaultTronAddress, amount·factor)` on the token
 and asks the MPC to sign it with an account derived from the vault and the path
-`userCommitment(sk)`, where `sk` is the depositor's secret key. The depositor
+`userCommitment(sk, vault)`, where `sk` is the depositor's secret key and
+`vault` the vault's own contract address. The depositor
 puts the TRC-20 and the TRX for its energy in that account. The MPC attests a
 transaction executed or failed only from the receipt of a transaction sent by
 the request's own account whose unsigned bytes are the request's, so a mint can
@@ -93,7 +94,7 @@ minted.
   attests nothing for it) all stay open. They lock no funds and only take up
   ledger space. No circuit removes them.
 - **Deposits of one depositor are linkable.** The path is public in the
-  request, and every deposit by the same secret key names the same path, so all
+  request, and every deposit by the same secret key in one vault names the same path, so all
   of them come from one derived Tron address. The token, the amount and the
   window are public too. See
   [Linkability](../README.md#linkability).

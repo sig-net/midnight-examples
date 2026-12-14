@@ -250,7 +250,8 @@ export function ensureTronAddresses(env: NodeJS.ProcessEnv): void {
   ensureDerivedTronAddress(
     env,
     "TRON_USER_ADDRESS",
-    deriveTronAddress(mpcKey, vaultAddress, resolveUserIdentity(env).commitmentHex).base58,
+    deriveTronAddress(mpcKey, vaultAddress, resolveUserIdentity(env, vaultAddress).commitmentHex)
+      .base58,
   );
 }
 

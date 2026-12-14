@@ -69,7 +69,7 @@ export async function createVaultContext(
   const nodeConfig = getMidnightNodeConfig(env);
   const vaultContractAddress = requireEnv(env, "MIDNIGHT_VAULT_CONTRACT_ADDRESS");
   const responderContractAddress = requireEnv(env, "MIDNIGHT_RESPONDER_CONTRACT_ADDRESS");
-  const identity = resolveUserIdentity(env);
+  const identity = resolveUserIdentity(env, vaultContractAddress);
   const providers = buildVaultProviders(wallet.facade, wallet.keys, nodeConfig, proofObserver);
 
   const vault = await findDeployedContract(providers, {

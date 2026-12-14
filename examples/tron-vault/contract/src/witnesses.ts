@@ -1,5 +1,5 @@
 // The vault's identity model: callerSecretKey supplies the user's secret from private
-// state, and only its commitments (userCommitment and ownershipCommitment in the contract)
+// state, and only its commitments (deployerCommitment, userCommitment and ownershipCommitment in the contract)
 // ever reach the ledger.
 
 import type { Witnesses } from "./managed/tron-vault/contract/index.js";

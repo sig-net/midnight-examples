@@ -44,7 +44,7 @@ import {
   fundTronAccounts,
 } from "./tron-setup.ts";
 import { ensureSunswapRouter } from "./tron-sunswap.ts";
-import { resolveUserIdentity } from "./vault-identity.ts";
+import { resolveUserSecretKey } from "./vault-identity.ts";
 
 /**
  * The vitest globalSetup entrypoint: run the example's setup pipeline and
@@ -140,7 +140,7 @@ async function deployVaultContractStep(
   // flows drive the vault as the user, so seal the user's identity unless the
   // operator pinned VAULT_DEPLOYER_SECRET_KEY.
   if (!env.VAULT_DEPLOYER_SECRET_KEY) {
-    env.VAULT_DEPLOYER_SECRET_KEY = bytesToHex(resolveUserIdentity(env).secretKey);
+    env.VAULT_DEPLOYER_SECRET_KEY = bytesToHex(resolveUserSecretKey(env));
     console.log(
       "defaulted VAULT_DEPLOYER_SECRET_KEY to the user identity secret (initialise is deployer-gated)",
     );

@@ -70,7 +70,7 @@ export async function deployVault(deployerSecretKey: Uint8Array): Promise<{
   const contract = new Contract<VaultPrivateState>(witnesses);
   const { currentContractState } = await contract.initialState(
     createConstructorContext<VaultPrivateState>(createVaultPrivateState(deployerSecretKey), CPK),
-    pureCircuits.userCommitment(deployerSecretKey),
+    pureCircuits.deployerCommitment(deployerSecretKey),
     { bytes: hexToBytes(SIGNET_ADDRESS) },
   );
   return {

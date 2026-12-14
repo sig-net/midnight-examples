@@ -5,7 +5,7 @@ import {
   transientHash,
   upgradeFromTransient,
 } from "@midnight-ntwrk/compact-runtime";
-import { evmAddressAbiWord } from "@sig-net/midnight";
+import { evmAddressAbiWord, hexToBytes } from "@sig-net/midnight";
 import { describe, expect, it } from "vitest";
 
 import { pureCircuits } from "../src/index.ts";
@@ -21,10 +21,12 @@ import {
   MPC_RESPONSE_KEY,
   OTHER_SECRET_KEY,
   SECRET_KEY,
+  SIGNET_ADDRESS,
   SWAP_ROUTER,
   TOKEN_FEES,
   TRON_START_HEIGHT,
   USDT,
+  VAULT_ADDRESS,
   VAULT_TRON,
 } from "./vault-simulator.ts";
 
@@ -613,11 +615,27 @@ describe("Tron call encoding", () => {
 });
 
 describe("identity commitments", () => {
-  it("userCommitment is hash(secret, vault:user:)", () => {
+  it("deployerCommitment is hash(secret, tron-vault:deployer:)", () => {
     const hashType = new CompactTypeVector(2, new CompactTypeBytes(32));
-    expect(pureCircuits.userCommitment(SECRET_KEY)).toEqual(
-      upgradeFromTransient(transientHash(hashType, [SECRET_KEY, padded("vault:user:")])),
+    expect(pureCircuits.deployerCommitment(SECRET_KEY)).toEqual(
+      upgradeFromTransient(transientHash(hashType, [SECRET_KEY, padded("tron-vault:deployer:")])),
     );
+  });
+
+  it("userCommitment is hash(secret, vault address, tron-vault:user:)", () => {
+    const hashType = new CompactTypeVector(3, new CompactTypeBytes(32));
+    const vault = hexToBytes(VAULT_ADDRESS);
+    expect(pureCircuits.userCommitment(SECRET_KEY, { bytes: vault })).toEqual(
+      upgradeFromTransient(
+        transientHash(hashType, [SECRET_KEY, vault, padded("tron-vault:user:")]),
+      ),
+    );
+  });
+
+  it("userCommitment of one secret differs between two vaults", () => {
+    expect(
+      pureCircuits.userCommitment(SECRET_KEY, { bytes: hexToBytes(VAULT_ADDRESS) }),
+    ).not.toEqual(pureCircuits.userCommitment(SECRET_KEY, { bytes: hexToBytes(SIGNET_ADDRESS) }));
   });
 
   it("ownershipCommitment is hash(secret, request id, vault:request:)", () => {
