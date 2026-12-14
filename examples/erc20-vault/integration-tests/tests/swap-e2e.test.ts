@@ -36,7 +36,7 @@ import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { fundingSummary } from "../src/evm-logging.ts";
-import { SWAP_AMOUNT_OUT, SWAP_FEE, swapQuotedCap } from "../src/evm-swap.ts";
+import { quoteExactOutputSingle, SWAP_AMOUNT_OUT, SWAP_FEE } from "../src/evm-swap.ts";
 import { broadcastEvm } from "../src/flows/broadcast-evm.ts";
 import { settleSwap } from "../src/flows/complete-swap.ts";
 import { runDepositRoundTrip } from "../src/flows/deposit-round-trip.ts";
@@ -79,6 +79,14 @@ const requireEnv = (name: string): string => requireEnvOf(env, name);
 // built, so the offline path never touches the network), stopped once in
 // afterAll.
 const session = createVaultSession(env, "user");
+/** The ERC20 the swap buys: `SWAP_OUT_ERC20_ADDRESS`, else Sepolia EURC. */
+const SWAP_OUT_ERC20 = env.SWAP_OUT_ERC20_ADDRESS ?? SEPOLIA_EURC;
+/** The fee tier of the pool the swap trades through: `SWAP_POOL_FEE`, else the USDC/EURC pool's. */
+const SWAP_POOL_FEE = BigInt(env.SWAP_POOL_FEE ?? SWAP_FEE);
+/** The input cap the swap surrenders: the live quote for the exact output plus 10% of headroom. */
+const swapQuotedCap = async (rpcUrl: string, tokenIn: string, tokenOut: string): Promise<bigint> =>
+  (await quoteExactOutputSingle(rpcUrl, tokenIn, tokenOut, SWAP_POOL_FEE, SWAP_AMOUNT_OUT, 1000n))
+    .amountInMaximum;
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () => {
   installFlowHooks();
@@ -106,7 +114,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
       // A resumed deposit already swept its ERC20, so nothing is required then.
       const required = env.SWAP_E2E_DEPOSIT_REQUEST_ID
         ? 0n
-        : await swapQuotedCap(rpcUrl, erc20Address, SEPOLIA_EURC);
+        : await swapQuotedCap(rpcUrl, erc20Address, SWAP_OUT_ERC20);
       const { balance, decimals } = await getErc20Balance(rpcUrl, erc20Address, userAddress);
       console.log(
         `${userAddress}: ${fundingSummary(balance, required, decimals, erc20Address)} (quoted deposit)`,
@@ -160,7 +168,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
       amountInMaximum = await swapQuotedCap(
         requireEnv("EVM_RPC_URL"),
         requireEnv("ERC20_ADDRESS"),
-        SEPOLIA_EURC,
+        SWAP_OUT_ERC20,
       );
       // The swap surrenders the cap plus the swap fee: fund both.
       const swapFee = (await vaultFeesOf(await session.vaultContext(), requireEnv("ERC20_ADDRESS")))
@@ -197,8 +205,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
 
       const context = await session.vaultContext();
       swapRequestId = await startSwap(context, {
-        erc20AddressOut: SEPOLIA_EURC,
-        fee: SWAP_FEE,
+        erc20AddressOut: SWAP_OUT_ERC20,
+        fee: SWAP_POOL_FEE,
         amountOut: SWAP_AMOUNT_OUT,
         amountInMaximum,
       });
@@ -314,7 +322,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
 
       const vaultContractAddress = requireEnv("MIDNIGHT_VAULT_CONTRACT_ADDRESS");
       const inColor = vaultTokenType(requireEnv("ERC20_ADDRESS"), vaultContractAddress);
-      const outColor = vaultTokenType(SEPOLIA_EURC, vaultContractAddress);
+      const outColor = vaultTokenType(SWAP_OUT_ERC20, vaultContractAddress);
       const wallet = await session.wallet();
       const before = (await wallet.facade.waitForSyncedState()).shielded.balances;
       const inBefore = before[inColor] ?? 0n;
