@@ -247,10 +247,11 @@ key therefore shows the same path and the same EVM account.
   whatever the keys. Keep each key until its deposit has completed: only the
   identity that started a request can complete it.
 - **Use a different secret key for each vault contract.** `userCommitment`
-  hashes the secret key alone, so one key gives the same commitment in every
-  deployment of this vault. Each contract has its own ledger state and none can
-  read another's, but the same commitment in the public requests of two vaults
-  shows that one user deposits in both.
+  hashes the secret key with a fixed tag, and with nothing that names the
+  contract. One key therefore gives the same commitment in every deployment of
+  this vault. Each contract has its own ledger state and none can read
+  another's, but the same commitment in the public requests of two vaults shows
+  that one user deposits in both.
 
 The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
 `USER_SEED` when it is unset.
