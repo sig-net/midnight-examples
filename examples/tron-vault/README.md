@@ -108,7 +108,7 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 | `set-token-fees` | Each listed token `VAULT_TOKEN_FEES` names. |
 | `set-fee-recipient` | The two fee recipient keys. |
 | `set-fee-limits` | The five `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
-| `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`, and `TRON_RPC_URL`, which it asks for the share token's `asset()`. It refuses the pair, before any wallet opens, unless `asset()` returns the underlying. |
+| `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`, and `TRON_RPC_URL`, which it asks for the share token's `asset()`. It refuses the pair, before any wallet opens, unless `asset()` returns the underlying, and on preprod and mainnet unless the node proves its Tron chain (see the Tron node under [Operator](#operator)). |
 | `set-swap-router` | The network's known router (Nile on preprod, mainnet on mainnet), which a different `TRON_SUNSWAP_ROUTER` is refused against. Elsewhere `TRON_SUNSWAP_ROUTER`, and nothing is set when it is unset. |
 | `deploy-initialise` | What `deploy` and every configure entrypoint above read, together. See [Deploying](#deploying). |
 | `resume-deploy` | `MIDNIGHT_VAULT_CONTRACT_ADDRESS` and `MAINTENANCE_SIGNING_KEY`. See [Finishing a run that failed half way](#finishing-a-run-that-failed-half-way). |
@@ -159,8 +159,10 @@ It works in this order:
    sealed USDT is the zero address, and a token in `VAULT_TOKEN_FEES` or the
    lend pair that `TRON_ALLOWED_TOKENS` leaves out, a `TRON_USDT_ADDRESS` or
    `TRON_SUNSWAP_ROUTER` on preprod or mainnet that differs from the
-   network's known one, and a lend share token whose `asset()`, read from
-   `TRON_RPC_URL`, is not the lend underlying. The `initialise` of step 5
+   network's known one, a `TRON_RPC_URL` on preprod or mainnet that is not a
+   node of the network's Tron chain (see the Tron node under [Operator](#operator)),
+   and a lend share token whose `asset()`, read from `TRON_RPC_URL`, is not
+   the lend underlying. The `initialise` of step 5
    seals the values this step resolved, the start height included.
 2. It refuses to run while `MIDNIGHT_VAULT_CONTRACT_ADDRESS`,
    `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` is set, in the shell or in
@@ -305,7 +307,7 @@ network the workflow is to deploy to, carrying:
 | secret | `DEPLOYER_SEED` | The wallet paying the fees, funded with NIGHT. |
 | secret | `VAULT_DEPLOYER_SECRET_KEY` | The identity sealed as `deployer`. Optional when `DEPLOYER_SEED` is 32 bytes of hex. |
 | secret | `MAINTENANCE_SIGNING_KEY` | The maintenance authority (see [The maintenance key](#the-maintenance-key)). |
-| secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height and which answers the lend share token's `asset()`. Required unless `TRON_START_HEIGHT` is set and no lend pair is named. |
+| secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height and which answers the lend share token's `asset()`. On preprod and mainnet its block 0 must be the network's Tron genesis block. Required unless `TRON_START_HEIGHT` is set and no lend pair is named. |
 | secret | `BLOCKFROST_PROJECT_ID` | Preprod and mainnet only, unless both `MIDNIGHT_NODE_URL` and `MIDNIGHT_NODE_INDEXER_URL` are set. |
 | variable | `TRON_ALLOWED_TOKENS`, `TRON_TOKEN_FACTORS`, `VAULT_TOKEN_FEES`, `VAULT_FEE_*` | The listings and their fees. A deployed network has no default fee. |
 | variable | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY` | The lend pair: all three or none. The share token's `asset()` must return the underlying. |
@@ -357,6 +359,19 @@ While the start height is above the chain, every withdraw, swap, supply and
 redeem is refunded even when it executed on Tron, and no deposit mints.
 Point `TRON_RPC_URL` at the network the MPC watches, or set `TRON_START_HEIGHT`
 to a height on it.
+
+The Tron node. On preprod and mainnet every command that reads `TRON_RPC_URL`
+(for the start height or the lend share token's `asset()`) first asks the node
+for its block 0, and stops before any wallet opens unless that block's id is
+the genesis block of the network's Tron chain:
+
+| Network | Tron chain | Genesis block id |
+|---|---|---|
+| preprod | Nile | `0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc` |
+| mainnet | Tron mainnet | `00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc` |
+
+So a node of another chain cannot vouch for a start height or a share token
+there. The local network and preview ask the node nothing.
 
 The USDT address. Tron USDT's `transfer` returns false on success.
 `initialise` seals a USDT address as `usdtAddress`, which no circuit
