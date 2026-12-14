@@ -28,8 +28,12 @@ import {
 import { FlushChannel, type FlushSlot } from "./managed/tron-vault/contract/index.js";
 import { readVaultLedger, type VaultLedgerState } from "./vault-ledger.ts";
 
+// The asserts flushQueue trips on a slot whose item another flush has moved. The text must
+// match the contract's assert messages.
+const FLUSH_RACE_ASSERT = /^failed assert: (?:Request not queued|Attestation not queued)$/;
+
 /**
- * Flushes, carrying `first` ahead of every other waiting item, until `flushed` holds for
+ * Flushes, carrying `priority` ahead of every other waiting item, until `flushed` holds for
  * the ledger. A flush that loses a race to another flush is retried, whether it landed
  * as `FailFallible` or failed to build on one of `flushQueue`'s own asserts.
  *
@@ -37,7 +41,7 @@ import { readVaultLedger, type VaultLedgerState } from "./vault-ledger.ts";
  * @param compiledContract - The vault's compiled contract.
  * @param vaultContractAddress - The vault's contract address.
  * @param flushed - Whether the ledger shows what the caller waits for.
- * @param first - The items the caller waits for.
+ * @param priority - The items the caller waits for.
  * @param attempts - How many flushes to try.
  * @returns The ledger state that satisfied `flushed`.
  * @throws {Error} When no waiting item would move while `flushed` fails, on a failure
@@ -48,7 +52,7 @@ export async function flushUntil(
   compiledContract: VaultCompiledContract,
   vaultContractAddress: string,
   flushed: (state: VaultLedgerState) => boolean,
-  first: FlushItems,
+  priority: FlushItems,
   attempts = 5,
 ): Promise<VaultLedgerState> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -56,7 +60,7 @@ export async function flushUntil(
     if (flushed(state)) return state;
     let carried: number;
     try {
-      carried = await flushPending(providers, compiledContract, vaultContractAddress, first);
+      carried = await flushPending(providers, compiledContract, vaultContractAddress, priority);
     } catch (error) {
       const lostRace =
         error instanceof TxFailedError
@@ -74,10 +78,6 @@ export async function flushUntil(
   if (flushed(state)) return state;
   throw new Error(`still not flushed after ${String(attempts)} flush attempts`);
 }
-
-// The asserts flushQueue trips on a slot whose item another flush has moved. The text must
-// match the contract's assert messages.
-const FLUSH_RACE_ASSERT = /^failed assert: (?:Request not queued|Attestation not queued)$/;
 
 /** Slots one `flushQueue` call carries. */
 export const FLUSH_WIDTH = 10;
@@ -115,7 +115,7 @@ export function flushSlots(items: FlushItems): FlushSlot[] {
 }
 
 /**
- * Flushes up to FLUSH_WIDTH waiting items, whoever queued them: `first` ahead of the
+ * Flushes up to FLUSH_WIDTH waiting items, whoever queued them: `priority` ahead of the
  * rest, then queued attestations, then queued requests, in ledger order. Nothing is
  * submitted when no item is waiting. The items are chosen from one ledger read and the
  * flush is built on a second, so another flush landing between them fails the build with
@@ -126,7 +126,7 @@ export function flushSlots(items: FlushItems): FlushSlot[] {
  * @param providers - The vault's provider set, whose wallet pays for the flush.
  * @param compiledContract - The vault's compiled contract.
  * @param vaultContractAddress - The vault's contract address.
- * @param first - Items to carry ahead of every other waiting item.
+ * @param priority - Items to carry ahead of every other waiting item.
  * @returns How many slots the flush filled, 0 when it submitted nothing.
  * @throws {TxFailedError} When the flush lands but does not succeed entirely.
  * @throws {Error} With `flushQueue`'s assert message when another flush moved an
@@ -136,18 +136,18 @@ export async function flushPending(
   providers: VaultProviders,
   compiledContract: VaultCompiledContract,
   vaultContractAddress: string,
-  first: FlushItems = { requestIds: [], attestationIds: [] },
+  priority: FlushItems = { requestIds: [], attestationIds: [] },
 ): Promise<number> {
   const state = await readVaultLedger(providers.publicDataProvider, vaultContractAddress);
-  const items = waitingItems(state, first);
+  const items = waitingItems(state, priority);
   const count = items.requestIds.length + items.attestationIds.length;
   if (count === 0) return 0;
   await submitFlush(providers, compiledContract, vaultContractAddress, flushSlots(items));
   return count;
 }
 
-// Up to FLUSH_WIDTH queued items: `first` ahead of the rest, attestations ahead of requests.
-function waitingItems(state: VaultLedgerState, first: FlushItems): FlushItems {
+// Up to FLUSH_WIDTH queued items: `priority` ahead of the rest, attestations ahead of requests.
+function waitingItems(state: VaultLedgerState, priority: FlushItems): FlushItems {
   const requestIds: Uint8Array[] = [];
   const attestationIds: Uint8Array[] = [];
   const taken = { requests: new Set<string>(), attestations: new Set<string>() };
@@ -166,8 +166,8 @@ function waitingItems(state: VaultLedgerState, first: FlushItems): FlushItems {
     taken.requests.add(hex);
     requestIds.push(requestId);
   };
-  first.attestationIds.forEach(addAttestation);
-  first.requestIds.forEach(addRequest);
+  priority.attestationIds.forEach(addAttestation);
+  priority.requestIds.forEach(addRequest);
   for (const [requestId] of state.inputAttestationBuffer) addAttestation(requestId);
   for (const [requestId] of state.inputRequestBuffer) addRequest(requestId);
   return { requestIds, attestationIds };

@@ -9,6 +9,13 @@ import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
 import { queueAndFlushAttestation } from "./queue-attestation.ts";
 
+// The value slot of an empty `Maybe` recipient, which `completeDeposit` reads as the caller.
+const NO_RECIPIENT = {
+  is_left: true,
+  left: { bytes: new Uint8Array(32) },
+  right: { bytes: new Uint8Array(32) },
+};
+
 /**
  * Settle a deposit's attested outcome: queue and flush its attestation, then call
  * `completeDeposit` as the depositor, which closes the request and, when `outcome.succeeded`,
@@ -71,10 +78,3 @@ export type DepositRecipient = Pick<
   AccountKeys["shieldedSecretKeys"],
   "coinPublicKey" | "encryptionPublicKey"
 >;
-
-// The value slot of an empty `Maybe` recipient, which `completeDeposit` reads as the caller.
-const NO_RECIPIENT = {
-  is_left: true,
-  left: { bytes: new Uint8Array(32) },
-  right: { bytes: new Uint8Array(32) },
-};
