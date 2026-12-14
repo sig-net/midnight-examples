@@ -1972,9 +1972,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sig-net/midnight-contract-deploy@npm:0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-contract-deploy@npm:0.26.0"
+"@sig-net/midnight-contract-deploy@npm:0.27.0":
+  version: 0.27.0
+  resolution: "@sig-net/midnight-contract-deploy@npm:0.27.0"
   dependencies:
     "@effect/platform-node": "npm:^0.108.2"
     "@midnight-ntwrk/compact-js": "npm:3.0.0"
@@ -1991,11 +1991,11 @@ __metadata:
     "@midnightntwrk/wallet-sdk-shielded": "npm:4.0.0"
     "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.0"
     "@scure/bip39": "npm:^2.2.0"
-    "@sig-net/midnight": "npm:^0.26.0"
-    "@sig-net/midnight-responder": "npm:^0.26.0"
-    "@sig-net/midnight-signer": "npm:^0.26.0"
+    "@sig-net/midnight": "npm:^0.27.0"
+    "@sig-net/midnight-responder": "npm:^0.27.0"
+    "@sig-net/midnight-signer": "npm:^0.27.0"
     effect: "npm:^3.22.2"
-  checksum: 10c0/3805b935b3a7a54e76b57ca0ca618be7d59bc515f14e8f73486d1f0bf2d1b6d0acd99b15893a72e48fae5b36403307bb2aab54c4c78c21ec6cacd539574f70ff
+  checksum: 10c0/ad50ad23708220589d470d2d3223ef68c32b3222bed2061c7a4e945aac3147bb8634c87b24cdfefd0a0d42a150d422f9cc088293a4616cf5313b1c74797aeba3
   languageName: node
   linkType: hard
 
@@ -2007,8 +2007,8 @@ __metadata:
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-protocol": "npm:5.0.0"
     "@midnightntwrk/onchain-runtime-v4": "npm:4.0.1"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-signer": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-signer": "npm:0.27.0"
     "@types/node": "npm:^26.1.1"
     tsx: "npm:^4.23.1"
     typescript: "npm:^7.0.2"
@@ -2028,11 +2028,11 @@ __metadata:
     "@midnight-ntwrk/midnight-js-level-private-state-provider": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-node-zk-config-provider": "npm:5.0.0"
     "@midnightntwrk/ledger-v9": "npm:1.0.1"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
     "@sig-net/midnight-examples-erc20-vault-contract": "workspace:*"
     "@sig-net/midnight-examples-lib": "workspace:*"
-    "@sig-net/midnight-signer": "npm:0.26.0"
+    "@sig-net/midnight-signer": "npm:0.27.0"
     "@types/node": "npm:^26.1.1"
     tsx: "npm:^4.23.1"
     typescript: "npm:^7.0.2"
@@ -2048,8 +2048,8 @@ __metadata:
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
     "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "npm:5.0.0"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
     "@sig-net/midnight-examples-erc20-vault-contract": "workspace:*"
     "@sig-net/midnight-examples-erc20-vault-deploy": "workspace:*"
     "@sig-net/midnight-examples-lib": "workspace:*"
@@ -2076,7 +2076,7 @@ __metadata:
     "@midnight-ntwrk/platform-js": "npm:3.0.0"
     "@midnightntwrk/ledger-v9": "npm:1.0.1"
     "@midnightntwrk/wallet-sdk-facade": "npm:5.0.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
     "@types/node": "npm:^26.1.1"
     effect: "npm:3.22.4"
     ethers: "npm:^6.17.0"
@@ -2091,9 +2091,69 @@ __metadata:
   resolution: "@sig-net/midnight-examples-test-harness@workspace:packages/test-harness"
   dependencies:
     "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "npm:5.0.0"
-    "@sig-net/midnight": "npm:0.26.0"
-    "@sig-net/midnight-contract-deploy": "npm:0.26.0"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
     "@sig-net/midnight-examples-lib": "workspace:*"
+    "@types/node": "npm:^26.1.1"
+    ethers: "npm:^6.17.0"
+    tsx: "npm:^4.23.1"
+    typescript: "npm:^7.0.2"
+    vite: "npm:8.1.4"
+    vitest: "npm:^5.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@sig-net/midnight-examples-tron-vault-contract@workspace:*, @sig-net/midnight-examples-tron-vault-contract@workspace:examples/tron-vault/contract":
+  version: 0.0.0-use.local
+  resolution: "@sig-net/midnight-examples-tron-vault-contract@workspace:examples/tron-vault/contract"
+  dependencies:
+    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
+    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
+    "@midnight-ntwrk/midnight-js-protocol": "npm:5.0.0"
+    "@midnightntwrk/onchain-runtime-v4": "npm:4.0.1"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-signer": "npm:0.27.0"
+    "@types/node": "npm:^26.1.1"
+    typescript: "npm:^7.0.2"
+    vite: "npm:8.1.4"
+    vitest: "npm:^5.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@sig-net/midnight-examples-tron-vault-deploy@workspace:*, @sig-net/midnight-examples-tron-vault-deploy@workspace:examples/tron-vault/deploy":
+  version: 0.0.0-use.local
+  resolution: "@sig-net/midnight-examples-tron-vault-deploy@workspace:examples/tron-vault/deploy"
+  dependencies:
+    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "npm:5.0.0"
+    "@midnight-ntwrk/midnight-js-level-private-state-provider": "npm:5.0.0"
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "npm:5.0.0"
+    "@midnightntwrk/ledger-v9": "npm:1.0.1"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
+    "@sig-net/midnight-examples-lib": "workspace:*"
+    "@sig-net/midnight-examples-tron-vault-contract": "workspace:*"
+    "@sig-net/midnight-signer": "npm:0.27.0"
+    "@types/node": "npm:^26.1.1"
+    tsx: "npm:^4.23.1"
+    typescript: "npm:^7.0.2"
+    vite: "npm:8.1.4"
+    vitest: "npm:^5.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@sig-net/midnight-examples-tron-vault-integration-tests@workspace:examples/tron-vault/integration-tests":
+  version: 0.0.0-use.local
+  resolution: "@sig-net/midnight-examples-tron-vault-integration-tests@workspace:examples/tron-vault/integration-tests"
+  dependencies:
+    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
+    "@midnight-ntwrk/midnight-js": "npm:5.0.0"
+    "@sig-net/midnight": "npm:0.27.0"
+    "@sig-net/midnight-contract-deploy": "npm:0.27.0"
+    "@sig-net/midnight-examples-lib": "workspace:*"
+    "@sig-net/midnight-examples-test-harness": "workspace:*"
+    "@sig-net/midnight-examples-tron-vault-contract": "workspace:*"
+    "@sig-net/midnight-examples-tron-vault-deploy": "workspace:*"
     "@types/node": "npm:^26.1.1"
     ethers: "npm:^6.17.0"
     tsx: "npm:^4.23.1"
@@ -2120,45 +2180,45 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight-responder@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-responder@npm:0.26.0"
+"@sig-net/midnight-responder@npm:^0.27.0":
+  version: 0.27.0
+  resolution: "@sig-net/midnight-responder@npm:0.27.0"
   dependencies:
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
-  checksum: 10c0/1bcf18099b23bf93e724a30b6fc74150a75f5b24bc7161003e65469e2ccd0feaa2484df6f67447b54a036e9213c072d17e8f9d3646fafb08b2647410c75dfb11
+  checksum: 10c0/5476e51a70180b0af13de2820c4402ef410729f2aff2dfb65452d8eb12404c1127bceac3be30eb828460b7e330885ad7af92e6d7b6484e27ff504e13f9950db6
   languageName: node
   linkType: hard
 
-"@sig-net/midnight-serde@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-serde@npm:0.26.0"
+"@sig-net/midnight-serde@npm:^0.27.0":
+  version: 0.27.0
+  resolution: "@sig-net/midnight-serde@npm:0.27.0"
   dependencies:
     borsh: "npm:2.0.0"
-  checksum: 10c0/d82948867bd8d4e5342ee6d0f183b60af5d98591072d8b7bdcbe71ac489c82ba9db6f7f7f3bdd29155d2c088a5faac7fc0f64b49cba51e68e09b3e0ae91d4100
+  checksum: 10c0/808631b5ec443ed89a5399b567b9513ebc7901f844f72a64ac92c32222068a154b6ae536ab974be38d47e17c2f9deba903ca00c50d22fe8f38dbf5ba1914460a
   languageName: node
   linkType: hard
 
-"@sig-net/midnight-signer@npm:0.26.0, @sig-net/midnight-signer@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight-signer@npm:0.26.0"
+"@sig-net/midnight-signer@npm:0.27.0, @sig-net/midnight-signer@npm:^0.27.0":
+  version: 0.27.0
+  resolution: "@sig-net/midnight-signer@npm:0.27.0"
   dependencies:
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/midnight-js": "npm:5.0.0"
-  checksum: 10c0/5d5d870671e894e4e14e59d11bb4fec38faa0f0ced5cfd31dd6667f072cbe819fe67c3d222a25c1fcdb6edbf39c8c5050e00ed7b0fed6528fe211f1103c05f58
+  checksum: 10c0/9fd27d70238b27e2e3ee3cc747f21de0f2641c848dc2389e82aaefed99d71459fdd04777b9fa36c82af1b22fd062bd59993a82cf851db094c591a5661f1af0d0
   languageName: node
   linkType: hard
 
-"@sig-net/midnight@npm:0.26.0, @sig-net/midnight@npm:^0.26.0":
-  version: 0.26.0
-  resolution: "@sig-net/midnight@npm:0.26.0"
+"@sig-net/midnight@npm:0.27.0, @sig-net/midnight@npm:^0.27.0":
+  version: 0.27.0
+  resolution: "@sig-net/midnight@npm:0.27.0"
   dependencies:
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/midnight-js-types": "npm:5.0.0"
     "@noble/curves": "npm:^2.2.0"
-    "@sig-net/midnight-serde": "npm:^0.26.0"
+    "@sig-net/midnight-serde": "npm:^0.27.0"
     ethers: "npm:^6.17.0"
-  checksum: 10c0/b48c7de4fdf336f2af4b09dc6c067f9fca28409ed8636c2cbd2d6482960628252c6a3f49cd30746350cbaf97f50446e58f8595e4d451bc8cac51ab762a673b54
+  checksum: 10c0/cce0249d3fbae3823701bb3fcefdde6c521b79396bbd70af2412b3a6d244407f9597e15090bbd9ab617e5100811f4fd88148f565a3ac8c9c63ab730c5ab84ed0
   languageName: node
   linkType: hard
 
