@@ -760,3 +760,38 @@ appends nothing. `MAINTENANCE_SIGNING_KEY` is not among them: the deploy prints
 the ephemeral key it generates (see [The maintenance key](#the-maintenance-key)).
 A following `yarn test:tron-vault:e2e` reads the same `.env`, and its
 happy-day spec accepts a vault already configured.
+
+## Releasing to npm
+
+One package publishes to npm, and it is the whole published surface of this
+example: `@sig-net/midnight-examples-tron-vault-contract`, from
+[`contract/`](contract/). It ships the contract's export surface, the
+`.compact` source and the compiled `managed/` assets minus the prover keys:
+the generated module, the zkir, the verifier keys, the integrity manifest and
+the signet signer's generated module. The deploy package stays private.
+
+A release is a tag, `tron-vault-vX.Y.Z` (npm dist-tag `latest`) or
+`tron-vault-vX.Y.Z-rc.N` (dist-tag `rc`):
+
+1. Set the contract package to the release version, and commit it. The publish
+   refuses to run unless the package reads exactly the tag's version:
+
+   ```sh
+   yarn workspace @sig-net/midnight-examples-tron-vault-contract version 1.2.3
+   ```
+
+2. Tag that commit and push the tag. A stable tag must point at a commit on
+   `main`, and a prerelease tag may come from any branch.
+3. The tag starts the
+   [`tron-vault-publish`](../../.github/workflows/tron-vault-publish.yml)
+   workflow under the `npm-publish` environment, which waits for an approval.
+   It compiles the contract with its zk keys, so that the shipped manifest
+   hashes them, runs the format, lint, build and unit checks, checks the
+   tarball, and publishes with npm provenance. A version already on npm is
+   skipped.
+
+The prover keys are published nowhere. Keygen is deterministic under the
+[pinned compact toolchain](../../README.md#prerequisites), so a consumer
+compiles the shipped `src/tron-vault.compact` with it and checks the result
+against the shipped `compiler/contract-manifest.json`, which pins every
+artefact's size and sha256.

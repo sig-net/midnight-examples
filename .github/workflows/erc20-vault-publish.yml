@@ -1,7 +1,7 @@
 # Publishes @sig-net/midnight-examples-erc20-vault-contract, the erc20-vault
 # example's one npm package, from examples/erc20-vault/contract.
 #
-# Release tags are per-example, so a future example publishes from its own
+# Release tags are per-example, so each example publishes from its own
 # workflow on its own tag prefix:
 #
 #   erc20-vault-v1.2.3        -> npm 1.2.3       (dist-tag latest)
