@@ -438,6 +438,16 @@ its allowance over USDT, and supplies can start.
   chain does not hold can never land, and the MPC attests it unviable only
   once its window has closed. The `timestamp` and `expiration` are public, so a window of another
   length sets a client's requests apart from the others.
+- A client that builds its own requests sets the window with
+  `tronRequestTimeWindow(reference.timestamp, durationMs)` too, as
+  [`vault-request.ts`](integration-tests/src/flows/vault-request.ts) and
+  [`start-deposit.ts`](integration-tests/src/flows/start-deposit.ts) do. The
+  vault admits any `expiration` after the `timestamp`, and the MPC attests an
+  unlanded transaction unviable only once finalised Tron time has passed its
+  `expiration`, while a Tron node drops one whose `expiration` is more than 24
+  hours past its head block. A longer window therefore gives a transaction that
+  cannot land and a request that stays open, with any coin it burned, until
+  the window closes: the helper refuses such a duration.
 - A start whose request is already in flight is refused with `Identical request
   in flight`. The flows in
   [`integration-tests/src/flows/`](integration-tests/src/flows/) that start a
