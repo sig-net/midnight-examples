@@ -274,7 +274,7 @@ describe("startWithdraw", () => {
       name: "a coin of another token's colour",
       withdraw: WITHDRAW,
       window: BASE_WINDOW,
-      coin: { ...WITHDRAW_COIN, color: colourOf(pureCircuits.tokenDomainSeparator(USDT)) },
+      coin: { ...WITHDRAW_COIN, color: colourOf(pureCircuits.coinColour(USDT, UNSHIFTED)) },
       throws: /Coin is not the vault token for this token/,
     },
     {
@@ -1113,7 +1113,7 @@ describe("withdraw of a shifted token", () => {
   it.each([
     {
       name: "its unshifted colour",
-      colour: colourOf(pureCircuits.tokenDomainSeparator(SHIFTED_TRC20)),
+      colour: colourOf(pureCircuits.coinColour(SHIFTED_TRC20, UNSHIFTED)),
     },
     {
       name: "its colour at another factor",
@@ -1170,7 +1170,7 @@ const SHIFTED_TRC20 = bytes(20, 0x5a);
 const MICRO_SHIFTED_TRC20 = bytes(20, 0x6b);
 const SHIFT_6 = 10n ** 6n;
 const SHIFT_12 = 10n ** 12n;
-const USDT_COLOUR = colourOf(pureCircuits.tokenDomainSeparator(USDT));
+const USDT_COLOUR = colourOf(pureCircuits.coinColour(USDT, UNSHIFTED));
 const SHIFTED_COLOUR = colourOf(pureCircuits.coinColour(SHIFTED_TRC20, SHIFT_12));
 // The withdraw fee limit initialise sets: 100 TRX in sun.
 const DEFAULT_WITHDRAW_FEE_LIMIT = 100_000_000n;

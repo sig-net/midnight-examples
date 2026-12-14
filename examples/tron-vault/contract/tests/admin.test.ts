@@ -129,7 +129,7 @@ describe("addAllowedToken", () => {
     expect(ledgerOf(listed).allowedTokens.lookup(TOKEN)).toEqual({
       fees: TOKEN_FEES,
       factor: UNSHIFTED,
-      colour: pureCircuits.tokenDomainSeparator(TOKEN),
+      colour: pureCircuits.coinColour(TOKEN, UNSHIFTED),
       abiWord: evmAddressAbiWord(TOKEN),
     });
   });
@@ -463,29 +463,21 @@ describe("setSwapRouter", () => {
 });
 
 describe("coinColour", () => {
-  // The definitions recomputed with the runtime's own transientHash: a change to a tag, an
+  // The definition recomputed with the runtime's own transientHash: a change to the tag, an
   // input or their order renames coins already minted.
   it.each([
-    {
-      name: "an unshifted token is hash(vault:token:, token)",
-      factor: UNSHIFTED,
-      inputs: [padded("vault:token:"), fieldBytes(TOKEN)],
-    },
-    {
-      name: "a shifted token is hash(vault:token:shifted:, token, factor)",
-      factor: SHIFT_12,
-      inputs: [padded("vault:token:shifted:"), fieldBytes(TOKEN), fieldBytes(SHIFT_12)],
-    },
-  ])("$name", ({ factor, inputs }) => {
-    const hashType = new CompactTypeVector(inputs.length, new CompactTypeBytes(32));
+    { name: "an unshifted token", factor: UNSHIFTED },
+    { name: "a shifted token", factor: SHIFT_12 },
+  ])("$name is hash(tron-vault:token:, token, factor)", ({ factor }) => {
+    const hashType = new CompactTypeVector(3, new CompactTypeBytes(32));
     expect(pureCircuits.coinColour(TOKEN, factor)).toEqual(
-      upgradeFromTransient(transientHash(hashType, inputs)),
-    );
-  });
-
-  it("keeps an unshifted token's colour at its domain separator", () => {
-    expect(pureCircuits.coinColour(TOKEN, UNSHIFTED)).toEqual(
-      pureCircuits.tokenDomainSeparator(TOKEN),
+      upgradeFromTransient(
+        transientHash(hashType, [
+          padded("tron-vault:token:"),
+          fieldBytes(TOKEN),
+          fieldBytes(factor),
+        ]),
+      ),
     );
   });
 

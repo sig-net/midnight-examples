@@ -868,7 +868,7 @@ describe("completeDeposit expected transfer result", () => {
           ? [
               {
                 nonce: MINT_NONCE,
-                color: colourOf(pureCircuits.tokenDomainSeparator(token)),
+                color: colourOf(pureCircuits.coinColour(token, UNSHIFTED)),
                 value: AMOUNT,
               },
             ]
@@ -926,7 +926,7 @@ describe("deposit of a shifted token", () => {
       name: "an unshifted token moves the amount and keeps its colour",
       token: TRC20,
       base: AMOUNT,
-      colour: colourOf(pureCircuits.tokenDomainSeparator(TRC20)),
+      colour: colourOf(pureCircuits.coinColour(TRC20, UNSHIFTED)),
     },
     {
       name: "a 10^6-shifted token moves amount·10^6",
@@ -991,7 +991,7 @@ describe("deposit of a shifted token", () => {
       )
     ).context;
     const minted = only(coinsMinted(attested, settled), "minted coin").coinInfo.color;
-    expect(minted).not.toEqual(colourOf(pureCircuits.tokenDomainSeparator(SHIFTED_TRC20)));
+    expect(minted).not.toEqual(colourOf(pureCircuits.coinColour(SHIFTED_TRC20, UNSHIFTED)));
     expect(minted).not.toEqual(colourOf(pureCircuits.coinColour(SHIFTED_TRC20, SHIFT_6)));
   });
 

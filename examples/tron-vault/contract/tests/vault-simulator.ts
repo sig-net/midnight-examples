@@ -478,10 +478,10 @@ export const TOKEN_FEES = { withdraw: 1_000n, swap: 1_500n, supply: 2_000n, rede
 
 /** An unshifted TRC-20 the tests list: its coin unit is its base unit. */
 export const TRC20 = bytes(20, 0x7a);
-/** The colour of a {@link TRC20} coin. */
-export const TRC20_COLOUR = colourOf(pureCircuits.tokenDomainSeparator(TRC20));
 /** The factor of an unshifted token. */
 export const UNSHIFTED = 1n;
+/** The colour of a {@link TRC20} coin. */
+export const TRC20_COLOUR = colourOf(pureCircuits.coinColour(TRC20, UNSHIFTED));
 /** The amount a test request moves, in coin units. */
 export const AMOUNT = 1_000_000n;
 /** The largest `Uint<64>`. */
@@ -568,13 +568,13 @@ export const PAIR_REDEEM: RedeemRequest = { shares: AMOUNT };
 /** The coin a {@link PAIR_SUPPLY} burns: its amount and the supply fee of {@link TOKEN_FEES}. */
 export const PAIR_SUPPLY_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0d),
-  color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_UNDERLYING)),
+  color: colourOf(pureCircuits.coinColour(PAIR_UNDERLYING, UNSHIFTED)),
   value: AMOUNT + TOKEN_FEES.supply,
 };
 /** The coin a {@link PAIR_REDEEM} burns: its shares and the redeem fee of {@link TOKEN_FEES}. */
 export const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0e),
-  color: colourOf(pureCircuits.tokenDomainSeparator(PAIR_SHARE_TOKEN)),
+  color: colourOf(pureCircuits.coinColour(PAIR_SHARE_TOKEN, UNSHIFTED)),
   value: AMOUNT + TOKEN_FEES.redeem,
 };
 // The swap in the vault flushedRequestOfEveryAction builds, selling TRC20 for the underlying.
