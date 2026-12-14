@@ -505,10 +505,17 @@ its allowance over USDT, and supplies can start.
 
 ## Truncation
 
-A vault coin is a 64-bit number, which holds only 18.4 whole tokens of an
-18-decimal token counted in base units. A token's factor is what widens the
-range: one coin unit counts that many base units, so the coin is the token
-truncated to fewer decimals.
+Midnight mints a shielded coin through a `Uint<64>` value, while a Tron token
+counts its balances in 256 bits and often to 18 decimals. The vault bridges
+the two by truncation: it lists each token with a factor and counts its coins
+in units of that many base units. That supports tokens of any number of
+decimals, at the cost of a small loss of precision in some operations. This
+section says which operations, how much, and how an operator keeps it
+negligible.
+
+A 64-bit coin holds only 18.4 whole tokens of an 18-decimal token counted in
+base units. A token's factor is what widens the range: one coin unit counts
+that many base units, so the coin is the token truncated to fewer decimals.
 
 Deposits and withdrawals move whole coin units and lose nothing. Truncation
 happens where Tron decides an amount: the change of a swap, the shares of a
