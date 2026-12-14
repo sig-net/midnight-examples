@@ -228,6 +228,53 @@ derives from the hex of `pad(32, "vault")` and the user's account from the
 hex of the identity commitment (see the shared setup section of the
 [deposit walkthrough](docs/deposit/deposit.md)).
 
+## Linkability
+
+The vault's coins are shielded, but every request is public: its token, its
+amount and, for a deposit, the depositor's path. What a client reuses or
+repeats across requests is what an observer can link.
+
+### Secret keys
+
+A deposit's request names its path, `userCommitment(sk)`, and the EVM transfer
+comes from the account derived at that path. Every deposit made with one secret
+key therefore shows the same path and the same EVM account.
+
+- **Use a new secret key for each deposit** when deposits must not be linked to
+  each other. Each key has its own derived EVM account, which the depositor
+  funds with the ERC20 and with gas ETH before the deposit. That funding is
+  public on the EVM chain, so accounts funded from one source are linked there
+  whatever the keys. Keep each key until its deposit has completed: only the
+  identity that started a request can complete it.
+- **Use a different secret key for each vault contract.** `userCommitment`
+  hashes the secret key alone, so one key gives the same commitment in every
+  vault that defines it this way, the Tron vault included. Each contract has
+  its own ledger state and none can read another's, but the same commitment in
+  the public requests of two vaults shows that one user deposits in both.
+
+The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
+`USER_SEED` when it is unset.
+
+### Coins
+
+`startWithdraw` receives a coin worth exactly the amount plus the withdraw fee,
+and that coin's nonce, colour and value are public, as are the amount and the
+EVM destination in the request. `completeDeposit` mints a coin whose value is the
+deposit's public amount.
+
+- **Amounts link a deposit to a withdrawal.** A withdrawal of what one deposit
+  minted, less the fee, points at that deposit. A wallet that holds several
+  vault coins and withdraws amounts that match no single deposit, at other
+  times, gives an observer less to go on.
+- **The withdrawn coin is made for the call.** The flow in
+  [`integration-tests/src/flows/start-withdraw.ts`](integration-tests/src/flows/start-withdraw.ts)
+  names a coin with a fresh random nonce, and the wallet pays for it from the
+  vault coins it holds. Never give a withdrawal a nonce that has been public
+  before.
+- **A named recipient is public.** `completeDeposit` discloses the recipient it
+  is given, so deposits completed to one named coin public key are linked by
+  it.
+
 ## Integration walkthrough
 
 Integrating the vault with the Sig Network MPC consists of 4 once-off
