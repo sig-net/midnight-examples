@@ -14,6 +14,7 @@ import {
 import { resolveVaultContractAddress, withDeployerVault } from "./deployer-vault.ts";
 import {
   resolveTokenFactors,
+  stripTrailingSlashes,
   type TokenListings,
   tronAddressVariableBytes,
 } from "./vault-targets.ts";
@@ -61,7 +62,8 @@ const LEND_PAIR_VARIABLES = [
  *   open across steps. Without one the wallet is opened for this call and closed after it.
  * @returns What the call did.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST.
- * @throws {Error} If no contract address is available, a variable is malformed, or the call
+ * @throws {Error} If no contract address is available, a variable is malformed, the share
+ *   token's asset is not the underlying (see {@link assertLendShareTokenAsset}), or the call
  *   fails as {@link setLendPairOnVaultContract} does.
  */
 export async function setLendPairOnVault(
@@ -79,6 +81,7 @@ export async function setLendPairOnVault(
     console.log("TRON_LEND_SHARE_TOKEN names no lend pair, nothing to set");
     return SetLendPairOutcome.NotConfigured;
   }
+  await assertLendShareTokenAsset(env, pair);
   return withDeployerVault(
     env,
     vaultContractAddress,
@@ -235,4 +238,83 @@ export function assertLendPairListed(pair: LendPair, listings: TokenListings): v
       throw new Error(`${name} ${token} is not in TRON_ALLOWED_TOKENS, so the pair cannot be set.`);
     }
   }
+}
+
+/**
+ * Refuse a pair whose share token, asked through `TRON_RPC_URL`, does not answer ERC-4626
+ * `asset()` with the pair's underlying.
+ *
+ * @param env - The environment to read `TRON_RPC_URL` from.
+ * @param pair - The pair the environment names, from {@link resolveLendPair}.
+ * @throws {Error} If `TRON_RPC_URL` is unset or not a URL, the node does not answer (naming only
+ *   the URL's origin), the answer holds no 32-byte word, or the word's address is not
+ *   `pair.underlying`.
+ */
+export async function assertLendShareTokenAsset(
+  env: Record<string, string | undefined>,
+  pair: LendPair,
+): Promise<void> {
+  const subject = `TRON_LEND_SHARE_TOKEN ${pair.shareToken}'s asset()`;
+  const rpcUrl = envOrUndefined(env, "TRON_RPC_URL");
+  if (rpcUrl === undefined) {
+    throw new Error(
+      `TRON_RPC_URL is required to read ${subject}, which must be TRON_LEND_UNDERLYING ` +
+        `${pair.underlying} before the pair is set.`,
+    );
+  }
+  if (!URL.canParse(rpcUrl)) {
+    throw new Error(`TRON_RPC_URL is not a URL, so ${subject} cannot be read`);
+  }
+  let answer: TronConstantCallAnswer;
+  try {
+    answer = await callShareTokenAsset(rpcUrl, pair.shareToken);
+  } catch (error) {
+    // The origin alone: an RPC URL can carry its API key in the path or the query.
+    throw new Error(
+      `TRON_RPC_URL (${new URL(rpcUrl).origin}) is not answering, so ${subject} cannot be read`,
+      { cause: error },
+    );
+  }
+  const word = answer.constant_result?.[0];
+  if (word === undefined || !/^[0-9a-fA-F]{64}$/.test(word)) {
+    throw new Error(
+      `${subject} returned no 32-byte word, so it is not an ERC-4626 over TRON_LEND_UNDERLYING ` +
+        `${pair.underlying}: the pair is left unset.`,
+    );
+  }
+  const asset = `0x${word.slice(24).toLowerCase()}`;
+  if (asset !== pair.underlying) {
+    throw new Error(
+      `${subject} is ${asset}, not TRON_LEND_UNDERLYING ${pair.underlying}: the pair is left unset.`,
+    );
+  }
+}
+
+const ERC4626_ASSET_SIGNATURE = "asset()";
+
+interface TronConstantCallAnswer {
+  readonly constant_result?: readonly string[];
+}
+
+async function callShareTokenAsset(
+  rpcUrl: string,
+  shareToken: string,
+): Promise<TronConstantCallAnswer> {
+  // The node refuses a constant call that names no owner_address, so the share token stands in.
+  const tronHex = `41${shareToken.slice(2)}`;
+  const response = await fetch(`${stripTrailingSlashes(rpcUrl)}/wallet/triggerconstantcontract`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      owner_address: tronHex,
+      contract_address: tronHex,
+      function_selector: ERC4626_ASSET_SIGNATURE,
+      parameter: "",
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Tron triggerconstantcontract answered HTTP ${String(response.status)}`);
+  }
+  return (await response.json()) as TronConstantCallAnswer;
 }

@@ -53,14 +53,76 @@ describe("resolveSwapRouter", () => {
       router: MAINNET_ROUTER_HEX,
     },
     {
-      name: "a TRON_SUNSWAP_ROUTER without 0x, in upper case, over preprod's known router",
-      env: { NETWORK_ID: "preprod", TRON_SUNSWAP_ROUTER: LOCAL_ROUTER_HEX.slice(2).toUpperCase() },
+      name: "a TRON_SUNSWAP_ROUTER without 0x, in upper case, on preview",
+      env: { NETWORK_ID: "preview", TRON_SUNSWAP_ROUTER: LOCAL_ROUTER_HEX.slice(2).toUpperCase() },
       router: LOCAL_ROUTER_HEX,
     },
   ];
 
   it.each(RESOLVED)("resolves $name", ({ env, router }) => {
     expect(resolveSwapRouter(env)).toBe(router);
+  });
+
+  const KNOWN_ACCEPTED: readonly ResolvedCase[] = [
+    {
+      name: "a blank TRON_SUNSWAP_ROUTER on preprod to Nile's router",
+      env: { NETWORK_ID: "preprod", TRON_SUNSWAP_ROUTER: " " },
+      router: NILE_ROUTER_HEX,
+    },
+    {
+      name: "Nile's router in base58 on preprod",
+      env: { NETWORK_ID: "preprod", TRON_SUNSWAP_ROUTER: NILE_ROUTER_BASE58 },
+      router: NILE_ROUTER_HEX,
+    },
+    {
+      name: "Nile's router in upper-case hex without 0x on preprod",
+      env: { NETWORK_ID: "preprod", TRON_SUNSWAP_ROUTER: NILE_ROUTER_HEX.slice(2).toUpperCase() },
+      router: NILE_ROUTER_HEX,
+    },
+    {
+      name: "mainnet's router in 0x hex on mainnet",
+      env: { NETWORK_ID: "mainnet", TRON_SUNSWAP_ROUTER: MAINNET_ROUTER_HEX },
+      router: MAINNET_ROUTER_HEX,
+    },
+  ];
+
+  it.each(KNOWN_ACCEPTED)("accepts the known address as $name", ({ env, router }) => {
+    expect(resolveSwapRouter(env)).toBe(router);
+  });
+
+  /** A router a network with a known router refuses, and the refusal. */
+  interface KnownRefusedCase {
+    readonly name: string;
+    readonly network: string;
+    readonly value: string;
+    readonly known: string;
+  }
+
+  const KNOWN_REFUSED: readonly KnownRefusedCase[] = [
+    {
+      name: "a local router on preprod",
+      network: "preprod",
+      value: LOCAL_ROUTER_HEX,
+      known: NILE_ROUTER_BASE58,
+    },
+    {
+      name: "the zero address on preprod",
+      network: "preprod",
+      value: ZERO_ADDRESS,
+      known: NILE_ROUTER_BASE58,
+    },
+    {
+      name: "Nile's router on mainnet",
+      network: "mainnet",
+      value: NILE_ROUTER_BASE58,
+      known: MAINNET_ROUTER_BASE58,
+    },
+  ];
+
+  it.each(KNOWN_REFUSED)("refuses $name over the known address", ({ network, value, known }) => {
+    expect(() => resolveSwapRouter({ NETWORK_ID: network, TRON_SUNSWAP_ROUTER: value })).toThrow(
+      `TRON_SUNSWAP_ROUTER holds "${value}", but ${network} pins it to ${known} `,
+    );
   });
 
   it.each([

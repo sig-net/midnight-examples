@@ -26,6 +26,7 @@ const SHARE_TOKEN = `0x${"22".repeat(20)}`;
 const UNLISTED_TOKEN = `0x${"33".repeat(20)}`;
 const ROUTER = `0x${"44".repeat(20)}`;
 const FEES = { withdraw: "1", swap: "2", supply: "3", redeem: "4" } as const;
+const UNDERLYING_ASSET_ANSWER = { constant_result: [`${"00".repeat(12)}${"11".repeat(20)}`] };
 
 // The smallest environment a local deploy accepts: the local stack publishes no MPC key.
 const VALID_INPUTS = {
@@ -47,9 +48,14 @@ const FULL_INPUTS = {
   TRON_LEND_SHARE_TOKEN: SHARE_TOKEN,
   TRON_LEND_MIN_SUPPLY: "100",
   TRON_SUNSWAP_ROUTER: ROUTER,
+  TRON_RPC_URL: "https://tron.example",
 } as const;
 
 describe("assertVaultConfigurationInputs", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   /** An environment the check accepts. */
   interface AcceptedCase {
     readonly name: string;
@@ -66,6 +72,7 @@ describe("assertVaultConfigurationInputs", () => {
   ];
 
   it.each(ACCEPTED)("accepts $name", async ({ env }) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(UNDERLYING_ASSET_ANSWER));
     await expect(assertVaultConfigurationInputs(env)).resolves.toMatchObject({
       tronStartHeight: 64_100n,
     });
@@ -185,6 +192,29 @@ describe("assertVaultConfigurationInputs", () => {
 
   it.each(REFUSED)("refuses $name", async ({ env, error }) => {
     await expect(assertVaultConfigurationInputs(env)).rejects.toThrow(error);
+  });
+
+  it("refuses a lend pair whose share token's asset is not the underlying", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ constant_result: [`${"00".repeat(12)}${"33".repeat(20)}`] }),
+    );
+    await expect(assertVaultConfigurationInputs(FULL_INPUTS)).rejects.toThrow(
+      `TRON_LEND_SHARE_TOKEN ${SHARE_TOKEN}'s asset() is ${UNLISTED_TOKEN}, not TRON_LEND_UNDERLYING ${UNDERLYING}`,
+    );
+  });
+
+  it("refuses a lend pair whose share token's asset no TRON_RPC_URL can give", async () => {
+    await expect(
+      assertVaultConfigurationInputs({ ...FULL_INPUTS, TRON_RPC_URL: undefined }),
+    ).rejects.toThrow(/^TRON_RPC_URL is required to read TRON_LEND_SHARE_TOKEN/);
+  });
+
+  it("asks no node for a share token's asset when no pair is named", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await expect(
+      assertVaultConfigurationInputs({ ...VALID_INPUTS, TRON_RPC_URL: "https://tron.example" }),
+    ).resolves.toMatchObject({ tronStartHeight: 64_100n });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

@@ -139,6 +139,45 @@ describe("resolveUsdtAddress", () => {
     expect(resolveUsdtAddress({ NETWORK_ID: network, TRON_USDT_ADDRESS: " " })).toBe(known);
   });
 
+  it.each([
+    { name: "base58 on preprod", network: "preprod", value: NILE_USDT_BASE58 },
+    {
+      name: "upper-case hex without 0x on mainnet",
+      network: "mainnet",
+      value: USDT_HEX.slice(2).toUpperCase(),
+    },
+    { name: "0x hex on mainnet", network: "mainnet", value: USDT_HEX },
+    { name: "base58 on mainnet", network: "mainnet", value: USDT_BASE58 },
+  ])("accepts the known address in $name", ({ network, value }) => {
+    const known = resolveUsdtAddress({ NETWORK_ID: network });
+    expect(resolveUsdtAddress({ NETWORK_ID: network, TRON_USDT_ADDRESS: value })).toBe(known);
+  });
+
+  it.each([
+    {
+      name: "another token on preprod",
+      network: "preprod",
+      value: OTHER_TOKEN,
+      known: NILE_USDT_BASE58,
+    },
+    {
+      name: "the zero address on mainnet",
+      network: "mainnet",
+      value: ZERO_ADDRESS,
+      known: USDT_BASE58,
+    },
+    {
+      name: "Nile USDT on mainnet",
+      network: "mainnet",
+      value: NILE_USDT_BASE58,
+      known: USDT_BASE58,
+    },
+  ])("refuses $name over the known address", ({ network, value, known }) => {
+    expect(() => resolveUsdtAddress({ NETWORK_ID: network, TRON_USDT_ADDRESS: value })).toThrow(
+      `TRON_USDT_ADDRESS holds "${value}", but ${network} pins it to ${known} `,
+    );
+  });
+
   it("resolves blank on preview to the zero address", () => {
     expect(resolveUsdtAddress({ NETWORK_ID: "preview" })).toBe(ZERO_ADDRESS);
   });

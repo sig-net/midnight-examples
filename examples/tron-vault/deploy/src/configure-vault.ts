@@ -16,6 +16,7 @@ import { resolveVaultFeeLimitOverrides, setFeeLimitsOnVault } from "./set-fee-li
 import { setFeeRecipientOnVault, type SetFeeRecipientOutcome } from "./set-fee-recipient.ts";
 import {
   assertLendPairListed,
+  assertLendShareTokenAsset,
   resolveLendPair,
   setLendPairOnVault,
   type SetLendPairOutcome,
@@ -92,8 +93,9 @@ export interface VaultConfiguration {
  * @returns The `initialise` inputs it resolved, for {@link configureVault} to seal, so a Tron start
  *   height read from the chain is read once.
  * @throws {Error} If an input is missing or malformed, a known USDT is allowed while none is
- *   sealed, or `VAULT_TOKEN_FEES` or the lend pair names a TRC-20 `TRON_ALLOWED_TOKENS` leaves
- *   out: each error names its variable.
+ *   sealed, `VAULT_TOKEN_FEES` or the lend pair names a TRC-20 `TRON_ALLOWED_TOKENS` leaves out,
+ *   or the lend share token's asset is not the underlying (see
+ *   {@link assertLendShareTokenAsset}): each error names its variable.
  */
 export async function assertVaultConfigurationInputs(
   env: Record<string, string | undefined>,
@@ -103,8 +105,11 @@ export async function assertVaultConfigurationInputs(
   assertTokenFeesListed(resolveTokenFeesByToken(env), listings);
   resolveVaultFeeLimitOverrides(env);
   const pair = resolveLendPair(env);
-  if (pair !== undefined) assertLendPairListed(pair, listings);
   resolveSwapRouter(env);
+  if (pair !== undefined) {
+    assertLendPairListed(pair, listings);
+    await assertLendShareTokenAsset(env, pair);
+  }
   return initialiseInputs;
 }
 

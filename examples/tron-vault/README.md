@@ -108,8 +108,8 @@ The deploy entrypoints, each a root script named `<entrypoint>:tron-vault`:
 | `set-token-fees` | Each listed token `VAULT_TOKEN_FEES` names. |
 | `set-fee-recipient` | The two fee recipient keys. |
 | `set-fee-limits` | The five `VAULT_TRON_FEE_LIMIT_*`, an unset one keeping the vault's value. |
-| `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`. |
-| `set-swap-router` | `TRON_SUNSWAP_ROUTER`, else the network's known router (Nile on preprod, mainnet on mainnet). It sets nothing when neither exists. |
+| `set-lend-pair` | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY`, and `TRON_RPC_URL`, which it asks for the share token's `asset()`. It refuses the pair, before any wallet opens, unless `asset()` returns the underlying. |
+| `set-swap-router` | The network's known router (Nile on preprod, mainnet on mainnet), which a different `TRON_SUNSWAP_ROUTER` is refused against. Elsewhere `TRON_SUNSWAP_ROUTER`, and nothing is set when it is unset. |
 | `deploy-initialise` | What `deploy` and every configure entrypoint above read, together. See [Deploying](#deploying). |
 | `resume-deploy` | `MIDNIGHT_VAULT_CONTRACT_ADDRESS` and `MAINTENANCE_SIGNING_KEY`. See [Finishing a run that failed half way](#finishing-a-run-that-failed-half-way). |
 | `record-contract-address` | Its `--network` and `--address` arguments. See [Recording the address](#recording-the-address). |
@@ -144,7 +144,8 @@ needs:
 - `MAINTENANCE_SIGNING_KEY` on any network but the local one (see
   [The maintenance key](#the-maintenance-key)).
 - `TRON_RPC_URL`, or `TRON_START_HEIGHT`, and the configure inputs of the
-  entrypoint table above.
+  entrypoint table above. A run that names a lend pair needs `TRON_RPC_URL`
+  whatever the start height.
 
 It works in this order:
 
@@ -156,7 +157,10 @@ It works in this order:
    or malformed one stops the run before any transaction, with an error that
    names its variable. So does a known USDT in `TRON_ALLOWED_TOKENS` while the
    sealed USDT is the zero address, and a token in `VAULT_TOKEN_FEES` or the
-   lend pair that `TRON_ALLOWED_TOKENS` leaves out. The `initialise` of step 5
+   lend pair that `TRON_ALLOWED_TOKENS` leaves out, a `TRON_USDT_ADDRESS` or
+   `TRON_SUNSWAP_ROUTER` on preprod or mainnet that differs from the
+   network's known one, and a lend share token whose `asset()`, read from
+   `TRON_RPC_URL`, is not the lend underlying. The `initialise` of step 5
    seals the values this step resolved, the start height included.
 2. It refuses to run while `MIDNIGHT_VAULT_CONTRACT_ADDRESS`,
    `TRON_VAULT_ADDRESS` or `MPC_RESPONSE_KEY` is set, in the shell or in
@@ -301,11 +305,11 @@ network the workflow is to deploy to, carrying:
 | secret | `DEPLOYER_SEED` | The wallet paying the fees, funded with NIGHT. |
 | secret | `VAULT_DEPLOYER_SECRET_KEY` | The identity sealed as `deployer`. Optional when `DEPLOYER_SEED` is 32 bytes of hex. |
 | secret | `MAINTENANCE_SIGNING_KEY` | The maintenance authority (see [The maintenance key](#the-maintenance-key)). |
-| secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height. Required unless `TRON_START_HEIGHT` is set. |
+| secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height and which answers the lend share token's `asset()`. Required unless `TRON_START_HEIGHT` is set and no lend pair is named. |
 | secret | `BLOCKFROST_PROJECT_ID` | Preprod and mainnet only, unless both `MIDNIGHT_NODE_URL` and `MIDNIGHT_NODE_INDEXER_URL` are set. |
 | variable | `TRON_ALLOWED_TOKENS`, `TRON_TOKEN_FACTORS`, `VAULT_TOKEN_FEES`, `VAULT_FEE_*` | The listings and their fees. A deployed network has no default fee. |
-| variable | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY` | The lend pair: all three or none. |
-| variable | `TRON_START_HEIGHT`, `TRON_USDT_ADDRESS`, `TRON_SUNSWAP_ROUTER`, `VAULT_TRON_FEE_LIMIT_*`, `VAULT_FEE_RECIPIENT_*` | Optional, each with the default the sections above give. |
+| variable | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY` | The lend pair: all three or none. The share token's `asset()` must return the underlying. |
+| variable | `TRON_START_HEIGHT`, `TRON_USDT_ADDRESS`, `TRON_SUNSWAP_ROUTER`, `VAULT_TRON_FEE_LIMIT_*`, `VAULT_FEE_RECIPIENT_*` | Optional, each with the default the sections above give. On preprod and mainnet a `TRON_USDT_ADDRESS` or `TRON_SUNSWAP_ROUTER` other than the network's known one is refused. |
 | variable | `MIDNIGHT_SIGNER_CONTRACT_ADDRESS`, `MPC_SECP256K1_PUBKEY`, `MIDNIGHT_NODE_URL`, `MIDNIGHT_NODE_INDEXER_URL` | Optional: the SDK's published values for the network serve when unset. |
 
 The workflow file's header comment gives each one with an example value. An
@@ -355,10 +359,12 @@ Point `TRON_RPC_URL` at the network the MPC watches, or set `TRON_START_HEIGHT`
 to a height on it.
 
 The USDT address. Tron USDT's `transfer` returns false on success.
-`initialise` seals `TRON_USDT_ADDRESS` as `usdtAddress`, which no circuit
-changes. Unset, it is the network's known USDT:
-`TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` on mainnet, Nile's
-`TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf` on preprod, and the zero address elsewhere.
+`initialise` seals a USDT address as `usdtAddress`, which no circuit
+changes. On mainnet it is the known USDT `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`
+and on preprod Nile's `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`: there
+`TRON_USDT_ADDRESS` may be unset or name that same address, in base58 or hex,
+and any other value, the zero address included, stops the run. On any other
+network it is `TRON_USDT_ADDRESS`, else the zero address.
 The vault reads an executed transfer of that token as a success whatever it
 returned, and needs true from every other TRC-20. So list USDT only in a vault
 sealed with its address. In any other vault an executed USDT withdrawal is
@@ -401,7 +407,9 @@ TRON_LEND_MIN_SUPPLY=1000000
 ```
 
 Run the `add-allowed-tokens` entrypoint, then `set-lend-pair`, which needs both
-tokens listed and the share token at the factor `TRON_TOKEN_FACTORS` names.
+tokens listed, the share token at the factor `TRON_TOKEN_FACTORS` names, and
+the share token's `asset()`, read from `TRON_RPC_URL`, to return the
+underlying: jUSDTv2's returns USDT.
 Then `startApprove` with the `lendShareToken` spender grants the share token
 its allowance over USDT, and supplies can start.
 
