@@ -6,6 +6,7 @@ import { levelPrivateStateProvider } from "@midnight-ntwrk/midnight-js-level-pri
 import { NodeZkConfigProvider } from "@midnight-ntwrk/midnight-js-node-zk-config-provider";
 import {
   type AccountKeys,
+  isLocalStandaloneNetwork,
   type MidnightNodeConfig,
   signetSignerManagedPath,
   type WalletFacade,
@@ -24,6 +25,11 @@ import { assertVaultKeysPresent, VAULT_MANAGED_PATH } from "./vault-contract-bin
 
 // Every call transaction this provider set builds expires 30 min out.
 const CALL_TTL_SECONDS = 30 * 60;
+
+// After each submit, midnight-js polls the indexer until the transaction shows up. The local
+// stack's indexer has it within a fraction of a second, so polling faster than the provider's
+// 1 s default ends every call sooner there; deployed networks keep the default.
+const LOCAL_INDEXER_POLL_MS = 200;
 
 /**
  * Build the midnight-js provider set for the vault. Proving reads the vault's
@@ -106,6 +112,7 @@ export function buildVaultProviders(
     publicDataProvider: indexerPublicDataProvider({
       queryURL: config.indexerUrl,
       subscriptionURL: config.indexerWsUrl,
+      pollInterval: isLocalStandaloneNetwork(config.networkId) ? LOCAL_INDEXER_POLL_MS : undefined,
     }),
 
     // midnight-js's provider record holds exactly one, so the SLOT keeps the
