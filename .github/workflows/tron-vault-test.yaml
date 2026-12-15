@@ -29,6 +29,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/tron-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -47,6 +48,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/tron-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -72,5 +74,5 @@ jobs:
     with:
       example-dir: tron-vault
       compose-profile: tron
-      gate-spec: "tests/happy-day-e2e.test.ts"
+      gate-shards: '[{"name": "happy-day", "specs": "tests/happy-day-e2e.test.ts"}]'
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}

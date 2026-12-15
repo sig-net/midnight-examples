@@ -24,10 +24,12 @@ updates:
       - dependency-name: "@midnightntwrk/*"
       - dependency-name: "@sig-net/*"
   # github-actions: version updates for the actions used in workflow
-  # files. Once those are pinned to commit SHAs, these PRs are what keep
-  # the pins current.
+  # files and in the composite actions under .github/actions/. Once those
+  # are pinned to commit SHAs, these PRs are what keep the pins current.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
     # Same one-week quarantine as npm above: an action release must age a

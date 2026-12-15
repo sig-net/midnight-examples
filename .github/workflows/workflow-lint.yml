@@ -3,7 +3,8 @@
 # zizmor audits Actions security footguns (template injection, credential
 # persistence, cache poisoning, unpinned refs). Any finding from either
 # tool fails the job. zizmor also audits .github/dependabot.yml, hence
-# that file in the trigger paths.
+# that file in the trigger paths, and the composite actions under
+# .github/actions/ the workflows run.
 name: workflow-lint
 
 on:
@@ -11,10 +12,12 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
       - ".github/dependabot.yml"
   pull_request:
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
       - ".github/dependabot.yml"
 
 permissions:

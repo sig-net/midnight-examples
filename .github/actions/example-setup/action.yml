@@ -1,0 +1,141 @@
+# The setup every job of the reusable example workflow shares: node + yarn, the
+# pinned compact toolchain, the locked install, the skip-zk compile and the
+# example's zk keys: restored from the cache, or generated on a miss. The
+# caller checks the repo out first.
+#
+# Caches (keyed on the pinned compiler version and the contract sources):
+#   compact-*  : the compact toolchain (~/.compact + the launcher binary),
+#                keyed on the pinned compiler version.
+#   zk-keys-*  : the example contract's compiled managed/ output, prover and
+#                verifier keys included, keyed on the compiler version + every
+#                Compact source the compile reads (the example's own and the
+#                SDK's under node_modules). The build job saves it on a miss,
+#                and every other job restores it, regenerating the keys
+#                itself when the entry is gone (an evicted entry under a
+#                lone rerun of one job).
+
+name: example-setup
+description: "Node, yarn, the pinned compact toolchain, the locked install, the skip-zk compile and the example's zk keys"
+
+inputs:
+  example-dir:
+    description: "The example's directory name under examples/ (e.g. erc20-vault)"
+    required: true
+
+outputs:
+  zk-cache-hit:
+    description: "Whether the zk-keys cache restored the example's managed/ output (false: this job generated it)"
+    value: ${{ steps.zk.outputs.cache-hit }}
+  zk-cache-key:
+    description: "The zk-keys cache key, for the build job's save"
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: lts/*
+        # corepack owns yarn here; the action's cache probe would run
+        # yarn 1.x against the yarn-4 packageManager field and die
+        package-manager-cache: false
+    - name: Enable corepack (yarn 4 via the packageManager field)
+      shell: bash
+      run: corepack enable
+    - name: Restore the compact toolchain
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.compact
+          ~/.local/bin/compact
+        key: compact-${{ runner.os }}-launcher0.5.3-compactc0.36.0
+    - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
+      shell: bash
+      # The PATH entries written are constants under $HOME, never event data. zizmor cannot see
+      # the calling workflow's triggers from a composite action, so it flags every write.
+      run: | # zizmor: ignore[github-env]
+        export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
+        # Launcher pinned to compact-v0.5.3 (never releases/latest).
+        if ! command -v compact >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
+            https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
+          echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
+          sh /tmp/compact-installer.sh
+        fi
+        # compactc 0.36.0, fetched by exact URL and checksum, then adopted by
+        # the launcher. Part of the ledger-9 matched set (see
+        # docker-compose.yaml). Bump it with the npm stack.
+        COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+        if [ ! -x "$COMPACTC_DIR/compactc" ]; then
+          mkdir -p "$COMPACTC_DIR"
+          curl -fsSL --retry 4 -o /tmp/compactc.zip \
+            https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+          echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+          unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
+          chmod +x "$COMPACTC_DIR"/*
+        fi
+        # Adopt the on-disk version. If the launcher refuses, wire its symlinks.
+        mkdir -p "$HOME/.compact/bin"
+        compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+        compact compile --version
+    - name: Read the compact compiler version (part of the zk cache key)
+      id: compact
+      shell: bash
+      run: |
+        # The zk-key cache must bust on any compiler bump. The version directory
+        # name is the exact pin, whatever `compact compile --version` prints.
+        target="$(readlink -f "$(command -v compactc)")"
+        version="$(basename "$(dirname "$(dirname "$target")")")"
+        case "$version" in [0-9]*) ;; *) version="$(compact compile --version)" ;; esac
+        echo "version=$(printf '%s' "$version" | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
+    - name: Install dependencies (locked by the committed yarn.lock)
+      shell: bash
+      run: yarn install --immutable
+    # Scoped to the example and packages/, so another example's folder never
+    # fails this example's check.
+    - name: Compile (skip-zk)
+      shell: bash
+      env:
+        EXAMPLE_DIR: ${{ inputs.example-dir }}
+      run: yarn "compile:${EXAMPLE_DIR}"
+    - name: Hash the Compact sources the contract compiles (part of the zk cache key)
+      id: key
+      shell: bash
+      env:
+        EXAMPLE_DIR: ${{ inputs.example-dir }}
+        COMPACT_VERSION: ${{ steps.compact.outputs.version }}
+      run: |
+        # managed/ is a function of every Compact file the compile reads: the
+        # example's own sources and the SDK's, imported through
+        # COMPACT_PATH=node_modules. An SDK bump changes only the SDK's.
+        # Both sets must be non-empty: a glob that stops matching drops its
+        # files from the key while runs keep reporting hits. The SDK glob
+        # skips the workspace's own midnight-examples-* members, which yarn
+        # symlinks into node_modules/@sig-net.
+        shopt -s nullglob extglob
+        export LC_ALL=C
+        own=(examples/"$EXAMPLE_DIR"/contract/src/*.compact)
+        sdk=(node_modules/@sig-net/!(midnight-examples-*)/src/*.compact)
+        if [ "${#own[@]}" -eq 0 ] || [ "${#sdk[@]}" -eq 0 ]; then
+          echo "::error::zk cache key: found ${#own[@]} example and ${#sdk[@]} SDK Compact sources, and both sets must be non-empty"
+          exit 1
+        fi
+        sha256sum "${own[@]}" "${sdk[@]}"
+        hash="$(sha256sum "${own[@]}" "${sdk[@]}" | sha256sum | cut -d' ' -f1)"
+        echo "key=zk-keys-${RUNNER_OS}-${EXAMPLE_DIR}-${COMPACT_VERSION}-${hash}" >> "$GITHUB_OUTPUT"
+    - name: Restore prebuilt zk proving keys
+      id: zk
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: examples/${{ inputs.example-dir }}/contract/src/managed
+        key: ${{ steps.key.outputs.key }}
+    # Inputs reach run blocks via env, never inline ${{ }} interpolation:
+    # inline expansion into shell is a code-injection surface.
+    - name: zk keygen (cache miss only)
+      if: steps.zk.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        EXAMPLE_DIR: ${{ inputs.example-dir }}
+      run: yarn "compile:${EXAMPLE_DIR}:zk"
