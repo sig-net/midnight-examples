@@ -175,9 +175,33 @@ jobs:
         if: inputs.compose-profile == 'evm'
         run: |
           # Forking fetches the pinned block before serving, so wait for anvil to answer.
-          timeout 120 bash -c 'until curl -fsS -X POST -H "content-type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_chainId\",\"params\":[]}" http://127.0.0.1:8545 >/dev/null 2>&1; do sleep 3; done'
-          curl -fsS -X POST -H 'content-type: application/json' \
-            -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' http://127.0.0.1:8545
+          # anvil exits when it cannot reach the fork RPC (a DNS or network blip), so start it
+          # again, at most 3 times, 10, 20 and 30 s apart, each with a fresh 120 s wait.
+          chain_id() {
+            curl -fsS -X POST -H 'content-type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' http://127.0.0.1:8545
+          }
+          evm=$(docker compose --profile evm ps -aq evm)
+          restarts=0
+          deadline=$((SECONDS + 120))
+          until chain_id >/dev/null 2>&1; do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$evm")" != true ]; then
+              if [ "$restarts" -ge 3 ]; then
+                echo "::error::anvil exited after $restarts restarts; see the evm service log"
+                exit 1
+              fi
+              restarts=$((restarts + 1))
+              echo "::warning::anvil exited (exit code $(docker inspect -f '{{.State.ExitCode}}' "$evm")); starting it again ($restarts of 3)"
+              sleep $((restarts * 10))
+              docker start "$evm" >/dev/null
+              deadline=$((SECONDS + 120))
+            elif [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::anvil did not answer within 120 s"
+              exit 1
+            fi
+            sleep 3
+          done
+          chain_id
       - name: Wait for the Tron chain
         if: inputs.compose-profile == 'tron'
         run: |
