@@ -10,7 +10,7 @@
 # initialise is still to be run by hand.
 #
 # The 29 circuits do not fit one block: a base transaction registers one
-# and a maintenance update adds each of the rest. A run that fails AFTER
+# and maintenance updates add the rest in block-sized batches. A run that fails AFTER
 # printing "deployed erc20-vault base at ..." has a live contract (the
 # failure step below repeats that address in the step summary): do not
 # re-dispatch (that deploys a second one), finish by hand from the same

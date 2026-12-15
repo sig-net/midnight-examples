@@ -88,10 +88,61 @@ describe.skipIf(!HAS_VERIFIER_KEYS)(
   },
 );
 
+describe.skipIf(!HAS_VERIFIER_KEYS)(
+  "maintenance batches of the real verifier keys (SKIPPED without the contract's src/managed/keys: run `yarn compile:erc20-vault:zk`)",
+  () => {
+    const ENV = { MAINTENANCE_SIGNING_KEY: "11".repeat(32) };
+
+    it("installs every deferred circuit once, in install order, each update well inside a block", () => {
+      const deferred = orderDeferredCircuits(
+        readDeferredCircuits(Object.keys(expectedVk).filter((id) => id !== "setGasParams")),
+      );
+      const state = new ledger.ContractState();
+      const address = new ledger.ContractDeploy(state).address;
+      const params = ledger.LedgerParameters.initialParameters();
+      const installed: string[] = [];
+      const bytesWritten: number[] = [];
+      for (const batch of deployBuilders.batchDeferredCircuits(deferred)) {
+        const { serializedTransaction } = deployBuilders.buildMaintenanceInsertTransaction(
+          "preview",
+          ENV,
+          address,
+          batch,
+          state.serialize(),
+        );
+        const transaction: ledger.UnprovenTransaction = ledger.Transaction.deserialize(
+          "signature",
+          "pre-proof",
+          "pre-binding",
+          serializedTransaction,
+        );
+        for (const action of [...(transaction.intents?.values() ?? [])].flatMap(
+          (intent) => intent.actions,
+        )) {
+          if (!(action instanceof ledger.MaintenanceUpdate)) continue;
+          for (const single of action.updates) {
+            if (single instanceof ledger.VerifierKeyInsert) {
+              installed.push(
+                typeof single.operation === "string"
+                  ? single.operation
+                  : new TextDecoder().decode(single.operation),
+              );
+            }
+          }
+        }
+        bytesWritten.push(params.normalizeFullness(transaction.cost(params)).bytesWritten);
+      }
+      expect(installed).toEqual(deferred.map((circuit) => circuit.circuitId));
+      expect(bytesWritten.length).toBeLessThan(deferred.length);
+      for (const fraction of bytesWritten) expect(fraction).toBeLessThan(0.4);
+    });
+  },
+);
+
 describe("estimateVaultDeploymentFee", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("sums unequal fees and binds each insertion to its own maintenance counter", async () => {
+  it("sums unequal fees and binds each batch to its own maintenance counter", async () => {
     const deploy = new ledger.ContractDeploy(new ledger.ContractState());
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -102,7 +153,11 @@ describe("estimateVaultDeploymentFee", () => {
     const deployment: SplitDeployTransaction = {
       contractAddress: deploy.address,
       serializedTransaction: transaction.serialize(),
-      deferred: [circuit("startSwap"), circuit("initialise")],
+      deferred: [
+        { circuitId: "startSwap", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "initialise", verifierKey: new Uint8Array(4_000) },
+      ],
     };
     const build = vi
       .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
@@ -121,16 +176,17 @@ describe("estimateVaultDeploymentFee", () => {
       Uint8Array.of(2),
     ]);
     expect(
-      build.mock.calls.map(([, , address, id, , state]) => ({
+      build.mock.calls.map(([, , address, batch, state]) => ({
         address,
-        id,
+        ids: batch.map((deferred) => deferred.circuitId),
         counter: ledger.ContractState.deserialize(state).maintenanceAuthority.counter,
       })),
     ).toEqual([
-      { address: deploy.address, id: "initialise", counter: 0n },
-      { address: deploy.address, id: "startSwap", counter: 1n },
+      { address: deploy.address, ids: ["initialise", "startSwap"], counter: 0n },
+      { address: deploy.address, ids: ["startWithdraw"], counter: 1n },
     ]);
   });
+
   it("rejects a transaction without a deployment", async () => {
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",

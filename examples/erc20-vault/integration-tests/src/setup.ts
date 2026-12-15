@@ -85,8 +85,8 @@ export const VAULT_PIPELINE_KEYS = [
 /**
  * Deploy the vault contract by calling the deploy package's `deployVault`
  * in-process: the same function the `deploy` and `deploy-initialise`
- * entrypoints run, so the split deploy (base deploy plus one maintenance
- * update per deferred circuit) this suite exercises is the one a remote
+ * entrypoints run, so the split deploy (base deploy plus batched maintenance
+ * updates for the deferred circuits) this suite exercises is the one a remote
  * bring-up performs. The address is appended to `.env` the moment the base
  * deploy is submitted, before any maintenance add, so a run that dies
  * mid-deploy leaves `MIDNIGHT_VAULT_CONTRACT_ADDRESS` set. With the address

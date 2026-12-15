@@ -825,7 +825,8 @@ The contract has 29 circuits and their verifier keys do not fit in one block, so
 a deploy is two phases:
 
 1. The base transaction registers the whole ledger state and ONE small circuit.
-2. Every remaining circuit is added afterwards, one maintenance update each.
+2. Every remaining circuit is added afterwards by maintenance updates, each
+   carrying a batch of keys sized to stay well inside one block.
 
 The order matters and is not symmetric. Ledger state cannot be added after
 deploy, so the base transaction must carry the final ledger declarations even
@@ -917,8 +918,11 @@ variables and `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS`.
 
 `BASE_DEPLOY_CIRCUITS` names the circuit that goes in the base transaction.
 `buildDeployTransactionDeferring` returns the contract address plus the deferred
-list, and each deferred circuit is then added at the next maintenance-authority
-counter, waiting for the counter to advance between updates.
+list. `batchDeferredCircuits` groups the deferred circuits into batches of at
+most 16,000 verifier-key bytes (every network caps the bytes a block writes at
+50,000), and each batch is then added by one update at the next
+maintenance-authority counter, waiting for the counter to advance between
+updates.
 
 ### MAINTENANCE_SIGNING_KEY
 

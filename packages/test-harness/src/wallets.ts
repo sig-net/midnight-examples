@@ -40,8 +40,8 @@ const ROOT: RoleWallet = { label: "root", envVar: "ROOT_SEED", shares: 1n };
  * `bearer` is the second SPENDING wallet of the bearer-transfer flow (it
  * pays its own withdraw fees). Receive-only test wallets (the fixed
  * `…42`/`…43` seeds) never pay anything and need no role here. The deployer
- * weighs three shares: the vault's split deploy costs it one transaction per
- * circuit (twenty-nine) where every other role pays one or two.
+ * weighs three shares: it pays the vault's split deploy (a base transaction
+ * plus batched maintenance updates) where every other role pays one or two.
  */
 const CHILDREN: readonly RoleWallet[] = [
   { label: "deployer", envVar: "DEPLOYER_SEED", shares: 3n },

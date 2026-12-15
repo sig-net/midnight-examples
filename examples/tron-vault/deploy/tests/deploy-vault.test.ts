@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import type { IndexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
-import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
+import type { SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
 import { expectedVk } from "@sig-net/midnight-examples-tron-vault-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,15 +54,10 @@ const KEYS_DIR = join(VAULT_MANAGED_PATH, "keys");
 const HAS_VERIFIER_KEYS = existsSync(KEYS_DIR);
 const SOME_ADDRESS = "00".repeat(32);
 
-const circuit = (circuitId: string): DeferredCircuit => ({
-  circuitId,
-  verifierKey: new Uint8Array([circuitId.length]),
-});
-
 describe("estimateVaultDeploymentFee", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("sums unequal fees and binds each insertion to its own maintenance counter", async () => {
+  it("sums unequal fees and binds each batch to its own maintenance counter", async () => {
     const deploy = new ledger.ContractDeploy(new ledger.ContractState());
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -73,7 +68,11 @@ describe("estimateVaultDeploymentFee", () => {
     const deployment: SplitDeployTransaction = {
       contractAddress: deploy.address,
       serializedTransaction: transaction.serialize(),
-      deferred: [circuit("startDeposit"), circuit("addAllowedToken")],
+      deferred: [
+        { circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "addAllowedToken", verifierKey: new Uint8Array(4_000) },
+        { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+      ],
     };
     const build = vi
       .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
@@ -92,14 +91,14 @@ describe("estimateVaultDeploymentFee", () => {
       Uint8Array.of(2),
     ]);
     expect(
-      build.mock.calls.map(([, , address, id, , state]) => ({
+      build.mock.calls.map(([, , address, batch, state]) => ({
         address,
-        id,
+        ids: batch.map((deferred) => deferred.circuitId),
         counter: ledger.ContractState.deserialize(state).maintenanceAuthority.counter,
       })),
     ).toEqual([
-      { address: deploy.address, id: "startDeposit", counter: 0n },
-      { address: deploy.address, id: "addAllowedToken", counter: 1n },
+      { address: deploy.address, ids: ["startDeposit", "addAllowedToken"], counter: 0n },
+      { address: deploy.address, ids: ["startWithdraw"], counter: 1n },
     ]);
   });
 
