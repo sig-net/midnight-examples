@@ -14,15 +14,20 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 
 // Explicit flow order. New flow files must be appended here; unknown files
 // run last, name-ordered. happy-day runs first: it initialises the vault the
-// later flows build on.
+// later flows build on (arrange-initialise does only that, for a CI shard
+// without happy-day). An arrange approval runs where approve-e2e would, ahead
+// of the specs that spend its allowance.
 const FILE_ORDER = [
   "happy-day-e2e.test.ts",
+  "arrange-initialise-e2e.test.ts",
   "allowed-tokens-e2e.test.ts",
   "deposit-withdrawal-failure-refund.test.ts",
   "deposit-claimant-not-caller.test.ts",
   "false-claimer.test.ts",
   "bearer-transfer.test.ts",
   "approve-e2e.test.ts",
+  "arrange-router-approval-e2e.test.ts",
+  "arrange-stata-approval-e2e.test.ts",
   "swap-e2e.test.ts",
   "supply-redeem-e2e.test.ts",
   "supply-refund-e2e.test.ts",

@@ -954,23 +954,29 @@ failed after that point, the PR says to run it by hand before merging).
 
 ## The e2e suite
 
-Fourteen e2e specs run serially in a pinned order (`FILE_ORDER` in
+Seventeen e2e specs run serially in a pinned order (`FILE_ORDER` in
 [`integration-tests/vitest.config.ts`](integration-tests/vitest.config.ts)).
 `happy-day-e2e` runs first because it initialises the vault, and allows the
 ERC20s, that the later flows build on, and `approve-e2e` runs before the swap and lending specs
-because it grants the allowances they draw on.
+because it grants the allowances they draw on. The three `arrange-*` specs do
+only those prerequisites, through the same flow functions, for a CI shard that
+runs a later spec without happy-day or approve; after them in a full run they
+find the work done and skip.
 Each spec is rerun-tolerant against kept contract addresses and prints resume
 ids in banners as it goes, for recovering a run that died mid-flow.
 
 | Spec | Tests | What it proves | Resume var(s) |
 |---|---|---|---|
 | `happy-day-e2e` | 15 | Initialise and allow the suites' ERC20s, then a full deposit round trip and a full withdraw round trip, every leg asserted (incl. the MPC-convention reads a responder does) | `DEPOSIT_REQUEST_ID` / `WITHDRAW_REQUEST_ID` |
+| `arrange-initialise-e2e` | 1 | Arrange only: initialise and allow the suites' ERC20s, as happy-day's first test does (a no-op on an initialised vault) | none |
 | `allowed-tokens-e2e` | 7 | Deposits and swaps refuse an ERC20 the vault does not allow, only the deployer can allow one, once allowed the ledger holds it, and only the deployer reprices the fees of tokens it allows | none |
 | `deposit-withdrawal-failure-refund` | 9 | A withdrawal whose EVM transfer reverts is attested failed, and `completeWithdraw` re-mints the burned vault tokens | `FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `FAILURE_REFUND_WITHDRAW_REQUEST_ID` |
 | `deposit-claimant-not-caller` | 6 | `completeDeposit` can direct the mint to a different wallet's coin public key, discovered from chain data alone | `DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
 | `false-claimer` | 6 | A deposit recorded for identity A is NOT claimable by identity B, even with the valid MPC attestation | `FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
 | `bearer-transfer` | 10 | Shielded vault tokens are bearer assets: a second wallet that receives them in a plain transfer withdraws them | `BEARER_TRANSFER_DEPOSIT_REQUEST_ID` / `BEARER_TRANSFER_WITHDRAW_REQUEST_ID` |
 | `approve-e2e` | 14 | The deployer's router and stata approvals run end to end, and the vault's account then grants each spender `unlimitedAllowance()` | `APPROVE_ROUTER_REQUEST_ID` / `APPROVE_STATA_REQUEST_ID` |
+| `arrange-router-approval-e2e` | 1 | Arrange only: the vault's account grants the router `unlimitedAllowance()` on the suite's ERC20 (skips when it already does) | `APPROVE_ROUTER_REQUEST_ID` |
+| `arrange-stata-approval-e2e` | 1 | Arrange only: the vault's account grants the stataToken wrapper `unlimitedAllowance()` on its underlying (skips when it already does) | `APPROVE_STATA_REQUEST_ID` |
 | `swap-e2e` | 8 | A swap mints the exact `amountOut` bought plus the unspent input as change | `SWAP_E2E_DEPOSIT_REQUEST_ID` / `SWAP_E2E_SWAP_REQUEST_ID` |
 | `supply-redeem-e2e` | 13 | A supply mints the attested shares, and redeeming them mints the attested underlying | `SUPPLY_DEPOSIT_REQUEST_ID` / `SUPPLY_REQUEST_ID` / `REDEEM_REQUEST_ID` |
 | `supply-refund-e2e` | 9 | A supply whose wrapper deposit reverts re-mints the burned underlying | `SUPPLY_REFUND_DEPOSIT_REQUEST_ID` / `SUPPLY_REFUND_SUPPLY_REQUEST_ID` |
@@ -979,8 +985,8 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
 | `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
 
-134 tests total across these specs. The seven offline specs (56 tests, no stack
-needed) are not pinned and run after them, so a full run reports 193. The
+140 tests total across these specs. The eight offline specs (61 tests, no stack
+needed) are not pinned and run after them, so a full run reports 201. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
