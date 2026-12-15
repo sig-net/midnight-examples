@@ -178,7 +178,7 @@ jobs:
           # anvil exits when it cannot reach the fork RPC (a DNS or network blip), so start it
           # again, at most 3 times, 10, 20 and 30 s apart, each with a fresh 120 s wait.
           chain_id() {
-            curl -fsS -X POST -H 'content-type: application/json' \
+            curl -fsS --max-time 10 -X POST -H 'content-type: application/json' \
               -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' http://127.0.0.1:8545
           }
           evm=$(docker compose --profile evm ps -aq evm)
