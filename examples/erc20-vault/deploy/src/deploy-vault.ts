@@ -149,6 +149,10 @@ async function addDeferredCircuits(
   }
 }
 
+// The submit returns once the update is finalised and the indexer follows within about a
+// second, so the counter wait checks at once and then polls at that pace.
+const COUNTER_POLL_MS = 1000;
+
 // The body of {@link addDeferredCircuits}, against a provider the caller disposes.
 async function addDeferredCircuitsThrough(
   pdp: IndexerPublicDataProvider,
@@ -202,7 +206,6 @@ async function addDeferredCircuitsThrough(
 
     const deadline = Date.now() + 5 * MINUTE_MS;
     for (;;) {
-      await sleep(5000);
       const now = await readContractState(pdp, contractAddress);
       if (now && now.counter >= target) {
         console.log(`[${circuitIds}] confirmed at counter ${now.counter.toString()}`);
@@ -211,6 +214,7 @@ async function addDeferredCircuitsThrough(
       if (Date.now() > deadline) {
         throw new Error(`[${circuitIds}] timed out waiting for counter ${target.toString()}`);
       }
+      await sleep(COUNTER_POLL_MS);
     }
   }
 }
