@@ -175,6 +175,7 @@ export async function deployVault(
         networkId,
         contractAddress,
         deferred,
+        maxKeyBytes,
       );
     } catch (error) {
       throw new SplitDeployAfterBaseSubmitError(
@@ -229,9 +230,9 @@ export interface ResumedVaultDeploy {
  * @returns The address and the circuits this call installed.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
  * @throws {Error} If no address is available, the vault's zk keys are missing (see
- *   {@link assertVaultKeysPresent}) or the generated module expects none (see
- *   {@link missingCircuitIds}), no contract answers at the address, circuits are missing and
- *   `MAINTENANCE_SIGNING_KEY` is not the sealed authority (see
+ *   {@link assertVaultKeysPresent}), `MAINTENANCE_BATCH_KEY_BYTES` is malformed, the generated
+ *   module expects no verifier keys (see {@link missingCircuitIds}), no contract answers at the
+ *   address, circuits are missing and `MAINTENANCE_SIGNING_KEY` is not the sealed authority (see
  *   {@link assertMaintenanceKeySealed}), a verifier key is missing or mismatched, or an add fails.
  */
 export async function resumeVaultDeploy(
@@ -251,6 +252,8 @@ export async function resumeVaultDeploy(
     );
   }
   assertVaultKeysPresent();
+  // Read before the chain, the keys or the wallet, so a malformed value fails at once.
+  const maxKeyBytes: number = maintenanceBatchKeyBytes(env);
   const deployConfig = getDeployConfig(env);
   const nodeConfig = deployConfig.midnightNodeConfig;
   const { networkId } = nodeConfig;
@@ -296,7 +299,15 @@ export async function resumeVaultDeploy(
   try {
     const deployer = await registry.wallet(deployConfig.deployerSeed, "deployer");
     logDeployerBalance(await deployer.facade.waitForSyncedState(), deployer.keys, networkId);
-    await addDeferredCircuits(nodeConfig, env, deployer, networkId, vaultContractAddress, deferred);
+    await addDeferredCircuits(
+      nodeConfig,
+      env,
+      deployer,
+      networkId,
+      vaultContractAddress,
+      deferred,
+      maxKeyBytes,
+    );
   } finally {
     if (wallets === undefined) await registry.close();
   }
@@ -507,12 +518,12 @@ function resolveMaintenanceEnv(
  * estimated fee, and is signed by the `MAINTENANCE_SIGNING_KEY` authority sealed at deploy.
  *
  * @param nodeConfig - The Midnight stack config (node and indexer endpoints, network id).
- * @param env - The environment carrying the `MAINTENANCE_SIGNING_KEY` that signs each update and
- *   the optional `MAINTENANCE_BATCH_KEY_BYTES` that sizes the batches.
+ * @param env - The environment carrying the `MAINTENANCE_SIGNING_KEY` that signs each update.
  * @param deployer - The deployer's started wallet, which pays the update fees.
  * @param networkId - The network the updates target.
  * @param contractAddress - The deployed base contract's address.
  * @param deferred - The circuits to add.
+ * @param maxKeyBytes - The verifier-key bytes one update carries, from `maintenanceBatchKeyBytes`.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
  * @throws {Error} If the base deploy never indexes, an update's fee does not generate in
  *   spendable DUST after registering the wallet's NIGHT, or an add's counter never advances.
@@ -524,6 +535,7 @@ async function addDeferredCircuits(
   networkId: NetworkId,
   contractAddress: string,
   deferred: readonly DeferredCircuit[],
+  maxKeyBytes: number,
 ): Promise<void> {
   if (deferred.length === 0) return;
   const pdp = indexerPublicDataProvider({
@@ -531,7 +543,15 @@ async function addDeferredCircuits(
     subscriptionURL: nodeConfig.indexerWsUrl,
   });
   try {
-    await addDeferredCircuitsThrough(pdp, env, deployer, networkId, contractAddress, deferred);
+    await addDeferredCircuitsThrough(
+      pdp,
+      env,
+      deployer,
+      networkId,
+      contractAddress,
+      deferred,
+      maxKeyBytes,
+    );
   } finally {
     // The provider holds a WebSocket that would otherwise keep the entrypoint alive.
     await pdp.dispose();
@@ -550,6 +570,7 @@ async function addDeferredCircuitsThrough(
   networkId: NetworkId,
   contractAddress: string,
   deferred: readonly DeferredCircuit[],
+  maxKeyBytes: number,
 ): Promise<void> {
   const indexDeadline = Date.now() + 5 * MINUTE_MS;
   while (!(await readContractState(pdp, contractAddress))) {
@@ -559,7 +580,7 @@ async function addDeferredCircuitsThrough(
     await sleep(3000);
   }
 
-  for (const batch of batchDeferredCircuits(deferred, maintenanceBatchKeyBytes(env))) {
+  for (const batch of batchDeferredCircuits(deferred, maxKeyBytes)) {
     const circuitIds = batch.map((circuit) => circuit.circuitId).join(", ");
     const current = await readContractState(pdp, contractAddress);
     if (!current) throw new Error(`contract state for ${contractAddress} vanished mid-deploy`);

@@ -372,6 +372,15 @@ describe("resumeVaultDeploy against a stubbed vault", () => {
     });
   });
 
+  it("refuses a malformed MAINTENANCE_BATCH_KEY_BYTES before it reads the chain", async () => {
+    vi.spyOn(vaultBinding, "assertVaultKeysPresent").mockReturnValue();
+    indexer.provider.mockClear();
+    await expect(resumeVaultDeploy({ ...ENV, MAINTENANCE_BATCH_KEY_BYTES: "16k" })).rejects.toThrow(
+      "MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes",
+    );
+    expect(indexer.provider).not.toHaveBeenCalled();
+  });
+
   it("refuses a module that expects no verifier keys instead of calling the vault whole", async () => {
     pinnedDigests.expectedVk = {};
     stubVault(["initialise"]);

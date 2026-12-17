@@ -17,6 +17,7 @@ import {
   estimateVaultDeploymentFee,
   orderDeferredCircuits,
   readDeferredCircuits,
+  resumeVaultDeploy,
 } from "../src/deploy-vault.ts";
 import { VAULT_MANAGED_PATH } from "../src/vault-contract-binding.ts";
 
@@ -300,5 +301,13 @@ describe("estimateVaultDeploymentFee", () => {
       ),
     ).resolves.toBe(100n);
     expect(estimates).toBe(1);
+  });
+});
+
+describe("resumeVaultDeploy", () => {
+  it("refuses a malformed MAINTENANCE_BATCH_KEY_BYTES before it reads the chain", async () => {
+    await expect(
+      resumeVaultDeploy({ MAINTENANCE_BATCH_KEY_BYTES: "16k" }, "00".repeat(32)),
+    ).rejects.toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
   });
 });
