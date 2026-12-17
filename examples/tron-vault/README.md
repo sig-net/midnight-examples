@@ -171,8 +171,9 @@ It works in this order:
    name.
 3. On a deployed network it prints the deployer wallet's NIGHT address to fund.
 4. It checks the zk keys and deploys the vault in two parts: a base deploy
-   carrying the `initialise` circuit, then one maintenance update per other
-   circuit, each signed by `MAINTENANCE_SIGNING_KEY`. It prints the settings it
+   carrying the `initialise` circuit, then maintenance updates installing the
+   other circuits in batches sized to stay well inside one block, each signed by
+   `MAINTENANCE_SIGNING_KEY`. It prints the settings it
    runs with, the deployer's balance and the fee budget, waits up to 20 minutes
    for the fees to be spendable, and prints
    `deployed tron-vault base at <address>` once the base deploy is submitted
@@ -226,8 +227,8 @@ yarn resume-deploy:tron-vault
 ```
 
 `resume-deploy` reads the live contract, prints how many circuits it holds and
-which are missing, and installs each missing one by a maintenance update paid
-by `DEPLOYER_SEED`. It checks every verifier key it installs against the
+which are missing, and installs them by maintenance updates, batched the same
+way and paid by `DEPLOYER_SEED`. It checks every verifier key it installs against the
 compiled contract module, so a checkout whose keys come from another compile
 fails before any update, and so does a module compiled without its zk keys or
 a `MAINTENANCE_SIGNING_KEY` that is not the authority the contract sealed. A

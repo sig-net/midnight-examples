@@ -40,11 +40,11 @@ regardless and you pay keygen twice. Expect the whole first invocation to take
 ~20–25 minutes (keygen + fresh deploys + the flow tests).
 
 **Toolchain note:** the compiler is pinned to 0.36.0 (in
-`.github/workflows/example-test.yaml` and `AGENTS.md`). A bare `compact update`
-installs whatever stable is latest, which drifts from the pin and changes every
-compiled key. If `compact` itself is missing, use the installer +
-direct-download recipe in `.github/workflows/example-test.yaml` (the `Install
-the compact toolchain` step).
+`.github/actions/example-setup/action.yml` and `AGENTS.md`). A bare `compact
+update` installs whatever stable is latest, which drifts from the pin and
+changes every compiled key. If `compact` itself is missing, use the installer +
+direct-download recipe in `.github/actions/example-setup/action.yml` (the
+`Install the compact toolchain` step).
 
 One value MUST be in `.env` before the stack comes up: `SEPOLIA_FORK_RPC_URL`
 (an ARCHIVE Sepolia RPC, e.g. `https://sepolia.gateway.tenderly.co`). The

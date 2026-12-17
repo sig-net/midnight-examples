@@ -29,6 +29,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/erc20-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -47,6 +48,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/erc20-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -77,12 +79,23 @@ jobs:
     with:
       example-dir: erc20-vault
       compose-profile: evm
-      # PR/push gate, in FILE_ORDER: happy-day (deposit+withdraw), the withdraw refund,
-      # the two approvals (the allowances the swap and supply specs draw on), the swap
-      # success path, the Aave lending round trip (supply USDC -> stataUSDC -> redeem),
-      # the supply, swap and redeem refunds, and the nonce replacement, the only exercise
-      # of the circuit that unstalls the vault's EVM nonce sequence. One spec per refund
-      # branch, so a broken refund fails the gate. The full suite stays opt-in via
-      # workflow_dispatch.
-      gate-spec: "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/supply-redeem-e2e.test.ts tests/supply-refund-e2e.test.ts tests/swap-refund-e2e.test.ts tests/redeem-refund-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts"
+      # The PR/push gate, split into shards that run in parallel, each on its own stack:
+      # happy-day (deposit+withdraw), the withdraw refund, the two approvals (the
+      # allowances the swap and supply specs draw on), the swap success path, the Aave
+      # lending round trip (supply USDC -> stataUSDC -> redeem), the supply, swap and
+      # redeem refunds, and the nonce replacement, the only exercise of the circuit that
+      # unstalls the vault's EVM nonce sequence. One spec per refund branch, so a broken
+      # refund fails the gate. Every shard starts with happy-day, whose initialise the
+      # other specs build on, and a shard whose specs spend the vault's allowances runs
+      # approve before them, so each spec runs after the prerequisites its header declares,
+      # in FILE_ORDER. Shards are balanced on CI's per-spec times; the full suite stays
+      # opt-in via workflow_dispatch.
+      gate-shards: >-
+        [
+          {"name": "withdraw-refund-and-nonce", "specs": "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/admin-replace-nonce-e2e.test.ts"},
+          {"name": "swap", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/swap-refund-e2e.test.ts"},
+          {"name": "supply-redeem", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-redeem-e2e.test.ts"},
+          {"name": "supply-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-refund-e2e.test.ts"},
+          {"name": "redeem-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/redeem-refund-e2e.test.ts"}
+        ]
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
