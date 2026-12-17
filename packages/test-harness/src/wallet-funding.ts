@@ -54,7 +54,7 @@ async function confirmFeeReady(wallets: WalletRegistry, child: RegisteredWallet)
  *
  * @param wallets - Registry shared by the root and recipients.
  * @param rootSeed - Fee-ready funding wallet's seed.
- * @param recipients - Funding plan, optionally produced lazily after inspecting balances.
+ * @param recipients - Funding plan.
  * @param concurrency - Maximum simultaneous child confirmations.
  * @returns Number of wallets the root transfer paid NIGHT.
  * @throws {Error} If the plan is invalid or the transfer or any confirmation fails.
@@ -62,7 +62,7 @@ async function confirmFeeReady(wallets: WalletRegistry, child: RegisteredWallet)
 export async function fundWalletsFromRoot(
   wallets: WalletRegistry,
   rootSeed: string,
-  recipients: Iterable<WalletFundingRecipient> | AsyncIterable<WalletFundingRecipient>,
+  recipients: readonly WalletFundingRecipient[],
   concurrency = 4,
 ): Promise<number> {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
@@ -71,7 +71,7 @@ export async function fundWalletsFromRoot(
   const seen = new Set<string>([walletRegistryKey(rootSeed)]);
   const toConfirm: RegisteredWallet[] = [];
   const toPay: { recipient: WalletFundingRecipient; child: RegisteredWallet }[] = [];
-  for await (const recipient of recipients) {
+  for (const recipient of recipients) {
     const key: string = walletRegistryKey(recipient.seed);
     if (seen.has(key)) throw new Error(`duplicate funding wallet: ${recipient.label}`);
     seen.add(key);
