@@ -919,10 +919,13 @@ variables and `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS`.
 `BASE_DEPLOY_CIRCUITS` names the circuit that goes in the base transaction.
 `buildDeployTransactionDeferring` returns the contract address plus the deferred
 list. `batchDeferredCircuits` groups the deferred circuits into batches of at
-most 16,000 verifier-key bytes (every network caps the bytes a block writes at
-50,000), and each batch is then added by one update at the next
-maintenance-authority counter, waiting for the counter to advance between
-updates.
+most `MAINTENANCE_BATCH_KEY_BYTES` verifier-key bytes, and each batch is then
+added by one update at the next maintenance-authority counter, waiting for the
+counter to advance between updates. Unset, the budget is 16000 bytes, a third
+of the 50,000 bytes a block may write under every network's genesis ledger
+parameters. A network can change that limit, so set the variable lower where
+its live limit is lower: an update over the limit fails its fee estimate, and
+the deploy estimates every update before it submits the base transaction.
 
 ### MAINTENANCE_SIGNING_KEY
 
