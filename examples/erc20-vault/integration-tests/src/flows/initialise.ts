@@ -38,9 +38,6 @@ export async function initialise(
   context: VaultContext,
   config: VaultInitialiseConfig,
 ): Promise<InitialiseVaultOutcome> {
-  console.log(
-    `caller commitment: ${context.identity.commitmentHex} (must equal the sealed deployer)`,
-  );
   return initialiseVaultContract(
     context.vault,
     context.providers.publicDataProvider,
