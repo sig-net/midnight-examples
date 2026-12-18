@@ -10,7 +10,7 @@ import { vaultCompiledContract } from "@sig-net/midnight-examples-tron-vault-dep
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 
 // The value slot of an empty `Maybe` recipient, which `completeDeposit` reads as the caller.
 const NO_RECIPIENT = {
@@ -20,14 +20,14 @@ const NO_RECIPIENT = {
 };
 
 /**
- * Settle a deposit's attested outcome: queue and flush its attestation, then call
+ * Settle a deposit's attested outcome: record its attestation, then call
  * `completeDeposit` as the depositor, which closes the request and, when `outcome.succeeded`,
  * mints the vault coin to `recipient`, or to the caller's wallet when none is given.
  *
  * @param context - The flow context, holding the depositor's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
  * @param recipient - The wallet the minted coin goes to, when it is not the caller's.
- * @throws {Error} If the attestation does not reach the vault, or the circuit rejects the call.
+ * @throws {Error} If a circuit rejects the call.
  */
 export async function completeDeposit(
   context: VaultContext,
@@ -45,7 +45,7 @@ export async function completeDeposit(
         "completeDeposit closes the request and mints nothing",
     );
   }
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const result = await submitCallTx(context.providers, {
     ...createCallTxOptions(
       vaultCompiledContract,

@@ -7,17 +7,17 @@ import {
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import { attestedUnits } from "./vault-request.ts";
 
 /**
- * Settle a supply's attested outcome: queue and flush its attestation, then call
+ * Settle a supply's attested outcome: record its attestation, then call
  * `completeSupply` as the supplier, which mints the attested shares floored to share coin
  * units when the deposit executed, and re-mints the surrendered underlying otherwise.
  *
  * @param context - The flow context, holding the supplier's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
- * @throws {Error} If the attestation does not reach the vault, or the circuit rejects the call.
+ * @throws {Error} If a circuit rejects the call.
  */
 export async function completeSupply(
   context: VaultContext,
@@ -41,7 +41,7 @@ export async function completeSupply(
         "completeSupply re-mints the surrendered underlying to this wallet",
     );
   }
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeSupply(
     outcome.event.requestId,
     completeOutput(outcome, pureCircuits.supplyOutputSchema()),
