@@ -14,6 +14,7 @@ import { broadcastEvm } from "./broadcast-evm.ts";
 import { settleSupply } from "./complete-supply.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "./poll-signature-response.ts";
+import { sendSupply } from "./send-supply.ts";
 import { startSupply } from "./start-supply.ts";
 
 /** Options for {@link runSupplyRoundTrip}. */
@@ -76,7 +77,8 @@ export async function runSupplyRoundTrip(
     requestId = opts.reuseRequestId;
     logSkip("supply", `resuming supply round trip from existing request ${requestId}`);
   } else {
-    requestId = await startSupply(context, { amount: opts.amount });
+    const inIndex = await startSupply(context, { amount: opts.amount });
+    requestId = await sendSupply(context, inIndex);
   }
   if (!/^[0-9a-f]{64}$/.test(requestId)) {
     throw new Error(`supply request id is not 64-char lowercase hex: "${requestId}"`);

@@ -46,6 +46,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendSwap } from "../src/flows/send-swap.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { SEPOLIA_EURC } from "../src/fork-funding.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
@@ -198,12 +199,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap refund e2e
       expect(amountInMaximum).toBeDefined();
 
       const context = await session.vaultContext();
-      swapRequestId = await startSwap(context, {
+      const inIndex = await startSwap(context, {
         erc20AddressOut: SEPOLIA_EURC,
         fee: SWAP_FEE,
         amountOut: SWAP_REFUND_AMOUNT_OUT,
         amountInMaximum,
       });
+      swapRequestId = await sendSwap(context, inIndex);
       expect(swapRequestId).toMatch(/^[0-9a-f]{64}$/);
 
       banner([

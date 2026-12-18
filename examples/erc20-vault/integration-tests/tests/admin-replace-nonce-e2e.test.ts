@@ -56,6 +56,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startReplaceNonce } from "../src/flows/start-replace-nonce.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
@@ -229,10 +230,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         }
 
         const context = await session.vaultContext();
-        withdrawRequestId = await startWithdraw(context, {
+        const inIndex = await startWithdraw(context, {
           amount: WITHDRAW_AMOUNT,
           destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
         });
+        withdrawRequestId = await sendWithdraw(context, inIndex);
         expect(withdrawRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -369,14 +371,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         replacementReceipt = await broadcastEvm(context, { transaction: signedReplacement });
         expect(replacementReceipt.status).toBe(1);
 
-        // Every nonce the flush assigned has now been consumed on chain, so the
-        // next vault request mines.
+        // Every nonce a start took has now been consumed on chain, so the next
+        // vault request mines.
         const state = await readVaultLedger(
           context.providers.publicDataProvider,
           context.vaultContractAddress,
         );
         expect(await minedNonce(context.evmRpcUrl, context.evmVaultAddress)).toBe(
-          state.vaultAccountNonce,
+          state.vaultNonces.read(),
         );
 
         banner([

@@ -66,8 +66,8 @@ export interface VaultInitialiseConfig {
   readonly evmStartHeight: bigint;
   /**
    * The MPC response key for THIS vault contract (SEC1 hex): `f(MPC root key,
-   * vault contract address)`, the vault's key of the `attestation` purpose. The queue circuit
-   * (`queueAttestation`) accepts only attestations ECDSA-signed by it.
+   * vault contract address)`, the vault's key of the `attestation` purpose.
+   * `recordAttestation` accepts only attestations ECDSA-signed by it.
    */
   readonly mpcResponseKey: string;
   /** The MPC signing key version the response key and every vault request are derived under. */

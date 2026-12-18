@@ -1,5 +1,5 @@
-// Settle side of the withdraw flow: queue the MPC's attestation of the vault's
-// transfer, flush it, then settle through `completeWithdraw` with the request id,
+// Settle side of the withdraw flow: record the MPC's attestation of the vault's
+// transfer, then settle through `completeWithdraw` with the request id,
 // the output bytes the attestation commits to, and a fresh RANDOM mint nonce so
 // a re-minted coin cannot be linked back to the request.
 import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
@@ -11,11 +11,11 @@ import {
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
- * Settle a resolved withdraw outcome: {@link queueAndFlushAttestation}, then call
+ * Settle a resolved withdraw outcome: {@link recordAttestation}, then call
  * `completeWithdraw` with the request id, the output bytes (one zero byte for a
  * failed or unviable transfer, whose output the circuit ignores) and a random
  * mint nonce. A transfer that returned true only closes the request. One that
@@ -41,7 +41,7 @@ export async function settleWithdraw(
           `completeWithdraw re-mints the surrendered amount to this wallet (the withdrawer)`,
   );
 
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const serializedOutput =
     outcome.event.outputKind === OutputKind.executed
       ? outcome.serializedOutput
