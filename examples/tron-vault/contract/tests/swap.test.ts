@@ -716,6 +716,32 @@ interface StaleCase {
 }
 
 describe("completeSwap", () => {
+  it("settles a uint256 return attested as the two version bytes and its 32 little-endian bytes", async () => {
+    const attestedBytes = Uint8Array.of(0, 0, 0xb1, 0x68, 0xde, 0x3a, ...new Uint8Array(28));
+    expect(swapOutput(SPENT)).toEqual(attestedBytes);
+
+    const { contract, ctx } = await deploySwapVault();
+    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const attested = await attest(
+      contract,
+      sent,
+      respond(requestId, OutputKind.executed, attestedBytes, TRON_ATTESTED_HEIGHT),
+    );
+    const completed = (
+      await contract.circuits.completeSwap(
+        attested,
+        requestId,
+        attestedBytes,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(attested, completed).map(({ coinInfo }) => coinInfo)).toEqual([
+      BOUGHT_COIN,
+      { nonce: CHANGE_NONCE, color: IN_COLOUR, value: SPENT_CHANGE },
+    ]);
+  });
+
   // An executed swap mints amountOut of tokenOut and floor(unspent / factor) tokenIn coin units
   // of change: the remainder stays in the vault's Tron account. A failed or unviable swap
   // re-mints amountInMaximum. The fee is never re-minted.

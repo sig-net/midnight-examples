@@ -550,7 +550,7 @@ describe("queueAttestation", () => {
     expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId)).toEqual({
       blockHeight: height,
       outputKind: recorded,
-      serializedOutputLength: 1n,
+      serializedOutputLength: 3n,
       outputHash: expect.any(Uint8Array) as Uint8Array,
     });
   });
