@@ -88,25 +88,22 @@ jobs:
       # happy-day (deposit+withdraw), the withdraw refund, the two approvals (the
       # allowances the swap and supply specs draw on), the swap success path, the Aave
       # lending round trip (supply USDC -> stataUSDC -> redeem), the supply, swap and
-      # redeem refunds, and the nonce replacement, the only exercise of the circuit that
-      # unstalls the vault's EVM nonce sequence. One spec per refund branch, so a broken
-      # refund fails the gate. happy-day and approve run in full in one shard each; every
-      # other shard arranges only what its specs' headers declare: arrange-initialise for
-      # an initialised vault, and an arrange approval for the one allowance its specs
-      # spend, through the same flow functions. The replace-nonce shard also runs the router
-      # approval first, a vault-signed transaction, so the nonce the spec replaces is not
-      # the vault account's first and the MPC's bisection searches a history, as after
-      # happy-day. Each spec runs once, in FILE_ORDER after its prerequisites. Shards are
-      # balanced on CI's per-spec times; the full suite stays opt-in via workflow_dispatch.
+      # redeem refunds, the nonce replacement, the only exercise of the circuit that
+      # unstalls the vault's EVM nonce sequence, and the race of two wallets' withdrawals
+      # built against one ledger state. One spec per refund branch, so a broken
+      # refund fails the gate. Every shard starts with happy-day, whose initialise the
+      # other specs build on, and a shard whose specs spend the vault's allowances runs
+      # approve before them, so each spec runs after the prerequisites its header declares,
+      # in FILE_ORDER. Shards are balanced on CI's per-spec times; the full suite stays
+      # opt-in via workflow_dispatch.
       gate-shards: >-
         [
-          {"name": "happy-day-and-withdraw-refund", "specs": "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts"},
-          {"name": "replace-nonce", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts"},
-          {"name": "approve-and-supply-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/approve-e2e.test.ts tests/supply-refund-e2e.test.ts"},
-          {"name": "swap", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/swap-e2e.test.ts"},
-          {"name": "swap-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/swap-refund-e2e.test.ts"},
-          {"name": "supply-redeem", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-stata-approval-e2e.test.ts tests/supply-redeem-e2e.test.ts"},
-          {"name": "redeem-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-stata-approval-e2e.test.ts tests/redeem-refund-e2e.test.ts"}
+          {"name": "withdraw-refund-and-nonce", "specs": "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/admin-replace-nonce-e2e.test.ts"},
+          {"name": "swap", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/swap-refund-e2e.test.ts"},
+          {"name": "supply-redeem", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-redeem-e2e.test.ts"},
+          {"name": "supply-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-refund-e2e.test.ts"},
+          {"name": "redeem-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/redeem-refund-e2e.test.ts"},
+          {"name": "race", "specs": "tests/happy-day-e2e.test.ts tests/race-e2e.test.ts"}
         ]
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
       warm-cache-only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
