@@ -48,7 +48,8 @@ whole request is known when it starts.
 2. The client broadcasts the signed transaction on Tron, and anyone submits the
    MPC's signed verdict with `recordAttestation`. It verifies the signature
    against `mpcResponseKey`, stores the verdict in `attestations` and raises
-   the counter of `lastSeen` to the verdict's block height. A verdict at or
+   the counter of `lastSeen` to the verdict's block height when that is
+   higher. A verdict at or
    below the request's number is stale and is recorded as unviable (see
    [`docs/withdraw.md`](docs/withdraw.md#a-stale-attestation-settles-as-unviable)).
 3. `complete<Action>` checks that its caller started the request, settles it on
