@@ -1,18 +1,19 @@
 // The race e2e flow: the user wallet and the bearer wallet each withdraw from the vault, and
 // at the start, at the send and at the attestation the two wallets build their transactions
-// side by side against one ledger state, and both of each pair land. No transaction of either
-// pair reads a counter the other changes: the start takes its nonce with `vaultNonces.insert`,
-// the send stamps with `lastSeen.insertWithoutAdvancing` and the attestation raises the height
-// with `lastSeen.raiseTo`. Each race fails unless every block a build of the pair read the
-// vault at lies below the block either transaction landed in.
+// side by side against one ledger state, and the spec requires both of each pair to land. No
+// transaction of either pair reads a counter the other changes: the start takes its nonce with
+// `vaultNonces.insert`, the send stamps with `lastSeen.insertWithoutAdvancing` and the
+// attestation raises the height with `lastSeen.raiseTo`. Each race fails unless every block a
+// build of the pair read the vault at lies below the block either transaction landed in.
 //
-// Each raced pair is one the contract package's gas table (`tests/replay.test.ts`, "gas
-// declared against the state a transaction was built on") pins as landing within the gas its
-// builder declared: the withdrawal start, the withdrawal send and the attestation (at a height
-// below or above the first's), each on a vault with 40 other withdrawals open. On a vault with
-// no other request open the table pins every second transaction as running out of gas, so the
-// user wallet first opens OTHER_WITHDRAWALS withdrawals of its own and leaves them open, and
-// their transfers are broadcast before the raced pair's, whose nonces follow theirs.
+// The second of a raced pair declares its gas against the state the first changes, so the user
+// wallet first opens OTHER_WITHDRAWALS withdrawals of its own and leaves them open, and their
+// transfers are broadcast before the raced pair's, whose nonces follow theirs. On a live local
+// node with those 40 open, both raced starts and both raced sends land, and the node refuses the
+// second raced `recordAttestation` at pre-dispatch ("ran out of gas budget"), so the spec fails
+// at its attestation race.
+//
+// It runs by hand only, `yarn test:e2e:race` after happy-day, since `test:e2e` excludes it.
 //
 // Load limits: two submitting wallets, each with at most one transaction unconfirmed at a time.
 // Node error 170 (InvalidDustSpendProof) has left a loaded local stack rejecting every later
