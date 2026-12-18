@@ -1,6 +1,6 @@
 {
   "name": "@sig-net/midnight-examples-tron-vault-contract",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/sig-net/midnight-examples",
@@ -44,6 +44,7 @@
     "@sig-net/midnight-signer": "0.28.0-rc.0"
   },
   "devDependencies": {
+    "@midnightntwrk/ledger-v9": "1.0.2",
     "@midnightntwrk/onchain-runtime-v4": "4.0.2",
     "@types/node": "^26.1.1",
     "typescript": "^7.0.2",
