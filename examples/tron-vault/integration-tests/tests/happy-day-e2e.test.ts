@@ -138,7 +138,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(state.usdtAddress, "initialise seals TRON_USDT_ADDRESS").toEqual(
         (await tron()).usdtAddress,
       );
-      expect(state.lastSeen, "initialise read TRON_RPC_URL's height").toBeGreaterThan(0n);
+      expect(state.lastSeen.read(), "initialise read TRON_RPC_URL's height").toBeGreaterThan(0n);
     },
     15 * MINUTE,
   );
@@ -253,7 +253,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   let outcome: RespondOutcome;
 
   it(
-    "startDeposit + sendDeposit record the request under the user's derivation path",
+    "startDeposit records the request under the user's derivation path",
     async () => {
       const context = await session.vaultContext();
       const t = await tron();
@@ -267,7 +267,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(record.path).toEqual(context.identity.commitment);
       expect(record.txParams.callValue).toBe(0n);
       expect(record.txParams.expiration - record.txParams.timestamp).toBe(DEPOSIT_WINDOW_MS);
-      banner([`deposit ${requestId} sent.`]);
+      banner([`deposit ${requestId} started.`]);
     },
     15 * MINUTE,
   );
@@ -355,7 +355,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
-      expect(after.lastSeen).toBeGreaterThanOrEqual(outcome.event.blockHeight);
+      expect(after.lastSeen.read()).toBeGreaterThanOrEqual(outcome.event.blockHeight);
     },
     15 * MINUTE,
   );
@@ -680,7 +680,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalWithdrawMap.member(requestIdBytes(withdrawId))).toBe(false);
-      expect(after.lastSeen).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
+      expect(after.lastSeen.read()).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
       const afterBurn = coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw;
       await depositRoundTrip(session, t, {
         tokenAddress: t.usdtAddress,

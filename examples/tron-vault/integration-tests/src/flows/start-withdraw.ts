@@ -11,14 +11,12 @@ import { vaultCompiledContract } from "@sig-net/midnight-examples-tron-vault-dep
 import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { vaultTokenType } from "../vault-token.ts";
-import { flushUntil } from "./vault-queue.ts";
 import { startInWindow, type WindowOptions } from "./vault-request.ts";
 
 /**
- * Start a withdrawal and notify the MPC: call `startWithdraw`, which burns a vault coin worth
- * the amount plus the withdraw fee and returns the request id, flush that request and call
- * `sendWithdraw` with the id. The vault's own Tron account signs the transfer, and the window
- * is fresh unless `options.window` names one (see {@link startInWindow}).
+ * Start a withdrawal with `startWithdraw`, which burns a vault coin worth the amount plus the
+ * withdraw fee and notifies the MPC. The vault's own Tron account signs the transfer, and the
+ * window is fresh unless `options.window` names one (see {@link startInWindow}).
  *
  * @param context - The flow context, whose wallet holds the vault coins.
  * @param tron - The Tron context whose node serves the reference block.
@@ -78,16 +76,8 @@ export async function startWithdraw(
       privateStateId: VAULT_PRIVATE_STATE_ID,
     }),
   );
-  const requestId = started.private.result;
+  const requestIdText = requestIdHex(started.private.result);
   console.log(`withdraw started in tx ${started.public.txId}`);
-
-  await flushUntil(context, (flushed) => flushed.outputRequestBuffer.member(requestId), {
-    requestIds: [requestId],
-    attestationIds: [],
-  });
-  const sent = await context.vault.callTx.sendWithdraw(requestId);
-  console.log(`withdraw sent in tx ${sent.public.txId}`);
-  const requestIdText = requestIdHex(requestId);
   console.log(`request id:        ${requestIdText}`);
   return requestIdText;
 }

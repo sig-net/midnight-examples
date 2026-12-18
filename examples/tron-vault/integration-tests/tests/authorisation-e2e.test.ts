@@ -36,7 +36,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-attestation.ts";
 import { pollSignedTransaction } from "../src/flows/poll-signed-transaction.ts";
-import { queueAndFlushAttestation } from "../src/flows/queue-attestation.ts";
+import { recordAttestation } from "../src/flows/record-attestation.ts";
 import { DEPOSIT_FEE_LIMIT, DEPOSIT_WINDOW_MS, startDeposit } from "../src/flows/start-deposit.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { freshWindow } from "../src/flows/vault-request.ts";
@@ -105,24 +105,24 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
 
       const outcome = await attestedDeposit(context, t, DEPOSIT_AMOUNT);
       expect(outcome.succeeded).toBe(true);
-      await queueAndFlushAttestation(context, outcome);
+      await recordAttestation(context, outcome);
       const requestId = outcome.event.requestId;
-      const flushed = await readVaultLedger(
+      const recorded = await readVaultLedger(
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
-      expect(flushed.outputAttestationBuffer.member(requestId)).toBe(true);
+      expect(recorded.attestations.member(requestId)).toBe(true);
 
       await expect(
         completeDeposit(await secondSession.vaultContext(), outcome),
-        "the vault checks the requester only once the attestation is flushed",
+        "the vault checks the requester only once the attestation is recorded",
       ).rejects.toThrow(/Not the requester/);
       const refused = await readVaultLedger(
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
       expect(refused.bidirectionalDepositMap.member(requestId)).toBe(true);
-      expect(refused.outputAttestationBuffer.member(requestId)).toBe(true);
+      expect(refused.attestations.member(requestId)).toBe(true);
 
       await completeDeposit(context, outcome);
       await waitForFacadeState(
@@ -134,6 +134,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
         context.vaultContractAddress,
       );
       expect(completed.bidirectionalDepositMap.member(requestId)).toBe(false);
+      expect(completed.lastSeen.member(requestId)).toBe(false);
     },
     3 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
@@ -168,7 +169,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
         }),
       );
       expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.unviable]);
-      await queueAndFlushAttestation(context, outcome);
+      await recordAttestation(context, outcome);
       const requestId = requestIdBytes(withdrawId);
 
       await expect(
@@ -180,7 +181,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
         context.vaultContractAddress,
       );
       expect(refused.bidirectionalWithdrawMap.member(requestId)).toBe(true);
-      expect(refused.outputAttestationBuffer.member(requestId)).toBe(true);
+      expect(refused.attestations.member(requestId)).toBe(true);
 
       await completeWithdraw(context, outcome);
       await waitForFacadeState(
@@ -192,6 +193,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault authorisation e2
         context.vaultContractAddress,
       );
       expect(completed.bidirectionalWithdrawMap.member(requestId)).toBe(false);
+      expect(completed.lastSeen.member(requestId)).toBe(false);
     },
     2 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 15 * MINUTE,
   );

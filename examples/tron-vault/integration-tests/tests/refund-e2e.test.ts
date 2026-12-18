@@ -424,6 +424,200 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault refund e2e", () 
     },
     2 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 15 * MINUTE,
   );
+
+  it(
+    "R4: a swap whose maximum input the pool cannot fill reverts on the router, is attested failed and re-mints the whole maximum, fee kept",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const tokenIn = vaultTokenConfig(state, t.usdtAddress);
+      const inColour = vaultTokenType(tokenIn, context.vaultContractAddress);
+      const outColour = vaultTokenType(
+        vaultTokenConfig(state, t.trc20Address),
+        context.vaultContractAddress,
+      );
+      const inBefore = await coinBalance(inColour);
+      const outBefore = await coinBalance(outColour);
+      expect(inBefore, "the deposit covers the swap and its fee").toBeGreaterThanOrEqual(
+        SWAP_AMOUNT_IN_MAXIMUM + tokenIn.fees.swap,
+      );
+      const usdt = tronAddressFromEvm(t.usdtAddress);
+      const vaultUsdtBefore = await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes);
+
+      const swapId = await startSwap(context, t, {
+        request: {
+          tokenIn: t.usdtAddress,
+          tokenOut: t.trc20Address,
+          poolFee: SWAP_POOL_FEE,
+          amountOut: SWAP_AMOUNT_OUT,
+          amountInMaximum: SWAP_AMOUNT_IN_MAXIMUM,
+        },
+      });
+      const swapped = await vaultSignedRoundTrip(context, t, {
+        requestId: swapId,
+        requestsPath: VAULT_SWAP_REQUESTS_PATH,
+        expectedOutput: ExpectedOutput.Uint256,
+        expectedExecution: TronExecutionResult.Failed,
+      });
+      expect(OutputKind[swapped.event.outputKind]).toBe(OutputKind[OutputKind.failed]);
+      expect(swapped.succeeded).toBe(false);
+      expect(
+        await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes),
+        "the reverted swap moves nothing",
+      ).toBe(vaultUsdtBefore);
+
+      await completeSwap(context, swapped);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalSwapMap.member(requestIdBytes(swapId))).toBe(false);
+      expect(after.swapSettleViews.member(requestIdBytes(swapId))).toBe(false);
+      await waitForCoinBalance(inColour, inBefore - tokenIn.fees.swap);
+      expect(await coinBalance(outColour), "a refunded swap mints no tokenOut").toBe(outBefore);
+    },
+    2 * POLL_TIMEOUT_MS + 15 * MINUTE,
+  );
+
+  it(
+    "R5: a deposit of more than the Tron account holds reverts on Tron, is attested failed and mints nothing",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const plain = vaultTokenConfig(state, t.trc20Address);
+      const colour = vaultTokenType(plain, context.vaultContractAddress);
+      const held = await getTrc20Balance(
+        t.tronRpcUrl,
+        tronAddressFromEvm(t.trc20Address),
+        t.tronUserAddress.bytes,
+      );
+
+      const requestId = await startDeposit(context, t, {
+        tokenAddress: t.trc20Address,
+        amount: held / plain.factor + 1n,
+        allowUnfunded: true,
+      });
+      banner([`over-balance deposit ${requestId} started.`]);
+      const outcome = await withTronBlockPusher(t.tronRpcUrl, t.funder, async () => {
+        const signed = await pollSignedTransaction(context, {
+          requestId,
+          requestsPath: VAULT_DEPOSIT_REQUESTS_PATH,
+          intervalMs: 1000,
+          timeoutMs: POLL_TIMEOUT_MS,
+          mpcRootPublicKey: t.mpcRootPublicKey,
+        });
+        const receipt = await broadcastTron(t, { ...signed, timeoutMs: POLL_TIMEOUT_MS });
+        expect(tronReceiptExecutionResult(receipt), "the over-balance transfer reverts").toBe(
+          TronExecutionResult.Failed,
+        );
+        return pollAttestation(context, t, {
+          requestId,
+          requestsPath: VAULT_DEPOSIT_REQUESTS_PATH,
+          expectedOutput: ExpectedOutput.TransferResult,
+          intervalMs: 1000,
+          timeoutMs: POLL_TIMEOUT_MS,
+        });
+      });
+      expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.failed]);
+      expect(outcome.succeeded).toBe(false);
+
+      const coinsBefore = await coinBalance(colour);
+      await completeDeposit(context, outcome);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.trc20Address,
+        amount: R5_LATER_DEPOSIT_AMOUNT,
+        coinsBefore,
+      });
+      expect(await coinBalance(colour), "a failed deposit mints nothing").toBe(
+        coinsBefore + R5_LATER_DEPOSIT_AMOUNT,
+      );
+    },
+    6 * POLL_TIMEOUT_MS + 30 * MINUTE,
+  );
+
+  it(
+    "R6: a deposit left unbroadcast past its window is attested unviable, its late broadcast is refused and nothing mints",
+    async () => {
+      const context = await session.vaultContext();
+      const t = await tron();
+      const state = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      const colour = vaultTokenType(
+        vaultTokenConfig(state, t.trc20Address),
+        context.vaultContractAddress,
+      );
+      const plain = tronAddressFromEvm(t.trc20Address);
+      const heldBefore = await getTrc20Balance(t.tronRpcUrl, plain, t.tronUserAddress.bytes);
+
+      const requestId = await startDeposit(context, t, {
+        tokenAddress: t.trc20Address,
+        amount: R6_DEPOSIT_AMOUNT,
+        windowMs: EXPIRY_WINDOW_MS,
+      });
+      banner([`deposit ${requestId} left unbroadcast.`]);
+      const signed = await withTronBlockPusher(t.tronRpcUrl, t.funder, () =>
+        pollSignedTransaction(context, {
+          requestId,
+          requestsPath: VAULT_DEPOSIT_REQUESTS_PATH,
+          intervalMs: 1000,
+          timeoutMs: POLL_TIMEOUT_MS,
+          mpcRootPublicKey: t.mpcRootPublicKey,
+        }),
+      );
+      const outcome = await attestedPastWindow(
+        context,
+        t,
+        { requestId, signed },
+        VAULT_DEPOSIT_REQUESTS_PATH,
+        ExpectedOutput.TransferResult,
+      );
+      expect(OutputKind[outcome.event.outputKind]).toBe(OutputKind[OutputKind.unviable]);
+      expect(outcome.succeeded).toBe(false);
+      await expect(
+        broadcastTron(t, { ...signed, timeoutMs: MINUTE }),
+        "the node refuses an expired transaction",
+      ).rejects.toThrow(/Tron node refused the transaction: TRANSACTION_EXPIRATION_ERROR/);
+      expect(
+        await getTrc20Balance(t.tronRpcUrl, plain, t.tronUserAddress.bytes),
+        "the unbroadcast transfer moves nothing",
+      ).toBe(heldBefore);
+
+      const coinsBefore = await coinBalance(colour);
+      await completeDeposit(context, outcome);
+
+      const after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+      expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
+      await depositRoundTrip(session, t, {
+        tokenAddress: t.trc20Address,
+        amount: R6_LATER_DEPOSIT_AMOUNT,
+        coinsBefore,
+      });
+      expect(await coinBalance(colour), "an unviable deposit mints nothing").toBe(
+        coinsBefore + R6_LATER_DEPOSIT_AMOUNT,
+      );
+    },
+    5 * POLL_TIMEOUT_MS + Number(EXPIRY_WINDOW_MS) + 30 * MINUTE,
+  );
 });
 
 // A started request whose signed transaction is never broadcast inside its window.
