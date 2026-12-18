@@ -50,6 +50,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendSupply } from "../src/flows/send-supply.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import type { VaultContext } from "../src/vault-context.ts";
@@ -245,9 +246,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
         const context = await session.vaultContext();
 
-        // The drain put the vault account's nonce back, so the nonce the flush
-        // assigns is the account's next expected tx.
-        supplyRequestId = await startSupply(context, { amount: SUPPLY_AMOUNT });
+        // The drain put the vault account's nonce back, so the nonce the start
+        // takes is the account's next expected tx.
+        const inIndex = await startSupply(context, { amount: SUPPLY_AMOUNT });
+        supplyRequestId = await sendSupply(context, inIndex);
         expect(supplyRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -352,7 +354,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "completeSupply: the failure attestation re-mints the burned underlying and consumes the request",
       async () => {
-        // Settling queues the failure at width 0, flushes it, and
+        // Settling records the failure at width 0, and
         // completeSupply takes its failure branch: the wrapper took nothing, so
         // it re-mints the surrendered underlying to the supplier (this
         // session's wallet, which proves the pinned ownership commitment).

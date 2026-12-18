@@ -1,6 +1,5 @@
-// `startReplaceNonce` then `sendReplaceNonce`: as the deployer, queue a replacement of
-// a sent vault-signed request's transaction, flush it, and record its
-// SignBidirectionalEvent in the vault's bidirectionalReplaceNonceMap. It asks the MPC
+// `startReplaceNonce`: as the deployer, record a replacement of a sent vault-signed
+// request's transaction in the vault's bidirectionalReplaceNonceMap. It asks the MPC
 // to sign a zero-value self-transfer to the vault's own EVM address, with no
 // calldata, sent from the VAULT's derived address (path "vault") at the nonce the
 // replaced request's own event holds. The
@@ -21,16 +20,14 @@ import {
 } from "@sig-net/midnight";
 import {
   Action,
-  newInputIndex,
-  queuedRequestIndex,
   readVaultLedger,
   VAULT_PATH_BYTES,
+  type VaultLedgerState,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 
 import { logEvmFeeCap } from "../evm-logging.ts";
 import { REPLACE_NONCE_MPC_ROUTING } from "../mpc-routing.ts";
 import type { VaultContext } from "../vault-context.ts";
-import { flushUntil } from "./vault-queue.ts";
 
 /** Options for {@link startReplaceNonce}. */
 export interface StartReplaceNonceOptions {
@@ -41,9 +38,8 @@ export interface StartReplaceNonceOptions {
 }
 
 /**
- * Queue a nonce replacement with `startReplaceNonce` under a fresh input index,
- * flush it into the output buffer, send it with `sendReplaceNonce`, and return the
- * resulting request id.
+ * Start a nonce replacement with `startReplaceNonce`, which records it and notifies the
+ * MPC, and return its request id.
  *
  * The contract's warning on `startReplaceNonce` applies in full: the replacement
  * takes the replaced request's nonce, and that request's own transaction can then
@@ -52,9 +48,9 @@ export interface StartReplaceNonceOptions {
  * the deployer's. The caller names only the sent request: the contract reads the
  * nonce from that request's own event, fixes the transfer and copies the vault's
  * fee settings at start under a 21000 gas limit. The expected record is
- * reconstructed off-chain from the flushed entry and its stored arguments, its id
- * computed with the library's `calculateRequestId` TS twin, and asserted present
- * as a ledger map index after the send.
+ * reconstructed off-chain from the replaced event and the vault's fee settings, its id
+ * computed with the library's `calculateRequestId` TS twin, and checked against the id
+ * the circuit returns and the ledger map index after the start.
  *
  * @param context - The flow context, holding the deployer's identity.
  * @param options - The sent request to replace.
@@ -79,30 +75,17 @@ export async function startReplaceNonce(
     throw new Error("vault is not initialised, run the initialise flow first");
   }
 
-  const inIndex = newInputIndex();
-  const queued = await context.vault.callTx.startReplaceNonce(
-    inIndex,
-    requestIdBytes(options.requestId),
-    options.action,
-  );
-  console.log(`replacement queued in tx ${queued.public.txId}`);
-  const outIndex = queuedRequestIndex(
-    await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress),
-    inIndex,
-  );
-  // Only the flush removes an entry from the input buffer. An identical open request
-  // holds outIndex already, so outputRequestBuffer membership would not show this one moved.
-  const flushed = await flushUntil(context, (state) => !state.inputRequestBuffer.member(inIndex), {
-    inIndexes: [inIndex],
-    requestIds: [],
-  });
-  const { gas } = flushed.replaceNonceArgsMap.lookup(inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
+  const evmNonce = sentVaultNonce(before, options);
+  const gas = {
+    gasLimit: REPLACE_NONCE_GAS_LIMIT,
+    maxFeePerGas: before.vaultMaxFeePerGas,
+    maxPriorityFeePerGas: before.vaultMaxPriorityFeePerGas,
+  };
   console.log(`replaced nonce:   ${String(evmNonce)}`);
 
   // The record the contract will store, reconstructed byte for byte: the event's own
   // sender (the vault contract, kernel.self() in-circuit), the pinned chain, the
-  // replaced request's nonce, the gas the start copied, a zero-value transfer to the
+  // replaced request's nonce, the gas the start fixes, a zero-value transfer to the
   // vault's own EVM address with no calldata, the vault's own 32-byte derivation path,
   // and the contract-fixed routing under the empty output schema.
   const keyVersion = SIGNET_DEFAULT_KEY_VERSION;
@@ -137,8 +120,17 @@ export async function startReplaceNonce(
     expectedRecord.txParams.maxPriorityFeePerGas,
   );
 
-  const result = await context.vault.callTx.sendReplaceNonce(outIndex);
-  console.log(`replacement sent in tx ${result.public.txId}`);
+  const started = await context.vault.callTx.startReplaceNonce(
+    requestIdBytes(options.requestId),
+    options.action,
+  );
+  console.log(`replacement started in tx ${started.public.txId}`);
+  const returnedIdHex = requestIdHex(started.private.result);
+  if (returnedIdHex !== expectedIdHex) {
+    throw new Error(
+      `startReplaceNonce returned request id ${returnedIdHex}, not the recomputed ${expectedIdHex}`,
+    );
+  }
 
   // The bidirectionalReplaceNonceMap index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
@@ -157,4 +149,34 @@ export async function startReplaceNonce(
   }
   console.log(`request id:     ${expectedIdHex}`);
   return expectedIdHex;
+}
+
+// The gas limit `startReplaceNonce` fixes for a plain transfer.
+const REPLACE_NONCE_GAS_LIMIT = 21_000n;
+
+// The nonce the sent request holds in its own event, which the replacement signs at.
+function sentVaultNonce(state: VaultLedgerState, options: StartReplaceNonceOptions): bigint {
+  const requestId = requestIdBytes(options.requestId);
+  const map = (() => {
+    switch (options.action) {
+      case Action.withdraw:
+        return state.bidirectionalWithdrawMap;
+      case Action.swap:
+        return state.bidirectionalSwapMap;
+      case Action.supply:
+        return state.bidirectionalSupplyMap;
+      case Action.redeem:
+        return state.bidirectionalRedeemMap;
+      case Action.approve:
+        return state.bidirectionalApproveMap;
+      case Action.replaceNonce:
+        return state.bidirectionalReplaceNonceMap;
+      case Action.deposit:
+        throw new Error("a deposit signs with the depositor's account and holds no vault nonce");
+    }
+  })();
+  if (!map.member(requestId)) {
+    throw new Error(`no ${Action[options.action]} request ${options.requestId} is sent`);
+  }
+  return map.lookup(requestId).txParams.nonce;
 }

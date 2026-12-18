@@ -1,5 +1,5 @@
-// Settle side of the deposit flow: queue the MPC's attestation of the EVM sweep,
-// flush it, then settle through `completeDeposit` with the request id, the output
+// Settle side of the deposit flow: record the MPC's attestation of the EVM sweep,
+// then settle through `completeDeposit` with the request id, the output
 // bytes the attestation commits to, a fresh RANDOM mint nonce so the minted coin
 // cannot be linked back to the request, and the recipient wallet when the caller
 // names one.
@@ -18,7 +18,7 @@ import { vaultCompiledContract } from "@sig-net/midnight-examples-erc20-vault-de
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
@@ -36,7 +36,7 @@ export interface ShieldedTokenRecipient {
 }
 
 /**
- * Settle a resolved deposit outcome: {@link queueAndFlushAttestation}, then call
+ * Settle a resolved deposit outcome: {@link recordAttestation}, then call
  * `completeDeposit` with the request id, the output bytes (one zero byte for a
  * failed or unviable sweep, whose output the circuit ignores), a random mint
  * nonce, and the wallet the mint goes to: `recipient` when given, otherwise the
@@ -71,7 +71,7 @@ export async function settleDeposit(
   }
 
   const requestIdOnLedger = outcome.event.requestId;
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const serializedOutput =
     outcome.event.outputKind === OutputKind.executed
       ? outcome.serializedOutput

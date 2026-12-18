@@ -206,7 +206,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
         // Identity B presents the SAME request id and the SAME valid MPC
         // response, i.e. everything a claim needs except the right secret key.
-        // The arrange step already queued and flushed the attestation, so B's
+        // The arrange step already recorded the attestation, so B's
         // unfunded wallet goes straight to completeDeposit, which recomputes
         // B's ownership commitment from the callerSecretKey witness, compares
         // it to the one the deposit's entry pins (A's), and rejects during

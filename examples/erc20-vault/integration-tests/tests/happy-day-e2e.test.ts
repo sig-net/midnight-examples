@@ -65,6 +65,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startDeposit } from "../src/flows/start-deposit.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
@@ -553,12 +554,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       const context = await session.vaultContext();
 
       // The withdraw tx sender is the VAULT's derived EVM account, at the nonce
-      // the flush assigns: the vault's next nonce, as no other vault request runs
+      // the start takes: the vault's next nonce, as no other vault request runs
       // beside this one. The destination is the user's derived account, so the
       // suite's funds cycle.
       const vaultNonceBefore = (
         await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress)
-      ).vaultAccountNonce;
+      ).vaultNonces.read();
 
       // The fee recipient's balance of the vault token before the start, so the
       // fee coin shows as a delta.
@@ -570,10 +571,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       const recipientBefore =
         (await recipientWallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
 
-      withdrawTransactionSignatureRequestId = await startWithdraw(context, {
+      const inIndex = await startWithdraw(context, {
         amount: WITHDRAW_AMOUNT,
         destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
       });
+      withdrawTransactionSignatureRequestId = await sendWithdraw(context, inIndex);
       await printVaultState(context.providers.publicDataProvider, context.vaultContractAddress);
 
       expect(withdrawTransactionSignatureRequestId).toMatch(/^[0-9a-f]{64}$/);
@@ -752,8 +754,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     "completeWithdraw [erc-vault contract method call]: verify the MPC attestation in-circuit and settle the withdrawal",
     async () => {
       // Final leg of the withdraw round trip: the request is on the vault ledger
-      // and the MPC's response is posted (previous steps). Settling queues and
-      // flushes the attestation, re-checks the output against its digest
+      // and the MPC's response is posted (previous steps). Settling records
+      // the attestation, re-checks the output against its digest
       // IN-CIRCUIT and branches on the EVM result. This is the HAPPY path, so
       // the withdrawal closes with NO re-mint (the surrendered value stays
       // burned) and the request is CONSUMED (double-settle protection). The

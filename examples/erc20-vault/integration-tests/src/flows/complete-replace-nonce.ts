@@ -1,5 +1,5 @@
-// Settle side of the nonce replacement flow: queue the MPC's attestation of the
-// vault's self-transfer, flush it, then close the request through
+// Settle side of the nonce replacement flow: record the MPC's attestation of the
+// vault's self-transfer, then close the request through
 // `completeReplaceNonce` with the request id. Every verdict on a replacement
 // attests the EMPTY output (its output schema is empty), so no output bytes travel.
 import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
@@ -8,11 +8,11 @@ import { VAULT_REPLACE_NONCE_REQUESTS_PATH } from "@sig-net/midnight-examples-er
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
- * Settle a resolved replacement outcome: {@link queueAndFlushAttestation}, then call
+ * Settle a resolved replacement outcome: {@link recordAttestation}, then call
  * `completeReplaceNonce` with the request id. Every verdict only closes the request,
  * as the replacement surrendered nothing. This wallet must hold the deployer's
  * identity, which started it.
@@ -31,7 +31,7 @@ export async function settleReplaceNonce(
       "completeReplaceNonce closes the request",
   );
 
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
 
   const result = await context.vault.callTx.completeReplaceNonce(outcome.event.requestId);
   console.log(`completeReplaceNonce settled in tx ${result.public.txId}`);

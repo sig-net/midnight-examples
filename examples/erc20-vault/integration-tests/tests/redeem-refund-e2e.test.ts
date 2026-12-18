@@ -51,6 +51,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendRedeem } from "../src/flows/send-redeem.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { runSupplyRoundTrip } from "../src/flows/supply-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
@@ -270,12 +271,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
         const context = await session.vaultContext();
 
-        // The drain put the vault account's nonce back, so the nonce the flush
-        // assigns is the account's next expected tx. The redeem surrenders the
+        // The drain put the vault account's nonce back, so the nonce the start
+        // takes is the account's next expected tx. The redeem surrenders the
         // shares plus the redeem fee, out of the shares the arrange supply minted.
         const wrapper = `0x${bytesToHex((await vaultLedger(context)).stataToken)}`;
         const redeemFee = (await vaultFeesOf(context, wrapper)).redeem;
-        redeemRequestId = await startRedeem(context, { shares: shares - redeemFee });
+        const inIndex = await startRedeem(context, { shares: shares - redeemFee });
+        redeemRequestId = await sendRedeem(context, inIndex);
         expect(redeemRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -380,7 +382,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "completeRedeem: the failure attestation re-mints the burned shares and consumes the request",
       async () => {
-        // Settling queues the failure at width 0, flushes it, and
+        // Settling records the failure at width 0, and
         // completeRedeem takes its failure branch: the wrapper burned nothing,
         // so it re-mints the surrendered shares to the redeemer (this session's
         // wallet, which proves the pinned ownership commitment).
@@ -407,10 +409,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
         // The surrendered shares, as the redeem's args hold them: a resumed
         // request's shares need not be this run's arrange supply's.
-        const { entry } = state.outputRequestBuffer.lookup(
-          state.evictionMap.lookup(requestIdBytes(redeemRequestId)),
-        );
-        const surrendered = state.redeemArgsMap.lookup(entry.inIndex).request.shares;
+        const { inIndex } = state.sentRequests.lookup(requestIdBytes(redeemRequestId));
+        const surrendered = state.redeemArgsMap.lookup(inIndex.value).request.shares;
 
         const color = vaultTokenType(
           `0x${bytesToHex(state.stataToken)}`,
