@@ -41,8 +41,8 @@ const CASES: readonly Case[] = [
     serializedOutput: RETURNED_TRUE,
     succeeded: true,
     line:
-      "the MPC attested at block 100, at or below the 100 the vault saw when it flushed " +
-      `the request, so the vault takes it as unviable: ${REFUND}`,
+      "the MPC attested at block 100, at or below the 100 the vault saw when the " +
+      `request started, so the vault takes it as unviable: ${REFUND}`,
   },
   {
     name: "a success below lastSeen is stale",
@@ -51,8 +51,8 @@ const CASES: readonly Case[] = [
     serializedOutput: RETURNED_TRUE,
     succeeded: true,
     line:
-      "the MPC attested at block 99, at or below the 100 the vault saw when it flushed " +
-      `the request, so the vault takes it as unviable: ${REFUND}`,
+      "the MPC attested at block 99, at or below the 100 the vault saw when the " +
+      `request started, so the vault takes it as unviable: ${REFUND}`,
   },
   {
     name: "a transfer that returned false refunds",

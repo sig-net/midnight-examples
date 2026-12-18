@@ -7,19 +7,19 @@ import {
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import { swapChangeUnits } from "./vault-request.ts";
 
 /**
- * Settle a swap's attested outcome: queue and flush its attestation, then call `completeSwap`
+ * Settle a swap's attested outcome: record its attestation, then call `completeSwap`
  * as the swapper with a random mint nonce and a random change nonce. When the swap executed it
  * mints `amountOut` of `tokenOut` and the unspent input as change (see
  * {@link swapChangeUnits}), and otherwise it re-mints `amountInMaximum` of `tokenIn`.
  *
  * @param context - The flow context, holding the swapper's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
- * @throws {Error} If the vault holds no pending swap under the request id, the attestation does
- *   not reach the vault, or the circuit rejects the call.
+ * @throws {Error} If the vault holds no pending swap under the request id, or a circuit rejects
+ *   the call.
  */
 export async function completeSwap(context: VaultContext, outcome: RespondOutcome): Promise<void> {
   const requestId = outcome.event.requestId;
@@ -47,7 +47,7 @@ export async function completeSwap(context: VaultContext, outcome: RespondOutcom
         "to this wallet",
     );
   }
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeSwap(
     requestId,
     completeOutput(outcome, pureCircuits.swapOutputSchema()),

@@ -3,15 +3,15 @@ import { pureCircuits } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 
 /**
- * Settle an approval's attested outcome: queue and flush its attestation, then call
+ * Settle an approval's attested outcome: record its attestation, then call
  * `completeApprove` as the deployer who started it, which closes the request on any verdict.
  *
  * @param context - The flow context, holding the deployer's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
- * @throws {Error} If the attestation does not reach the vault, or the circuit rejects the call.
+ * @throws {Error} If a circuit rejects the call.
  */
 export async function completeApprove(
   context: VaultContext,
@@ -25,7 +25,7 @@ export async function completeApprove(
         "completeApprove closes the request, and the deployer starts another",
     );
   }
-  await queueAndFlushAttestation(context, outcome);
+  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,
     completeOutput(outcome, pureCircuits.vaultOutputSchema()),
