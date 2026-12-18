@@ -28,9 +28,9 @@ const planned: pipeline.WalletFundingRecipient[] = [];
 beforeEach(() => {
   planned.length = 0;
   vi.spyOn(pipeline, "fundWalletsFromRoot").mockImplementation(
-    async (_wallets, _rootSeed, recipients) => {
-      for await (const recipient of recipients) planned.push(recipient);
-      return planned.length;
+    (_wallets, _rootSeed, recipients) => {
+      planned.push(...recipients);
+      return Promise.resolve(planned.length);
     },
   );
 });

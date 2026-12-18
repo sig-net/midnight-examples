@@ -317,8 +317,8 @@ export interface VaultDeployment {
 /**
  * Deploy the vault contract: read config from `env`, derive the deployer
  * identity, build/prove the base deploy transaction, submit it through a synced
- * wallet, then install every deferred circuit by a maintenance update. Progress
- * is logged to the console.
+ * wallet, then install the deferred circuits in block-sized batches, one
+ * maintenance update per batch. Progress is logged to the console.
  *
  * The deployer identity comes from `VAULT_DEPLOYER_SECRET_KEY` (falling back
  * to the `DEPLOYER_SEED` bytes): its commitment is sealed into the contract
