@@ -1077,6 +1077,7 @@ describe("completeDeposit settle", () => {
   });
 });
 
+
 // ---- Withdraw fixtures ----
 
 /** A surrendered vault coin: fixed nonce, the given value and colour. */
@@ -1790,3 +1791,880 @@ describe("cross-action settle isolation", () => {
     ).rejects.toThrow(/Wrong action/);
   });
 });
+
+// ---- Approve fixtures ----
+
+// The ERC20 approve(address,uint256) selector: the TS mirror of the literal
+// `Bytes [0x09, 0x5e, 0xa7, 0xb3]` hardcoded in erc20-vault.compact.
+const APPROVE_SELECTOR = new Uint8Array([0x09, 0x5e, 0xa7, 0xb3]);
+
+// The input index every approval fixture starts under.
+const APPROVE_INDEX = 21n;
+
+/**
+ * One of the two approvals: its start circuit called with every argument, the
+ * ERC20 the approve is called on and the spender it grants.
+ */
+interface ApprovalCase {
+  /** The start circuit the row calls. */
+  name: string;
+  /** The start call, starting the approval under {@link APPROVE_INDEX}. */
+  start: (
+    contract: Contract<VaultPrivateState>,
+    ctx: VaultContext,
+  ) => ReturnType<Contract<VaultPrivateState>["circuits"]["startApproveStata"]>;
+  /** The ERC20 the approve transaction is sent to. */
+  erc20Address: Uint8Array;
+  /** The spender the approve grants. */
+  spender: Uint8Array;
+}
+
+const ROUTER_APPROVAL: ApprovalCase = {
+  name: "startApproveRouter",
+  start: (contract, ctx) => contract.circuits.startApproveRouter(ctx, APPROVE_INDEX, ERC20),
+  erc20Address: ERC20,
+  spender: ROUTER,
+};
+
+const STATA_APPROVAL: ApprovalCase = {
+  name: "startApproveStata",
+  start: (contract, ctx) => contract.circuits.startApproveStata(ctx, APPROVE_INDEX),
+  erc20Address: STATA_UNDERLYING,
+  spender: STATA_TOKEN,
+};
+
+const APPROVALS: ApprovalCase[] = [ROUTER_APPROVAL, STATA_APPROVAL];
+
+// ---- Approve tests ----
+
+describe("approve round-trip", () => {
+  it.each(APPROVALS)(
+    "$name records a vault-path approve(spender, unlimitedAllowance()) at the nonce its start took",
+    async (approval) => {
+      const { erc20Address, spender } = approval;
+      const { contract, ctx } = await deployInitialisedVault();
+
+      const started = (await approval.start(contract, ctx)).context;
+      expect(ledgerOf(started).approveArgsMap.lookup(APPROVE_INDEX)).toEqual({
+        request: { erc20Address, spender },
+        gas: DEFAULT_VAULT_GAS,
+      });
+      const next = (await contract.circuits.sendApprove(started, APPROVE_INDEX)).context;
+      const state = stateOf(next);
+
+      const typedIndex = evmEventIndex(ledger(state).bidirectionalApproveMap);
+      const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_APPROVE_REQUESTS_PATH);
+      expect(typedIndex.size).toBe(1);
+      expect(rawLedger.requestsIndex).toEqual(typedIndex);
+      const [idHex, record] = first(typedIndex.entries(), "indexed approve request");
+
+      // The notification names THIS vault and the bidirectionalApproveMap.
+      const notificationEvent = first(
+        decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
+        "signet notification event",
+      );
+      expect(notificationEvent.name).toBe(SignetEventName.SignBidirectionalEvent);
+      const notificationPost = decodeSignBidirectionalEventNotificationPayload(
+        notificationEvent.payload,
+      );
+      expect(requestIdHex(notificationPost.requestId)).toBe(idHex);
+      expect(decodeSignBidirectionalNotification(notificationPost.event)).toEqual({
+        version: 1,
+        callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
+        requestsPath: [...VAULT_APPROVE_REQUESTS_PATH],
+      });
+
+      expect(record.sender).toEqual({ bytes: VAULT_ADDRESS_BYTES });
+      expect(record.path).toEqual(VAULT_PATH);
+      const { calldata, ...envelope } = record.txParams;
+      expect(envelope).toEqual({
+        to: erc20Address,
+        chainId: CHAIN_ID,
+        nonce: 0n,
+        ...DEFAULT_VAULT_GAS,
+        value: 0n,
+        accessListEntryCount: 0n,
+        accessList: [],
+      });
+      expect(record.executionDest).toEqual(EXPECTED_ROUTING.executionDest);
+      expect(record.keyVersion).toBe(MPC_KEY_VERSION);
+      expect(record.algo).toBe(EXPECTED_ROUTING.algo);
+      expect(record.signatureDest).toBe(EXPECTED_ROUTING.signatureDest);
+      expect(record.params).toEqual(EXPECTED_ROUTING.params);
+      expect(record.txParamType).toBe(TxParamType.evmType2);
+      expect(record.outputDeserializationSchema).toEqual(
+        EXPECTED_ROUTING.outputDeserializationSchema,
+      );
+      expect(record.respondSerializationSchema).toEqual(
+        EXPECTED_ROUTING.respondSerializationSchema,
+      );
+
+      // Contract-built calldata: approve(spender, unlimitedAllowance()).
+      expect(calldata.is_some).toBe(true);
+      expect(calldata.value.selector).toEqual(APPROVE_SELECTOR);
+      expect(calldata.value.noWords).toBe(2n);
+      expect(calldata.value.words).toHaveLength(2);
+      expect(calldata.value.words[0]).toEqual(evmAddressAbiWord(spender));
+      expect(calldata.value.words[1]).toEqual(numericAbiWord(pureCircuits.unlimitedAllowance()));
+
+      expect(idHex).toBe(requestIdHex(calculateRequestId(record)));
+
+      const requestId = requestIdBytes(idHex);
+      const vault = ledger(state);
+      expect(vault.sentRequests.lookup(requestId)).toEqual({
+        action: Action.approve,
+        commitment: pureCircuits.indexOwnershipCommitment(APPROVE_INDEX, SECRET_KEY),
+        inIndex: { is_some: true, value: APPROVE_INDEX },
+      });
+      expect(vault.lastSeen.lookup(requestId)).toBe(EVM_START_HEIGHT);
+      expect(vault.vaultNonces.lookup(APPROVE_INDEX)).toBe(0n);
+      expect(vault.vaultNonces.read()).toBe(1n);
+      expect(vault.startedRequests.isEmpty()).toBe(true);
+    },
+  );
+
+  it("unlimitedAllowance is 2^128 - 1, the largest allowance the Uint<128> word carries", () => {
+    expect(pureCircuits.unlimitedAllowance()).toBe(2n ** 128n - 1n);
+  });
+
+  it.each(APPROVALS)("$name surrenders nothing: no coin enters or leaves", async ({ start }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+
+    const started = (await start(contract, ctx)).context;
+
+    expect(zswapState(started).inputs).toHaveLength(0);
+    expect(zswapState(started).outputs).toHaveLength(0);
+  });
+
+  it("the router approval sends to the ERC20 it names", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const otherErc20 = bytes(20, 0xab);
+
+    const started = (await contract.circuits.startApproveRouter(ctx, APPROVE_INDEX, otherErc20))
+      .context;
+    const sent = (await contract.circuits.sendApprove(started, APPROVE_INDEX)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalApproveMap).values(),
+      "approve request",
+    );
+    expect(record.txParams.to).toEqual(otherErc20);
+    expect(record.txParams.calldata.value.words[0]).toEqual(evmAddressAbiWord(ROUTER));
+  });
+
+  it("an approval and a withdrawal share the vault nonce: they take 0 and 1 in start order", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedApproval = (await ROUTER_APPROVAL.start(contract, ctx)).context;
+
+    const startedBoth = (
+      await contract.circuits.startWithdraw(
+        startedApproval,
+        VALID_WITHDRAW.inIndex,
+        VALID_WITHDRAW.withdraw,
+        VALID_WITHDRAW.coin,
+      )
+    ).context;
+
+    const state = ledgerOf(startedBoth);
+    expect(state.vaultNonces.lookup(APPROVE_INDEX)).toBe(0n);
+    expect(state.vaultNonces.lookup(VALID_WITHDRAW.inIndex)).toBe(1n);
+    expect(state.vaultNonces.read()).toBe(2n);
+  });
+});
+
+describe("approve validation", () => {
+  it("startApproveRouter rejects a zero ERC20 address", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.startApproveRouter(ctx, APPROVE_INDEX, ZERO_ADDRESS),
+    ).rejects.toThrow(/ERC20 address cannot be zero/);
+  });
+
+  it.each(APPROVALS)("$name rejects a caller other than the deployer", async ({ start }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(start(contract, strangerContext(ctx))).rejects.toThrow(/Not the deployer/);
+  });
+
+  it.each(APPROVALS)("$name rejects before initialise", async ({ start }) => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(start(contract, ctx)).rejects.toThrow(/Not initialised/);
+  });
+
+  it.each(APPROVALS)("$name rejects an index a started approval holds", async ({ start }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await start(contract, ctx)).context;
+    await expect(start(contract, started)).rejects.toThrow(/Index already in use/);
+  });
+
+  it.each(APPROVALS)(
+    "$name rejects an index another action's started request holds",
+    async ({ start }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const started = (await startRequest(contract, ctx, Action.withdraw, APPROVE_INDEX)).context;
+      await expect(start(contract, started)).rejects.toThrow(/Index already in use/);
+    },
+  );
+
+  it.each(APPROVALS)("$name rejects an index a sent approval still holds", async ({ start }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await start(contract, ctx)).context;
+    const sent = (await contract.circuits.sendApprove(started, APPROVE_INDEX)).context;
+    expect(ledgerOf(sent).startedRequests.member(APPROVE_INDEX)).toBe(false);
+    await expect(start(contract, sent)).rejects.toThrow(/Index already in use/);
+  });
+});
+
+describe("sendApprove", () => {
+  it("is permissionless: a stranger sends the deployer's approval as started", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await ROUTER_APPROVAL.start(contract, ctx)).context;
+
+    const sent = (await contract.circuits.sendApprove(strangerContext(started), APPROVE_INDEX))
+      .context;
+
+    const index = evmEventIndex(ledgerOf(sent).bidirectionalApproveMap);
+    expect(index.size).toBe(1);
+    const record = first(index.values(), "approve request");
+    expect(record.path).toEqual(VAULT_PATH);
+    expect(record.txParams.nonce).toBe(0n);
+  });
+
+  it("rejects an index nothing was started under", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await ROUTER_APPROVAL.start(contract, ctx)).context;
+    await expect(contract.circuits.sendApprove(started, 999n)).rejects.toThrow(
+      /Request not started/,
+    );
+  });
+
+  it("rejects a second send of the same request", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await ROUTER_APPROVAL.start(contract, ctx)).context;
+    const sent = (await contract.circuits.sendApprove(started, APPROVE_INDEX)).context;
+    await expect(contract.circuits.sendApprove(sent, APPROVE_INDEX)).rejects.toThrow(
+      /Request not started/,
+    );
+  });
+});
+
+/** One verdict the MPC can attest for an approval, and the output completeApprove is passed. */
+interface ApproveVerdictCase {
+  /** Test name, completing the sentence "closes <name> without minting". */
+  name: string;
+  /** The verdict the MPC attests. */
+  outputKind: OutputKind;
+  /** The output the MPC signs (empty under a failure kind). */
+  signedOutput: Uint8Array;
+  /** The EVM height the MPC attests at: a stale attestation is at or below the stamp. */
+  blockHeight: bigint;
+  /** The output completeApprove is passed. */
+  presentedOutput: Uint8Array;
+}
+
+const APPROVE_VERDICT_CASES: ApproveVerdictCase[] = [
+  {
+    name: "an approve that returned true",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SUCCESS,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SUCCESS,
+  },
+  {
+    name: "an approve that returned false",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_FALSE,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_FALSE,
+  },
+  {
+    name: "a reverted approve (failed)",
+    outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_IGNORED,
+  },
+  {
+    name: "an approve whose nonce another transaction took (unviable)",
+    outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_IGNORED,
+  },
+  {
+    name: "an approve whose stale attestation is settled as unviable",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SUCCESS,
+    blockHeight: EVM_START_HEIGHT,
+    presentedOutput: OUTPUT_IGNORED,
+  },
+];
+
+describe("completeApprove settle", () => {
+  it.each(APPROVE_VERDICT_CASES)(
+    "closes $name without minting and consumes the request",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.approve, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      const next = (await contract.circuits.completeApprove(attested, requestId, presentedOutput))
+        .context;
+
+      expect(shieldedMintsSince(attested, next)).toEqual([]);
+      const state = ledgerOf(next);
+      expect(state.bidirectionalApproveMap.isEmpty()).toBe(true);
+      expect(state.approveArgsMap.isEmpty()).toBe(true);
+      expect(state.sentRequests.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
+      expect(state.vaultNonces.isEmpty()).toBe(true);
+    },
+  );
+
+  it.each(APPROVE_VERDICT_CASES)(
+    "rejects a caller other than the deployer who started it, for $name",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.approve, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      await expect(
+        contract.circuits.completeApprove(strangerContext(attested), requestId, presentedOutput),
+      ).rejects.toThrow(/Not the requester/);
+    },
+  );
+
+  it("rejects a false output presented for an approve attested as returning true", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.approve, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeApprove(attested, requestId, OUTPUT_FALSE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects an attestation over the output with a trailing zero", async () => {
+    // [0, 0, 1, 0] and [0, 0, 1] share an output hash: only the recorded width tells the
+    // 4-byte attestation apart from the 3-byte success the settle presents.
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.approve, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(
+          requestId,
+          OutputKind.executed,
+          Uint8Array.of(...OUTPUT_SUCCESS, 0),
+          ATTESTED_HEIGHT,
+        ),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeApprove(attested, requestId, OUTPUT_SUCCESS),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("settles once: a second completeApprove for the same request rejects", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.approve, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const next = (await contract.circuits.completeApprove(attested, requestId, OUTPUT_SUCCESS))
+      .context;
+    await expect(
+      contract.circuits.completeApprove(next, requestId, OUTPUT_SUCCESS),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("completeApprove rejects a withdrawal's request id, and completeWithdraw an approval's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const approved = await openRequest(contract, ctx, Action.approve, 1n);
+    const withdrawn = await openRequest(contract, approved.context, Action.withdraw, 2n);
+    const approveAttested = (
+      await contract.circuits.recordAttestation(
+        withdrawn.context,
+        respond(approved.requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const attested = (
+      await contract.circuits.recordAttestation(
+        approveAttested,
+        respond(withdrawn.requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.completeApprove(attested, withdrawn.requestId, OUTPUT_SUCCESS),
+    ).rejects.toThrow(/Wrong action/);
+    await expect(
+      contract.circuits.completeWithdraw(attested, approved.requestId, OUTPUT_SUCCESS, MINT_NONCE),
+    ).rejects.toThrow(/Wrong action/);
+  });
+});
+
+// ---- Replace nonce fixtures ----
+
+// The gas every replacement copies at start: the vault's default fees at the
+// intrinsic gas of a plain transfer.
+const REPLACEMENT_GAS = { ...DEFAULT_VAULT_GAS, gasLimit: 21_000n };
+
+// The empty output schema at its contract-declared width: a plain transfer returns
+// nothing, so the MPC attests an executed replacement over the two version bytes alone.
+const REPLACE_NONCE_OUTPUT_SCHEMA = asciiPadded("[]", 2);
+
+// An executed replacement's attested output: the empty output schema serialised, which is
+// the two version bytes alone.
+const OUTPUT_REPLACE_NONCE = serializeRespondOutput(pureCircuits.replaceNonceOutputSchema(), {});
+
+// ---- Replace nonce tests ----
+
+describe("replace nonce round-trip", () => {
+  it("records an empty 21000-gas self-transfer at the replaced withdrawal's nonce, signed by the vault's account", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+
+    const replaced = await contract.circuits.startReplaceNonce(
+      withdrawn.context,
+      withdrawn.requestId,
+      Action.withdraw,
+    );
+    const next = replaced.context;
+    const state = stateOf(next);
+
+    const typedIndex = evmEventIndex(ledger(state).bidirectionalReplaceNonceMap);
+    const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_REPLACE_NONCE_REQUESTS_PATH);
+    expect(typedIndex.size).toBe(1);
+    expect(rawLedger.requestsIndex).toEqual(typedIndex);
+    const [idHex, record] = first(typedIndex.entries(), "indexed replacement request");
+    expect(requestIdHex(replaced.result)).toBe(idHex);
+
+    // The notification names THIS vault and the bidirectionalReplaceNonceMap. The
+    // context's events also hold the replaced withdrawal's notification, sent first.
+    const notificationEvents = decodeSignetLogEvents(next.events, SIGNET_ADDRESS);
+    expect(notificationEvents).toHaveLength(2);
+    const notificationEvent = notificationEvents.at(-1);
+    if (notificationEvent === undefined) throw new Error("no replacement notification event");
+    expect(notificationEvent.name).toBe(SignetEventName.SignBidirectionalEvent);
+    const notificationPost = decodeSignBidirectionalEventNotificationPayload(
+      notificationEvent.payload,
+    );
+    expect(requestIdHex(notificationPost.requestId)).toBe(idHex);
+    expect(decodeSignBidirectionalNotification(notificationPost.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
+      requestsPath: [...VAULT_REPLACE_NONCE_REQUESTS_PATH],
+    });
+
+    // The vault's own account signs a zero-value transfer to itself at the
+    // withdrawal's nonce, with no calldata.
+    expect(record.sender).toEqual({ bytes: VAULT_ADDRESS_BYTES });
+    expect(record.path).toEqual(VAULT_PATH);
+    const { calldata, ...envelope } = record.txParams;
+    expect(envelope).toEqual({
+      to: VAULT_EVM,
+      chainId: CHAIN_ID,
+      nonce: 0n,
+      ...REPLACEMENT_GAS,
+      value: 0n,
+      accessListEntryCount: 0n,
+      accessList: [],
+    });
+    expect(calldata.is_some).toBe(false);
+    expect(assembleCalldata(calldata)).toBe("0x");
+    expect(record.executionDest).toEqual(EXPECTED_ROUTING.executionDest);
+    expect(record.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(record.algo).toBe(EXPECTED_ROUTING.algo);
+    expect(record.signatureDest).toBe(EXPECTED_ROUTING.signatureDest);
+    expect(record.params).toEqual(EXPECTED_ROUTING.params);
+    expect(record.txParamType).toBe(TxParamType.evmType2);
+    expect(record.outputDeserializationSchema).toEqual(REPLACE_NONCE_OUTPUT_SCHEMA);
+    expect(record.respondSerializationSchema).toEqual(RESERVED_RESPOND_SCHEMA);
+
+    expect(idHex).toBe(requestIdHex(calculateRequestId(record)));
+
+    // The start sends: the replacement is owned through its request id and holds no index.
+    const vault = ledger(state);
+    expect(vault.sentRequests.lookup(replaced.result)).toEqual({
+      action: Action.replaceNonce,
+      commitment: pureCircuits.requestOwnershipCommitment(replaced.result, SECRET_KEY),
+      inIndex: NO_INDEX,
+    });
+    expect(vault.lastSeen.lookup(replaced.result)).toBe(EVM_START_HEIGHT);
+    expect(vault.replaceNonceArgsMap.lookup(replaced.result)).toEqual({ gas: REPLACEMENT_GAS });
+  });
+
+  it("replaces a sent withdrawal's nonce without advancing the vault nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+
+    const replaced = (
+      await contract.circuits.startReplaceNonce(
+        withdrawn.context,
+        withdrawn.requestId,
+        Action.withdraw,
+      )
+    ).context;
+
+    const state = ledgerOf(replaced);
+    const nonceOf = (map: Parameters<typeof toSignBidirectionalEventIndex>[0]): bigint =>
+      first(evmEventIndex(map).values(), "recorded request").txParams.nonce;
+    expect(nonceOf(state.bidirectionalWithdrawMap)).toBe(0n);
+    expect(nonceOf(state.bidirectionalReplaceNonceMap)).toBe(0n);
+    expect(state.vaultNonces.read()).toBe(1n);
+    expect(state.vaultNonces.size()).toBe(1n);
+  });
+
+  it("a withdrawal started after a replacement still takes the next vault nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = (
+      await contract.circuits.startReplaceNonce(
+        withdrawn.context,
+        withdrawn.requestId,
+        Action.withdraw,
+      )
+    ).context;
+
+    const started = (await startRequest(contract, replaced, Action.withdraw, 2n)).context;
+
+    expect(ledgerOf(started).vaultNonces.lookup(2n)).toBe(1n);
+    expect(ledgerOf(started).vaultNonces.read()).toBe(2n);
+  });
+
+  it("a second replacement of the same nonce is refused while the first is open", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = (
+      await contract.circuits.startReplaceNonce(
+        withdrawn.context,
+        withdrawn.requestId,
+        Action.withdraw,
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.startReplaceNonce(replaced, withdrawn.requestId, Action.withdraw),
+    ).rejects.toThrow(/Request already sent/);
+  });
+});
+
+describe("replace nonce validation", () => {
+  it("rejects a request id the named action's map does not hold: another action's request", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    await expect(
+      contract.circuits.startReplaceNonce(withdrawn.context, withdrawn.requestId, Action.approve),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects a deposit, which signs with the depositor's account", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const deposited = await openRequest(contract, ctx, Action.deposit, 1n);
+    await expect(
+      contract.circuits.startReplaceNonce(deposited.context, deposited.requestId, Action.deposit),
+    ).rejects.toThrow(/Deposit has no vault nonce/);
+  });
+
+  it("rejects a request id nothing was sent under, and a started withdrawal not yet sent", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    await expect(
+      contract.circuits.startReplaceNonce(started, bytes(32, 0x5a), Action.withdraw),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects a settled withdrawal: its complete removed the event that held the nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        withdrawn.context,
+        respond(withdrawn.requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const settled = (
+      await contract.circuits.completeWithdraw(
+        attested,
+        withdrawn.requestId,
+        OUTPUT_SUCCESS,
+        MINT_NONCE,
+      )
+    ).context;
+    await expect(
+      contract.circuits.startReplaceNonce(settled, withdrawn.requestId, Action.withdraw),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("is deployer-gated: a stranger is refused", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+
+    await expect(
+      contract.circuits.startReplaceNonce(
+        strangerContext(withdrawn.context),
+        withdrawn.requestId,
+        Action.withdraw,
+      ),
+    ).rejects.toThrow(/Not the deployer/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.startReplaceNonce(ctx, bytes(32, 0x5a), Action.withdraw),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+/** Arrange a recorded attestation of the given verdict for the sent replacement. */
+interface ReplaceNonceVerdictCase {
+  /** Test name, completing the sentence "<name>: closes the request". */
+  name: string;
+  /** The verdict the MPC attests. */
+  outputKind: OutputKind;
+  /** The output the MPC signs. */
+  signedOutput: Uint8Array;
+  /** The EVM height the MPC attests at: a stale attestation is at or below the stamp. */
+  blockHeight: bigint;
+}
+
+const REPLACE_NONCE_VERDICT_CASES: ReplaceNonceVerdictCase[] = [
+  {
+    name: "an executed self-transfer, attested over the two version bytes",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_REPLACE_NONCE,
+    blockHeight: ATTESTED_HEIGHT,
+  },
+  {
+    name: "a reverted self-transfer (failed)",
+    outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+  },
+  {
+    name: "a self-transfer whose nonce another transaction took (unviable)",
+    outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+  },
+  {
+    name: "a self-transfer whose stale attestation is settled as unviable",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_REPLACE_NONCE,
+    blockHeight: EVM_START_HEIGHT,
+  },
+];
+
+describe("completeReplaceNonce settle", () => {
+  it.each(REPLACE_NONCE_VERDICT_CASES)(
+    "$name: closes the request and mints nothing",
+    async ({ outputKind, signedOutput, blockHeight }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+      const replaced = await contract.circuits.startReplaceNonce(
+        withdrawn.context,
+        withdrawn.requestId,
+        Action.withdraw,
+      );
+      const attested = (
+        await contract.circuits.recordAttestation(
+          replaced.context,
+          respond(replaced.result, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      const next = (await contract.circuits.completeReplaceNonce(attested, replaced.result))
+        .context;
+
+      expect(shieldedMintsSince(attested, next)).toEqual([]);
+      const state = ledgerOf(next);
+      expect(state.bidirectionalReplaceNonceMap.isEmpty()).toBe(true);
+      expect(state.replaceNonceArgsMap.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
+      expect(state.sentRequests.member(replaced.result)).toBe(false);
+      // The replaced withdrawal stays open until its own attestation settles it.
+      expect(state.sentRequests.member(withdrawn.requestId)).toBe(true);
+      expect(state.vaultNonces.size()).toBe(1n);
+    },
+  );
+
+  it.each(REPLACE_NONCE_VERDICT_CASES)(
+    "rejects a caller other than the deployer who started it: $name",
+    async ({ outputKind, signedOutput, blockHeight }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+      const replaced = await contract.circuits.startReplaceNonce(
+        withdrawn.context,
+        withdrawn.requestId,
+        Action.withdraw,
+      );
+      const attested = (
+        await contract.circuits.recordAttestation(
+          replaced.context,
+          respond(replaced.result, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      await expect(
+        contract.circuits.completeReplaceNonce(strangerContext(attested), replaced.result),
+      ).rejects.toThrow(/Not the requester/);
+    },
+  );
+
+  // Each attestation verifies under a valid signature and is recorded: the settle checks
+  // the record's width and hash against the output its verdict implies.
+  it.each([
+    {
+      name: "an executed one over a 3-byte output",
+      outputKind: OutputKind.executed,
+      output: OUTPUT_SUCCESS,
+    },
+    {
+      name: "an executed one over the empty output",
+      outputKind: OutputKind.executed,
+      output: OUTPUT_EMPTY,
+    },
+    {
+      name: "a failed one over the two version bytes",
+      outputKind: OutputKind.failed,
+      output: OUTPUT_REPLACE_NONCE,
+    },
+    {
+      name: "an unviable one over the two version bytes",
+      outputKind: OutputKind.unviable,
+      output: OUTPUT_REPLACE_NONCE,
+    },
+  ])("rejects $name", async ({ outputKind, output }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = await contract.circuits.startReplaceNonce(
+      withdrawn.context,
+      withdrawn.requestId,
+      Action.withdraw,
+    );
+    const attested = (
+      await contract.circuits.recordAttestation(
+        replaced.context,
+        respond(replaced.result, outputKind, output, ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeReplaceNonce(attested, replaced.result),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(contract.circuits.completeReplaceNonce(ctx, bytes(32, 0x5a))).rejects.toThrow(
+      /Not initialised/,
+    );
+  });
+
+  it("settles once: a second completeReplaceNonce for the same request rejects", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = await contract.circuits.startReplaceNonce(
+      withdrawn.context,
+      withdrawn.requestId,
+      Action.withdraw,
+    );
+    const attested = (
+      await contract.circuits.recordAttestation(
+        replaced.context,
+        respond(replaced.result, OutputKind.executed, OUTPUT_REPLACE_NONCE, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const next = (await contract.circuits.completeReplaceNonce(attested, replaced.result))
+      .context;
+    await expect(contract.circuits.completeReplaceNonce(next, replaced.result)).rejects.toThrow(
+      /Request not sent/,
+    );
+  });
+
+  it("the replaced withdrawal settles through its unviable attestation and re-mints", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = await contract.circuits.startReplaceNonce(
+      withdrawn.context,
+      withdrawn.requestId,
+      Action.withdraw,
+    );
+    const replacementMined = (
+      await contract.circuits.recordAttestation(
+        replaced.context,
+        respond(replaced.result, OutputKind.executed, OUTPUT_REPLACE_NONCE, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const replacementClosed = (
+      await contract.circuits.completeReplaceNonce(replacementMined, replaced.result)
+    ).context;
+    // The MPC attests the replaced withdrawal unviable at the replacement's block.
+    const withdrawUnviable = (
+      await contract.circuits.recordAttestation(
+        replacementClosed,
+        respond(withdrawn.requestId, OutputKind.unviable, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    const settled = (
+      await contract.circuits.completeWithdraw(
+        withdrawUnviable,
+        withdrawn.requestId,
+        OUTPUT_IGNORED,
+        MINT_NONCE,
+      )
+    ).context;
+
+    expect(shieldedMintsSince(withdrawUnviable, settled)).toEqual([[VAULT_TOKEN_MINT_KEY, AMOUNT]]);
+    expect(coinsMinted(withdrawUnviable, settled)).toEqual([WITHDRAW_REFUND]);
+    expect(ledgerOf(settled).sentRequests.isEmpty()).toBe(true);
+  });
+
+  it("completeReplaceNonce rejects a withdrawal's request id, and completeWithdraw a replacement's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const replaced = await contract.circuits.startReplaceNonce(
+      withdrawn.context,
+      withdrawn.requestId,
+      Action.withdraw,
+    );
+    const withdrawAttested = (
+      await contract.circuits.recordAttestation(
+        replaced.context,
+        respond(withdrawn.requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const attested = (
+      await contract.circuits.recordAttestation(
+        withdrawAttested,
+        respond(replaced.result, OutputKind.executed, OUTPUT_REPLACE_NONCE, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.completeReplaceNonce(attested, withdrawn.requestId),
+    ).rejects.toThrow(/Wrong action/);
+    await expect(
+      contract.circuits.completeWithdraw(attested, replaced.result, OUTPUT_SUCCESS, MINT_NONCE),
+    ).rejects.toThrow(/Wrong action/);
+  });
+});
+
