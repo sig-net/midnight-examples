@@ -159,8 +159,8 @@ kept out of CI. What was measured:
 - ERC20 on a live local node, with 40 withdrawals open, in two runs: both raced starts land,
   both raced sends land, and the node refuses the second of the two raced `recordAttestation`
   transactions at pre-dispatch with `ran out of gas budget`. The simulator's table is therefore
-  no proof of what a node accepts. A client builds a refused transaction again against the new
-  state.
+  no proof of what a node accepts. A flow raises a refused transaction as an error, and the
+  caller must build and submit it again against the new state.
 - Tron simulator ([replay.test.ts](examples/tron-vault/contract/tests/replay.test.ts)): every
   replayed pair lands within its declared gas, on an empty vault and with other requests open.
 

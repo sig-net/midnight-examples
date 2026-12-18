@@ -62,12 +62,16 @@ retries with a fresh timestamp.
 Requests of different users run side by side. Each user circuit reads only
 the entries keyed by its own request id and the configuration, and touches the
 counter of `lastSeen` only through operations its proof does not commit to, so
-two transactions built against one ledger state land in either order. Every
-pair that
+two transactions built against one ledger state do not conflict on a counter.
+Each still declares its gas against the state it was built on. In the simulator,
+every pair that
 [`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays
 (starts, attestations and completes) lands within the gas it declared, on an
-empty vault and with 40 other requests open. Two starts of one request
-conflict, and only the first lands.
+empty vault and with 40 other requests open. That is a simulator result, not a
+node's: a live local node refused the second of two raced ERC20
+`recordAttestation` transactions that the ERC20 simulator passed (see
+[contention handling](../erc20-vault/docs/contention-handling.md)). Two starts
+of one request conflict, and only the first lands.
 [`contract/tests/clean-up.test.ts`](contract/tests/clean-up.test.ts) shows that
 a complete leaves no key of its request on every verdict.
 
