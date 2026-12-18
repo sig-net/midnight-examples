@@ -383,7 +383,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
 
       // The output the attestation commits to travels off chain: the poll
       // obtains it from RESPOND_OUTPUT_SOURCE (under evm-node it traces the
-      // sweep's mined transaction for its raw output and Borsh-encodes it per
+      // sweep's mined transaction for its raw output and serialises it per
       // the schema, under mpc-cache it downloads the MPC's cached bytes) and
       // checks it against the posted events' attested width and hash, and their
       // signatures against the response key the vault pinned.
@@ -430,7 +430,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
         `Recomputed digest: 0x${bytesToHex(digest)}`,
         "",
         "The output stayed off chain: the bytes came from RESPOND_OUTPUT_SOURCE",
-        "(a debug_traceTransaction of the mined sweep transaction, Borsh-encoded",
+        "(a debug_traceTransaction of the mined sweep transaction, serialised",
         "here, or the MPC's output cache) and matched the posted attestation.",
       ]);
     },
@@ -733,7 +733,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       });
 
       // Happy-day flow: the broadcast step saw the transfer mine, so the MPC
-      // must attest success (the 1-byte 0x01 result), not a failure kind.
+      // must attest success (the two version bytes and a 0x01 byte), not a failure kind.
       expect(
         withdrawRespondBidirectional.succeeded,
         "the MPC must attest the withdraw transfer as succeeded",

@@ -2,7 +2,7 @@
 // flush it, then settle through `completeSwap` with the request id, the output
 // bytes the attestation commits to, and two fresh RANDOM mint nonces so neither
 // minted coin can be linked back to the request or to the other.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import {
   pureCircuits,
   readVaultLedger,
@@ -77,7 +77,10 @@ export async function settleSwap(
   );
 
   await queueAndFlushAttestation(context, outcome);
-  const serializedOutput = amountIn === undefined ? new Uint8Array(32) : outcome.serializedOutput;
+  const serializedOutput =
+    amountIn === undefined
+      ? new Uint8Array(respondOutputWidth(pureCircuits.swapOutputSchema()))
+      : outcome.serializedOutput;
 
   // Fresh random nonces per settle: the circuit threads each into its mint
   // verbatim, so randomness HERE is what keeps the minted coins unlinkable to

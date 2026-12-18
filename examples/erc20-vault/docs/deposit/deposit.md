@@ -179,7 +179,8 @@ As illustrated, the flow comprises 10 steps:
     recomputes the attested bytes with the SDK's
     [`executedEvmRespondOutput`](https://github.com/sig-net/midnight-integration/blob/v0.27.0/packages/signet-midnight/src/abi-serde.ts):
     the exact conversions the responder ran, the sweep's 32-byte ABI `bool`
-    word in and its 1-byte Borsh result out, the output schema read off the
+    word in and its 3-byte serialisation out (the two version bytes, then the
+    bool), the output schema read off the
     request's own ledger record. Under `mpc-cache` it downloads instead the
     bytes the MPC uploaded to its output cache before posting
     ([`MpcOutputCacheReader`](https://github.com/sig-net/midnight-integration/blob/v0.27.0/packages/signet-midnight/src/mpc-output-cache.ts)),
@@ -187,7 +188,7 @@ As illustrated, the flow comprises 10 steps:
     published cache for the network when unset).
   - Under `evm-node` a post's declared `outputKind` picks the bytes it is
     checked over. A post declaring `executed` is checked over the
-    Borsh-encoded output above, and a post declaring `failed` (the transaction
+    serialised output above, and a post declaring `failed` (the transaction
     reverted) or `unviable` (another transaction took its nonce) is checked
     over the EMPTY output the protocol attests for a failed or unviable
     transaction, which needs no trace at all. Under `mpc-cache` every post is

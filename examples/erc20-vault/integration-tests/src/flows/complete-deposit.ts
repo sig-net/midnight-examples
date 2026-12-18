@@ -6,9 +6,10 @@
 
 import { type CoinPublicKey, encodeCoinPublicKey } from "@midnightntwrk/compact-runtime-v1";
 import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import type { EncPublicKey } from "@sig-net/midnight-contract-deploy";
 import {
+  pureCircuits,
   VAULT_DEPOSIT_REQUESTS_PATH,
   VAULT_PRIVATE_STATE_ID,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
@@ -72,7 +73,9 @@ export async function settleDeposit(
   const requestIdOnLedger = outcome.event.requestId;
   await queueAndFlushAttestation(context, outcome);
   const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed ? outcome.serializedOutput : new Uint8Array(1);
+    outcome.event.outputKind === OutputKind.executed
+      ? outcome.serializedOutput
+      : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the
   // shielded mint verbatim, so randomness HERE is what keeps the minted coin

@@ -2,7 +2,7 @@
 // stataToken redeem, flush it, then settle through `completeRedeem` with the
 // request id, the output bytes the attestation commits to, and a fresh RANDOM mint
 // nonce so the minted coin cannot be linked back to the request.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import {
   pureCircuits,
   VAULT_REDEEM_REQUESTS_PATH,
@@ -39,7 +39,9 @@ export async function settleRedeem(context: VaultContext, outcome: RespondOutcom
   );
 
   await queueAndFlushAttestation(context, outcome);
-  const serializedOutput = executed ? outcome.serializedOutput : new Uint8Array(32);
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.redeemOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the mint
   // verbatim, so randomness HERE is what keeps the minted coin unlinkable to the
