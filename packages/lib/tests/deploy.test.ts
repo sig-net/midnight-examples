@@ -8,6 +8,7 @@ import {
   batchDeferredCircuits,
   buildMaintenanceInsertTransaction,
   type DeferredCircuit,
+  maintenanceBatchKeyBytes,
 } from "../src/deploy.ts";
 
 /**
@@ -67,7 +68,39 @@ describe("batchDeferredCircuits", () => {
 
   it("splits the default budget into batches of a third of a block", () => {
     const deferred = Array.from({ length: 28 }, (_, index) => sized(`c${String(index)}`, 2121));
-    expect(batchDeferredCircuits(deferred).map((batch) => batch.length)).toEqual([7, 7, 7, 7]);
+    expect(
+      batchDeferredCircuits(deferred, maintenanceBatchKeyBytes({})).map((batch) => batch.length),
+    ).toEqual([7, 7, 7, 7]);
+  });
+});
+
+describe("maintenanceBatchKeyBytes", () => {
+  it.each([
+    { name: "defaults to 16,000 when unset", env: {}, expected: 16_000 },
+    {
+      name: "defaults to 16,000 when blank",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "  " },
+      expected: 16_000,
+    },
+    { name: "reads a whole number", env: { MAINTENANCE_BATCH_KEY_BYTES: "8000" }, expected: 8_000 },
+    { name: "trims the value", env: { MAINTENANCE_BATCH_KEY_BYTES: " 24000 " }, expected: 24_000 },
+  ])("$name", ({ env, expected }) => {
+    expect(maintenanceBatchKeyBytes(env)).toBe(expected);
+  });
+
+  it.each(["0", "-8000", "1.5", "16e3", "0x3e80", "16,000", "eight", "007"])(
+    "refuses %j",
+    (value) => {
+      expect(() => maintenanceBatchKeyBytes({ MAINTENANCE_BATCH_KEY_BYTES: value })).toThrow(
+        "MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes",
+      );
+    },
+  );
+
+  it("refuses a value past the largest safe integer", () => {
+    expect(() =>
+      maintenanceBatchKeyBytes({ MAINTENANCE_BATCH_KEY_BYTES: "9007199254740993" }),
+    ).toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
   });
 });
 

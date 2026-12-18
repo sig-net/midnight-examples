@@ -102,6 +102,70 @@ describe("estimateVaultDeploymentFee", () => {
     ]);
   });
 
+  it.each([
+    { name: "unset", env: {}, expected: [["startDeposit", "addAllowedToken"], ["startWithdraw"]] },
+    {
+      name: "a budget that fits every key",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "30000" },
+      expected: [["startDeposit", "addAllowedToken", "startWithdraw"]],
+    },
+    {
+      name: "a budget below every pair of keys",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "8000" },
+      expected: [["startDeposit"], ["addAllowedToken"], ["startWithdraw"]],
+    },
+  ])("sizes the batches by MAINTENANCE_BATCH_KEY_BYTES: $name", async ({ env, expected }) => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    const build = vi
+      .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
+      .mockReturnValue({ serializedTransaction: Uint8Array.of(1) });
+    await estimateVaultDeploymentFee(
+      {
+        contractAddress: deploy.address,
+        serializedTransaction: transaction.serialize(),
+        deferred: [
+          { circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) },
+          { circuitId: "addAllowedToken", verifierKey: new Uint8Array(4_000) },
+          { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+        ],
+      },
+      "preview",
+      env,
+      (): Promise<bigint> => Promise.resolve(1n),
+    );
+    expect(
+      build.mock.calls.map(([, , , batch]) => batch.map((deferred) => deferred.circuitId)),
+    ).toEqual(expected);
+  });
+
+  it("rejects a malformed MAINTENANCE_BATCH_KEY_BYTES", async () => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    await expect(
+      estimateVaultDeploymentFee(
+        {
+          contractAddress: deploy.address,
+          serializedTransaction: transaction.serialize(),
+          deferred: [{ circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) }],
+        },
+        "preview",
+        { MAINTENANCE_BATCH_KEY_BYTES: "16k" },
+        (): Promise<bigint> => Promise.resolve(1n),
+      ),
+    ).rejects.toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
+  });
+
   it("rejects a transaction without a deployment", async () => {
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -306,6 +370,15 @@ describe("resumeVaultDeploy against a stubbed vault", () => {
       contractAddress: SOME_ADDRESS,
       installed: [],
     });
+  });
+
+  it("refuses a malformed MAINTENANCE_BATCH_KEY_BYTES before it reads the chain", async () => {
+    vi.spyOn(vaultBinding, "assertVaultKeysPresent").mockReturnValue();
+    indexer.provider.mockClear();
+    await expect(resumeVaultDeploy({ ...ENV, MAINTENANCE_BATCH_KEY_BYTES: "16k" })).rejects.toThrow(
+      "MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes",
+    );
+    expect(indexer.provider).not.toHaveBeenCalled();
   });
 
   it("refuses a module that expects no verifier keys instead of calling the vault whole", async () => {

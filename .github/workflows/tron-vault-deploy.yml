@@ -106,6 +106,13 @@
 #     network's known router (Nile, mainnet) is pinned, and a set value that
 #     differs from it is refused. Elsewhere this value, else none is pinned
 #   - example: TFkswj6rUfK3cQtFGzungCkNXxD2UCpEVD (base58, or 20-byte hex)
+# - MAINTENANCE_BATCH_KEY_BYTES (optional)
+#   - the verifier-key bytes one maintenance add carries. Unset, 16000: a
+#     third of the 50,000 bytes a block may write under every network's
+#     genesis ledger parameters. Set it lower if the network's live limit is
+#     lower: an add over that limit fails its fee estimate, before the deploy
+#     submits anything
+#   - example: 8000
 # - MIDNIGHT_NODE_URL / MIDNIGHT_NODE_INDEXER_URL (optional)
 #   - endpoint overrides, defaulting to the SDK's per-network endpoints
 #   - example: https://rpc.preview.midnight.network
@@ -249,6 +256,7 @@ jobs:
           MAINTENANCE_SIGNING_KEY: ${{ secrets.MAINTENANCE_SIGNING_KEY }}
           TRON_RPC_URL: ${{ secrets.TRON_RPC_URL }}
           # A blank variable reads as unset, so every optional one falls through to its default.
+          MAINTENANCE_BATCH_KEY_BYTES: ${{ vars.MAINTENANCE_BATCH_KEY_BYTES }}
           MIDNIGHT_SIGNER_CONTRACT_ADDRESS: ${{ vars.MIDNIGHT_SIGNER_CONTRACT_ADDRESS }}
           MPC_SECP256K1_PUBKEY: ${{ vars.MPC_SECP256K1_PUBKEY }}
           TRON_START_HEIGHT: ${{ vars.TRON_START_HEIGHT }}
