@@ -7,7 +7,7 @@
 // from its own package, and the provider set + compiled-contract binding from
 // the example's deploy package, which its deploy flows build on too.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
+import { findDeployedContract } from "@midnightntwrk/midnight-js/contracts";
 import {
   MpcOutputCacheReader,
   signetEventSourceFromIndexer,

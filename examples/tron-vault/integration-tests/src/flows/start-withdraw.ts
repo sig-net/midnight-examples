@@ -1,4 +1,4 @@
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import { hexToBytes, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
 import {
   feeRecipientEncryptionMapping,

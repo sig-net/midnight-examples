@@ -8,8 +8,8 @@
 
 import { readFileSync } from "node:fs";
 
-import { ProviderFailedError, TxFailedError } from "@midnight-ntwrk/midnight-js/contracts";
-import { CompiledContract } from "@midnight-ntwrk/midnight-js/protocol/v9";
+import { ProviderFailedError, TxFailedError } from "@midnightntwrk/midnight-js/contracts";
+import { CompiledContract } from "@midnightntwrk/midnight-js/protocol/v9";
 import {
   createLedger9MidnightProvider,
   createLedger9WalletProvider,
@@ -24,7 +24,7 @@ import {
   SerializedZswapChainState,
   SucceedEntirely,
   type TxStatus,
-} from "@midnight-ntwrk/midnight-js/types";
+} from "@midnightntwrk/midnight-js/types";
 import {
   ContractCall,
   ContractState as LedgerContractState,
@@ -35,7 +35,7 @@ import {
   Transaction,
   type UnprovenTransaction,
   ZswapChainState,
-} from "@midnight-ntwrk/midnight-js-protocol/v9";
+} from "@midnightntwrk/midnight-js-protocol/v9";
 import { ContractState } from "@midnightntwrk/onchain-runtime-v4";
 import { bytesToHex, OutputKind, respondBidirectionalEventToCircuitInput } from "@sig-net/midnight";
 import { attestRespondBidirectional } from "@sig-net/midnight/testing";

@@ -8,12 +8,12 @@
 // `process.env`, so one caller can deploy under an environment it composed.
 
 import { NodeContext } from "@effect/platform-node";
-import type { Contract } from "@midnight-ntwrk/compact-js/effect";
-import { CompiledContract, ContractExecutable } from "@midnight-ntwrk/compact-js/effect";
-import { ZKFileConfiguration } from "@midnight-ntwrk/compact-js-node/effect";
-import * as CoinPublicKey from "@midnight-ntwrk/platform-js/effect/CoinPublicKey";
-import * as Configuration from "@midnight-ntwrk/platform-js/effect/Configuration";
-import * as SigningKey from "@midnight-ntwrk/platform-js/effect/SigningKey";
+import type { Contract } from "@midnightntwrk/compact-js/effect";
+import { CompiledContract, ContractExecutable } from "@midnightntwrk/compact-js/effect";
+import { ZKFileConfiguration } from "@midnightntwrk/compact-js-node/effect";
+import * as CoinPublicKey from "@midnightntwrk/platform-js/effect/CoinPublicKey";
+import * as Configuration from "@midnightntwrk/platform-js/effect/Configuration";
+import * as SigningKey from "@midnightntwrk/platform-js/effect/SigningKey";
 import * as ledger from "@midnightntwrk/ledger-v9";
 import {
   type DeployTransaction,

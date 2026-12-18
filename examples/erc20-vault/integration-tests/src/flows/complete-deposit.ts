@@ -4,8 +4,8 @@
 // cannot be linked back to the request, and the recipient wallet when the caller
 // names one.
 
-import { type CoinPublicKey, encodeCoinPublicKey } from "@midnight-ntwrk/compact-runtime";
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+import { type CoinPublicKey, encodeCoinPublicKey } from "@midnightntwrk/compact-runtime-v1";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
 import type { EncPublicKey } from "@sig-net/midnight-contract-deploy";
 import {

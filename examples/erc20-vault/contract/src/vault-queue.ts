@@ -3,21 +3,21 @@ import {
   createUnprovenCallTx,
   submitTx,
   TxFailedError,
-} from "@midnight-ntwrk/midnight-js/contracts";
+} from "@midnightntwrk/midnight-js/contracts";
 import {
   encodeContractKeyLocation,
   FailFallible,
   hashVerifierKey,
   LedgerTransaction,
   SucceedEntirely,
-} from "@midnight-ntwrk/midnight-js/types";
+} from "@midnightntwrk/midnight-js/types";
 import {
   communicationCommitmentRandomness,
   ContractCallPrototype,
   ContractState,
   Intent,
   Transaction,
-} from "@midnight-ntwrk/midnight-js-protocol/v9";
+} from "@midnightntwrk/midnight-js-protocol/v9";
 import { bytesToHex } from "@sig-net/midnight";
 
 import {

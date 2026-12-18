@@ -1,4 +1,4 @@
-import type { CircuitResults, EncodedShieldedCoinInfo } from "@midnight-ntwrk/compact-runtime";
+import type { CircuitResults, EncodedShieldedCoinInfo } from "@midnightntwrk/compact-runtime-v1";
 import { describe, expect, it } from "vitest";
 
 import {

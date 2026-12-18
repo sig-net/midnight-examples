@@ -7,7 +7,7 @@
 // request id is recomputed off-chain with the library's TS twin of the request-id
 // circuit and asserted against the ledger map index before it is returned. The settle
 // side lives in complete-withdraw.ts.
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import {
   calculateRequestId,
   evmAddressAbiWord,

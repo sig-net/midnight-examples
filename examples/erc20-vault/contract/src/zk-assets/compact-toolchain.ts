@@ -15,7 +15,7 @@ import { join } from "node:path";
  * the workspace's toolchain pin, which moves together with the workflows'
  * launcher and compiler URLs and the README's prerequisites table.
  */
-export const COMPACT_COMPILER_VERSION = "0.36.0";
+export const COMPACT_COMPILER_VERSION = "0.38.0-rc.1";
 
 /** The launcher's own release, named in the fix printed when the compiler is missing. */
 export const COMPACT_LAUNCHER_VERSION = "compact-v0.5.3";
@@ -119,7 +119,7 @@ export function runCompactCompile(
 }
 
 /**
- * The release string the pinned compiler reports, e.g. `0.36.0`.
+ * The release string the pinned compiler reports, e.g. `0.38.0-rc.1`.
  *
  * @param env - The environment the launcher runs under.
  * @returns The release `compact compile +<pin> --version` names.
@@ -145,7 +145,7 @@ export async function reportedCompilerVersion(
 /**
  * The release in the compiler's `--version` output: the first token of its
  * last line, which a build may follow with its commit and date, as in
- * `0.36.0 (b5d9e4dfc 2026-11-03)`. A manifest's `compiler-version` records
+ * `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. A manifest's `compiler-version` records
  * the release alone.
  *
  * @param versionOutput - The captured stdout of `compact compile +<pin> --version`.

@@ -6,7 +6,7 @@
 // The circuit gates the call on the deployer identity sealed at deploy time,
 // which is what stops anyone else pointing a fresh vault at their own address.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   deriveMidnightResponseKey,
   formatSecp256k1PublicKey,
