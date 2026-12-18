@@ -1,7 +1,8 @@
 // The simulator harness the vault's tests share: a vault deployed against a Signet signer
-// the runtime serves for the send circuit's cross-contract call, the fixtures every test
-// initialises it with and those several test files share, the queue steps between a start
-// and a complete, and readers of the coins a call makes.
+// the runtime serves for the start circuits' cross-contract call, the fixtures every test
+// initialises it with and those several test files share, the attestation between a start
+// and a complete, the landing of one call on the state another left, and readers of the coins
+// a call makes.
 
 import { readFileSync } from "node:fs";
 
@@ -14,6 +15,7 @@ import {
   rawTokenType,
   sampleContractAddress,
 } from "@midnightntwrk/compact-runtime-v1";
+import * as ledgerV9 from "@midnightntwrk/ledger-v9";
 import {
   type ChargedState,
   ContractOperation,
@@ -36,8 +38,6 @@ import {
   Contract,
   createVaultPrivateState,
   type DepositRequest,
-  type FlushItems,
-  flushSlots,
   ledger,
   pureCircuits,
   type RedeemRequest,
@@ -157,60 +157,90 @@ export const stateOf = (ctx: VaultContext): ChargedState =>
 export const ledgerOf = (ctx: VaultContext): VaultLedgerState => ledger(stateOf(ctx));
 
 /**
- * Apply the vault's public transcript of `run` to `state`, as the ledger applies a landed
- * transaction's, so a call can be replayed on a state other than the one it was built on.
+ * Land the vault call of `run` on `state`, as the ledger lands a transaction built on another
+ * state: it re-runs the call's public transcript, which fails when a value it read differs.
  *
- * @param state - The ledger state to apply it to.
+ * @param state - The ledger state the call lands on.
  * @param run - The results of a vault circuit call.
- * @returns `applied`, or `REJECTED: ` followed by the ledger's message.
- * @throws When `run` made no vault call.
+ * @returns The ledger state after the call.
+ * @throws When `run` made no vault call, or with the ledger's message when the call does not
+ *   land on `state`.
  */
-export function replay(state: ChargedState, run: { context: VaultContext }): string {
+export function landAfter(state: ChargedState, run: { context: VaultContext }): ChargedState {
+  const call = vaultCall(run);
+  const query = new QueryContext(state, VAULT_ADDRESS);
+  query.block = call.initialQueryContext.block;
+  return query.runTranscript(
+    {
+      gas: {
+        readTime: 10n ** 15n,
+        computeTime: 10n ** 15n,
+        bytesWritten: 10n ** 12n,
+        bytesDeleted: 0n,
+      },
+      effects: call.finalQueryContext.effects,
+      program: call.publicTranscript,
+    },
+    CostModel.initialCostModel(),
+  ).state;
+}
+
+/** The message {@link landAfter} throws when a value the call read differs: a lost race. */
+export const READ_CONFLICT = /mismatch between expected /;
+
+/**
+ * Whether the vault call of `run` lands on `landsOn` within the gas it declares, which is fixed
+ * by measuring its transcript against `builtOn`, the state it was built on, as midnight-js
+ * partitions every call.
+ *
+ * @param builtOn - The ledger state the call was built on.
+ * @param landsOn - The ledger state the call lands on.
+ * @param run - The results of a vault circuit call.
+ * @returns Whether it lands within its declared gas.
+ * @throws When `run` made no vault call, or its partition holds no transcript.
+ */
+export function landsWithinDeclaredGas(
+  builtOn: ChargedState,
+  landsOn: ChargedState,
+  run: { context: VaultContext },
+): boolean {
+  const toLedger = (state: ChargedState): ledgerV9.QueryContext =>
+    new ledgerV9.QueryContext(
+      new ledgerV9.ChargedState(ledgerV9.StateValue.decode(state.state.encode())),
+      VAULT_ADDRESS,
+    );
+  const partitioned = ledgerV9.partitionTranscripts(
+    [new ledgerV9.PreTranscript(toLedger(builtOn), vaultCall(run).publicTranscript)],
+    ledgerV9.LedgerParameters.initialParameters(),
+  );
+  const transcripts: ledgerV9.Transcript<ledgerV9.AlignedValue>[] = [];
+  for (const transcript of partitioned.at(0) ?? []) {
+    if (transcript !== undefined) transcripts.push(transcript);
+  }
+  if (transcripts.length === 0) throw new Error("the partition holds no transcript to land");
+  let query = toLedger(landsOn);
+  for (const transcript of transcripts) {
+    try {
+      query = query.runTranscript(transcript, ledgerV9.CostModel.initialCostModel());
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The last call the run made to the vault: a threaded context also traces the calls before
+// it, and a start's trace holds its call to the Signet signer.
+function vaultCall(run: { context: VaultContext }): VaultContext["callProofDataTrace"][number] {
   const call = run.context.callProofDataTrace
     .filter((traced) => traced.contractAddress === VAULT_ADDRESS)
     .at(-1);
-  const gas = run.context.gasCosts[VAULT_ADDRESS];
-  if (!call || !gas) throw new Error("expected a vault call in the run");
-  const query = new QueryContext(state, VAULT_ADDRESS);
-  query.block = call.initialQueryContext.block;
-  try {
-    query.runTranscript(
-      {
-        // The running cost sums every call the context threaded, and the ledger refuses a
-        // transcript claiming more deleted bytes than it deletes as out of gas budget.
-        gas: { ...gas, bytesDeleted: 0n },
-        effects: call.finalQueryContext.effects,
-        program: call.publicTranscript,
-      },
-      CostModel.initialCostModel(),
-    );
-    return "applied";
-  } catch (e) {
-    return `REJECTED: ${e instanceof Error ? e.message : String(e)}`;
-  }
-}
-
-/** How {@link replay} reports a transcript whose read the state contradicts: a lost race. */
-export const READ_CONFLICT = /^REJECTED: mismatch between expected /;
-
-/**
- * Run `flushQueue` over `items`.
- *
- * @param contract - The vault.
- * @param ctx - The context to flush in.
- * @param items - The request and attestation ids to move.
- * @returns The context the flush left.
- */
-export async function flush(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  items: FlushItems,
-): Promise<VaultContext> {
-  return (await contract.circuits.flushQueue(ctx, flushSlots(items))).context;
+  if (!call) throw new Error("expected a vault call in the run");
+  return call;
 }
 
 /**
- * An attestation {@link MPC_RESPONSE_SECRET} signs, in the shape `queueAttestation` takes.
+ * An attestation {@link MPC_RESPONSE_SECRET} signs, in the shape `recordAttestation` takes.
  *
  * @param requestId - The request it settles.
  * @param outputKind - The verdict.
@@ -233,23 +263,22 @@ export function respond(
 }
 
 /**
- * Queue `attestation` and flush it, so a complete circuit can settle its request.
+ * Record `attestation`, so a complete circuit can settle its request.
  *
  * @param contract - The vault.
- * @param ctx - A context in which the request is sent.
- * @param attestation - The attestation to queue.
- * @returns The context the flush left.
+ * @param ctx - A context in which the request is open.
+ * @param attestation - The attestation to record.
+ * @returns The context `recordAttestation` left.
  */
 export async function attest(
   contract: Contract<VaultPrivateState>,
   ctx: VaultContext,
   attestation: RespondBidirectionalEvent,
 ): Promise<VaultContext> {
-  const queued = (await contract.circuits.queueAttestation(ctx, attestation)).context;
-  return flush(contract, queued, { requestIds: [], attestationIds: [attestation.requestId] });
+  return (await contract.circuits.recordAttestation(ctx, attestation)).context;
 }
 
-/** The vault's request actions, each with its own start, send and complete circuit. */
+/** The vault's request actions, each with its own start and complete circuit. */
 export enum Action {
   Deposit = "Deposit",
   Withdraw = "Withdraw",
@@ -282,11 +311,11 @@ export async function deployPairVault(): Promise<{
 }
 
 /**
- * {@link deployPairVault} with the swap router set, holding one flushed request of each action.
+ * {@link deployPairVault} with the swap router set, holding one open request of each action.
  *
- * @returns The contract, the context the flush left, and each action's request id.
+ * @returns The contract, the context the last start left, and each action's request id.
  */
-export async function flushedRequestOfEveryAction(): Promise<{
+export async function openRequestOfEveryAction(): Promise<{
   contract: Contract<VaultPrivateState>;
   ctx: VaultContext;
   requestIds: Record<Action, Uint8Array>;
@@ -328,11 +357,7 @@ export async function flushedRequestOfEveryAction(): Promise<{
     [Action.Supply]: supply.result,
     [Action.Redeem]: redeem.result,
   };
-  const flushed = await flush(contract, redeem.context, {
-    requestIds: Object.values(requestIds),
-    attestationIds: [],
-  });
-  return { contract, ctx: flushed, requestIds };
+  return { contract, ctx: redeem.context, requestIds };
 }
 
 /**
@@ -463,7 +488,7 @@ export const MPC_RESPONSE_SECRET = bytes(32, 0x42);
 export const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 /** The MPC key version `initialise` stores. */
 export const MPC_KEY_VERSION = 2n;
-/** The Tron height `initialise` sets `lastSeen` to. */
+/** The Tron height `initialise` raises `lastSeen`'s counter to. */
 export const TRON_START_HEIGHT = 5_000n;
 /** The vault's own Tron account, a deposit's transfer recipient. */
 export const VAULT_TRON = bytes(20, 0xee);
@@ -577,15 +602,16 @@ export const PAIR_REDEEM_COIN: EncodedShieldedCoinInfo = {
   color: colourOf(pureCircuits.coinColour(PAIR_SHARE_TOKEN, UNSHIFTED)),
   value: AMOUNT + TOKEN_FEES.redeem,
 };
-// The swap in the vault flushedRequestOfEveryAction builds, selling TRC20 for the underlying.
-const SWAP: SwapRequest = {
+/** A swap selling {@link TRC20} for {@link PAIR_UNDERLYING}, {@link AMOUNT} each way. */
+export const SWAP: SwapRequest = {
   tokenIn: TRC20,
   tokenOut: PAIR_UNDERLYING,
   poolFee: 3_000n,
   amountOut: AMOUNT,
   amountInMaximum: AMOUNT,
 };
-const SWAP_COIN: EncodedShieldedCoinInfo = {
+/** The coin a {@link SWAP} burns: its maximum input and the swap fee of {@link TOKEN_FEES}. */
+export const SWAP_COIN: EncodedShieldedCoinInfo = {
   nonce: bytes(32, 0x0f),
   color: TRC20_COLOUR,
   value: AMOUNT + TOKEN_FEES.swap,
