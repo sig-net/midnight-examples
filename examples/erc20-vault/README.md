@@ -771,13 +771,14 @@ What does NOT happen automatically on a real chain, by design:
 Point the Midnight side at a deployed network the SDK publishes values for
 (Preview) and drop the fakenet: the real Signature Network MPC
 listens to the signet signer the SDK publishes for that network, and signs
-and attests the requests it admits from any vault sealed to it. The vault settles
-an attestation only over the whole Midnight-serialised output, two version
-bytes included, which the fakenet (the image pinned in
-[Docker Compose](../../docker-compose.yaml)) attests and the MPC on Preview and
-Preprod does not yet, so this path ends at the first settle until that MPC
-attests the same bytes. No vault address is recorded for either network. The
-minimal `.env`, with Preview as the example network, is:
+and attests the requests it admits. Each settle of this vault checks the
+attested output as the whole Midnight-serialised value: two version bytes,
+then the fields, and the two version bytes alone for a call with no return
+value. Those settles are tested against the fakenet 0.48.0 (the image pinned
+in [Docker Compose](../../docker-compose.yaml)). The deployed MPC has not been
+run against this output serialisation, and no vault address is recorded for
+Preview or Preprod. The minimal `.env`, with Preview as the example network,
+is:
 
 ```sh
 NETWORK_ID=preview         # any deployed network the SDK publishes values for
