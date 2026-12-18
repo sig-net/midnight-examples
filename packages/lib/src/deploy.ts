@@ -11,10 +11,10 @@ import { NodeContext } from "@effect/platform-node";
 import type { Contract } from "@midnightntwrk/compact-js/effect";
 import { CompiledContract, ContractExecutable } from "@midnightntwrk/compact-js/effect";
 import { ZKFileConfiguration } from "@midnightntwrk/compact-js-node/effect";
+import * as ledger from "@midnightntwrk/ledger-v9";
 import * as CoinPublicKey from "@midnightntwrk/platform-js/effect/CoinPublicKey";
 import * as Configuration from "@midnightntwrk/platform-js/effect/Configuration";
 import * as SigningKey from "@midnightntwrk/platform-js/effect/SigningKey";
-import * as ledger from "@midnightntwrk/ledger-v9";
 import {
   type DeployTransaction,
   envOrUndefined,

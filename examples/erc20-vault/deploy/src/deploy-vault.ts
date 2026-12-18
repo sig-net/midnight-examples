@@ -12,12 +12,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import * as ledger from "@midnightntwrk/ledger-v9";
 import { computeSha256Hex } from "@midnightntwrk/midnight-js/utils";
 import {
   type IndexerPublicDataProvider,
   indexerPublicDataProvider,
 } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
-import * as ledger from "@midnightntwrk/ledger-v9";
 import { contractAddressFromHex, redactUrlToOrigin } from "@sig-net/midnight";
 import {
   ensureFeeReady,
