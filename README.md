@@ -23,6 +23,7 @@ The examples demonstrate how to integrate using the following packages:
 - Start by reading the [Sign Bidirectional Protocol Flow](#sign-bidirectional-protocol-flow) to understand the fundamentals of the cross chain protocol.
 - Then go through the [Integrator Guide](#integrator-guide) to see how to wire your own applications with Sig Network to make cross chain calls.
 - Or jump straight into complete [Examples](#examples) to see applications of the protocol.
+- Read [DECISIONS.md](DECISIONS.md) for the decisions behind the request machinery of both vaults, and why each was made.
 
 If you are looking for the parts of the Sig Network stack that these examples are built upon, visit:
 - [Midnight Integration Protocol and SDK Repository](https://github.com/sig-net/midnight-integration)
@@ -74,7 +75,7 @@ steps and 5 per-request runtime steps.
 Setup entails:
 1. Installing `@sig-net/midnight` into your project.
 2. Importing the Signet Compact module into your contract.
-3. Declaring the required protocol state in your ledger: the `SignBidirectionalEventMapV1` your requests live in, the `SignetSigner` reference your circuits invoke via cross contract call to notify the MPC of requests, the `mpcResponseKey` your circuits verify attestations against, and the highest target-chain height the contract has accepted (`lastSeen`) together with the height recorded for each request when it is made.
+3. Declaring the required protocol state in your ledger: the `SignBidirectionalEventMapV1` your requests live in, the `SignetSigner` reference your circuits invoke via cross contract call to notify the MPC of requests, the `mpcResponseKey` your circuits verify attestations against, and `lastSeen`, a `NumberedSet` whose counter is the highest target-chain height the contract has accepted and which numbers each request with that height when the MPC is asked to sign it, so that an attestation from a block at or below a request's number is recognised as stale.
 4. Setting the contract's own `mpcResponseKey` with an initialisation circuit call after deploy (its derivation takes the contract's address as input, which exists only once the contract is deployed).
 
 At runtime you integrate the [Sign Bidirectional Protocol Flow above](#sign-bidirectional-protocol-flow):
@@ -194,8 +195,11 @@ With an example's stack running, its e2e suite runs from the root:
 docker compose --profile evm up -d                     # Midnight plus the local EVM chain
 # The first run's setup pipeline generates the vault's zk proving keys itself
 # (~10 min), so there is no need to run 'yarn compile:erc20-vault:zk' first.
-yarn test:erc20-vault:e2e                              # every spec in the suite
+yarn test:erc20-vault:e2e                              # every spec in the suite but the race
 yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts  # one spec file
+# The race spec runs by hand alone, after happy-day (about 50 min): CI and
+# 'yarn test:erc20-vault:e2e' leave it out.
+yarn test:erc20-vault:e2e:race                         # happy-day, then the race
 
 # --- The tron-vault example ---
 docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
