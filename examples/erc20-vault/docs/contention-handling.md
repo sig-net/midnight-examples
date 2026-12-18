@@ -379,7 +379,8 @@ is:
   both of each pair to land, so it fails at its attestation race. The
   simulator's table is therefore no proof of what a node accepts.
 
-No flow resubmits a refused transaction: the client builds it again.
+A flow raises a refused transaction as an error, and the caller must build and
+submit it again against the new state.
 
 The race spec is not in CI and not in `yarn test:erc20-vault:e2e`. It runs by
 hand on a local stack, after the happy-day spec that initialises the vault:

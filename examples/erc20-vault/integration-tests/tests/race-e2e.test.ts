@@ -13,7 +13,8 @@
 // second raced `recordAttestation` at pre-dispatch ("ran out of gas budget"), so the spec fails
 // at its attestation race.
 //
-// It runs by hand only, `yarn test:e2e:race` after happy-day, since `test:e2e` excludes it.
+// It runs by hand only: `yarn test:e2e:race` runs happy-day and then this file, and `test:e2e`
+// excludes it.
 //
 // Load limits: two submitting wallets, each with at most one transaction unconfirmed at a time.
 // Node error 170 (InvalidDustSpendProof) has left a loaded local stack rejecting every later
