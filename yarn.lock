@@ -2125,6 +2125,7 @@ __metadata:
   resolution: "@sig-net/midnight-examples-test-harness@workspace:packages/test-harness"
   dependencies:
     "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
     "@sig-net/midnight": "npm:0.28.0-rc.0"
     "@sig-net/midnight-contract-deploy": "npm:0.28.0-rc.0"
     "@sig-net/midnight-examples-lib": "workspace:*"
