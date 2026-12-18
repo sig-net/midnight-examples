@@ -1,5 +1,9 @@
 import { OutputKind, requestIdHex } from "@sig-net/midnight";
-import { readVaultLedger, vaultTokenConfig } from "@sig-net/midnight-examples-tron-vault-contract";
+import {
+  pureCircuits,
+  readVaultLedger,
+  vaultTokenConfig,
+} from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
@@ -40,7 +44,7 @@ export async function completeSupply(
   await queueAndFlushAttestation(context, outcome);
   const result = await context.vault.callTx.completeSupply(
     outcome.event.requestId,
-    completeOutput(outcome, 32),
+    completeOutput(outcome, pureCircuits.supplyOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
   );
   console.log(`completeSupply settled in tx ${result.public.txId}`);
