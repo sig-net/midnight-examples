@@ -459,11 +459,8 @@ export circuit recordAttestation(respondBidirectionalEvent: RespondBidirectional
   const requestId = attestation.requestId;
   assert(lastSeen.member(requestId), "Request not sent");
   assert(!attestations.member(requestId), "Attestation already recorded");
-  // A stale attestation, at or below the request's number, is recorded unviable whatever kind
-  // it was signed with. A request's transaction is signed only after its start lands, so it
-  // lands above that number, and a stale answer can only be an unviable boundary for a start
-  // after the window closed or a transaction an earlier identical request already settled:
-  // either way this request moved nothing.
+  // An attestation at or below the request's number cannot be of this request's transaction,
+  // which is signed only after its start lands, so it is recorded unviable whatever its kind.
   attestations.insert(requestId, AttestationRecord {
     blockHeight: attestation.blockHeight,
     outputKind: attestation.blockHeight > lastSeen.lookup(requestId)
