@@ -2037,6 +2037,7 @@ __metadata:
   resolution: "@sig-net/midnight-examples-erc20-vault-contract@workspace:examples/erc20-vault/contract"
   dependencies:
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
     "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
     "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
     "@midnightntwrk/onchain-runtime-v4": "npm:4.0.2"
@@ -2141,6 +2142,7 @@ __metadata:
   resolution: "@sig-net/midnight-examples-tron-vault-contract@workspace:examples/tron-vault/contract"
   dependencies:
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
     "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
     "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
     "@midnightntwrk/onchain-runtime-v4": "npm:4.0.2"
