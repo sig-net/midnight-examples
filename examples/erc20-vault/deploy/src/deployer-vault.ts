@@ -5,8 +5,7 @@
 // (`VAULT_DEPLOYER_SECRET_KEY`, falling back to the `DEPLOYER_SEED` bytes), so
 // the caller and the commitment sealed at deploy agree by construction.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   ensureFeeReady,
   envOrUndefined,
@@ -15,18 +14,15 @@ import {
   parseIdentitySecretKey,
   WalletRegistry,
 } from "@sig-net/midnight-contract-deploy";
-import {
-  createVaultPrivateState,
-  type DeployedVaultContract,
-  VAULT_PRIVATE_STATE_ID,
-} from "@sig-net/midnight-examples-erc20-vault-contract";
+import type { DeployedVaultContract } from "@sig-net/midnight-examples-erc20-vault-contract";
 
 import {
   announceDeployerRun,
   logDeployerBalance,
   type VaultRunSettings,
 } from "./deployer-run-report.ts";
-import { assertVaultKeysPresent, vaultCompiledContract } from "./vault-contract-binding.ts";
+import { joinVault } from "./join-vault.ts";
+import { assertVaultKeysPresent } from "./vault-contract-binding.ts";
 import { buildVaultProviders } from "./vault-providers.ts";
 
 /**
@@ -118,12 +114,7 @@ export async function withDeployerVault<T>(
       getFaucetUrl(env, nodeConfig.networkId),
     );
     const providers = buildVaultProviders(facade, keys, nodeConfig);
-    const vault = await findDeployedContract(providers, {
-      contractAddress: vaultContractAddress,
-      compiledContract: vaultCompiledContract,
-      privateStateId: VAULT_PRIVATE_STATE_ID,
-      initialPrivateState: createVaultPrivateState(secretKey),
-    });
+    const vault = await joinVault(providers, vaultContractAddress, secretKey);
     return await action(vault, providers.publicDataProvider);
   } finally {
     if (wallets === undefined) await registry.close();

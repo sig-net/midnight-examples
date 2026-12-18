@@ -1,10 +1,11 @@
 // The vault account's two approvals, as approve-e2e runs them and the arrange specs replay
-// one of them: the start that queues and sends each, and the allowance each grants.
+// one of them: the start and send of each, and the allowance each grants.
 import { bytesToHex, type RequestIdHex } from "@sig-net/midnight";
 import type { VaultLedgerState } from "@sig-net/midnight-examples-erc20-vault-contract";
 import type { ContractReadMethod } from "@sig-net/midnight-examples-test-harness";
 import { ethers } from "ethers";
 
+import { sendApprove } from "./flows/send-approve.ts";
 import { startApproveRouter, startApproveStata } from "./flows/start-approve.ts";
 import type { VaultContext } from "./vault-context.ts";
 
@@ -23,7 +24,7 @@ export interface ApprovalStage {
   /** The env variable that resumes this approval's open request. */
   readonly resumeVariable: string;
   /**
-   * Start, flush and send the approval, returning its request id.
+   * Start the approval and send it, returning its request id.
    *
    * @param context - The flow context.
    * @returns The request id as 64-char lowercase hex.
@@ -43,7 +44,8 @@ export interface ApprovalStage {
 export const ROUTER_APPROVAL: ApprovalStage = {
   name: "router approval",
   resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
-  start: (context) => startApproveRouter(context, { erc20Address: context.erc20Address }),
+  start: async (context) =>
+    sendApprove(context, await startApproveRouter(context, { erc20Address: context.erc20Address })),
   allowance: (context, state) => ({
     token: context.erc20Address,
     spender: `0x${bytesToHex(state.uniswapRouter)}`,
@@ -54,7 +56,7 @@ export const ROUTER_APPROVAL: ApprovalStage = {
 export const STATA_APPROVAL: ApprovalStage = {
   name: "stata approval",
   resumeVariable: "APPROVE_STATA_REQUEST_ID",
-  start: (context) => startApproveStata(context),
+  start: async (context) => sendApprove(context, await startApproveStata(context)),
   allowance: (_context, state) => ({
     token: `0x${bytesToHex(state.stataUnderlying)}`,
     spender: `0x${bytesToHex(state.stataToken)}`,

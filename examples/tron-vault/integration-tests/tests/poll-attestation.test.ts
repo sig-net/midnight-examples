@@ -7,8 +7,8 @@ import { attestedCallSucceeded, ExpectedOutput } from "../src/flows/poll-attesta
 
 const USDT = new Uint8Array(20).fill(0xaa);
 const OTHER_TOKEN = new Uint8Array(20).fill(0xbb);
-const RETURNED_TRUE = Uint8Array.of(1);
-const RETURNED_FALSE = Uint8Array.of(0);
+const RETURNED_TRUE = Uint8Array.of(0, 0, 1);
+const RETURNED_FALSE = Uint8Array.of(0, 0, 0);
 const EMPTY = new Uint8Array(0);
 
 interface Case {
@@ -81,7 +81,7 @@ const CASES: readonly Case[] = [
     name: "an executed uint256",
     expected: ExpectedOutput.Uint256,
     outputKind: OutputKind.executed,
-    serializedOutput: new Uint8Array(32).fill(1),
+    serializedOutput: Uint8Array.of(0, 0, ...new Uint8Array(32).fill(1)),
     token: OTHER_TOKEN,
     succeeded: true,
   },

@@ -74,17 +74,35 @@ export interface StartedInWindow<T> {
 }
 
 /**
+ * The uint256 an executed call returned, read from its attested output.
+ *
+ * @param serializedOutput - The attested output: the two version bytes, then the uint256 as 32
+ *   little-endian bytes.
+ * @returns The returned value.
+ * @throws {Error} If the output is not 34 bytes long.
+ */
+export function attestedUint256(serializedOutput: Uint8Array): bigint {
+  if (serializedOutput.length !== 34) {
+    throw new Error(
+      `an attested uint256 is 34 bytes long, got ${String(serializedOutput.length)} bytes`,
+    );
+  }
+  return bytesToBigint(serializedOutput.subarray(2));
+}
+
+/**
  * The coin units an executed supply or redeem mints: the attested uint256 floored to coin
  * units by the contract's `unitsOfBaseFloor`, given the quotient its `unitsOfBase` witness
  * computes.
  *
- * @param serializedOutput - The attested output: a uint256 as 32 little-endian bytes.
+ * @param serializedOutput - The attested output of a uint256, as {@link attestedUint256} reads it.
  * @param factor - The minted token's factor.
  * @returns The coin units the complete circuit mints.
- * @throws {Error} If the quotient exceeds Uint<64>, which the complete circuit refuses too.
+ * @throws {Error} If the output is not an attested uint256, or the quotient exceeds Uint<64>,
+ *   which the complete circuit refuses too.
  */
 export function attestedUnits(serializedOutput: Uint8Array, factor: bigint): bigint {
-  const base = bytesToBigint(serializedOutput);
+  const base = attestedUint256(serializedOutput);
   return pureCircuits.unitsOfBaseFloor(base, factor, base / factor);
 }
 
@@ -93,20 +111,20 @@ export function attestedUnits(serializedOutput: Uint8Array, factor: bigint): big
  * `amountInMaximum·factor` less the attested amount spent, floored to coin units as
  * `completeSwap` floors it.
  *
- * @param serializedOutput - The attested amount spent: a uint256 in `tokenIn` base units, as
- *   32 little-endian bytes.
+ * @param serializedOutput - The attested amount spent in `tokenIn` base units, as
+ *   {@link attestedUint256} reads it.
  * @param amountInMaximum - The swap's maximum input, in `tokenIn` coin units.
  * @param factor - `tokenIn`'s factor.
  * @returns The coin units of `tokenIn` the complete circuit mints as change.
- * @throws {Error} If the amount spent exceeds the maximum, which the complete circuit refuses
- *   too.
+ * @throws {Error} If the output is not an attested uint256, or the amount spent exceeds the
+ *   maximum, which the complete circuit refuses too.
  */
 export function swapChangeUnits(
   serializedOutput: Uint8Array,
   amountInMaximum: bigint,
   factor: bigint,
 ): bigint {
-  const spent = bytesToBigint(serializedOutput);
+  const spent = attestedUint256(serializedOutput);
   const maximum = amountInMaximum * factor;
   if (spent > maximum) {
     throw new Error(

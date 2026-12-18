@@ -9,7 +9,7 @@
 // transferred balance.
 //
 // Wallet B is a real SPENDING wallet (unlike the claimant-not-caller flow's
-// receive-only recipient): it pays its withdraw's start, flushes, queue and
+// receive-only recipient): it pays its withdraw's start, send, attestation and
 // complete in DUST, so its seed is the `bearer` role wallet the setup resolves
 // and funds from root (BEARER_SEED, generated, persisted to .env and topped up
 // with dust-registered NIGHT like every role wallet, see the harness's
@@ -27,7 +27,7 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
-import { ProviderFailedError } from "@midnight-ntwrk/midnight-js/contracts";
+import { ProviderFailedError } from "@midnightntwrk/midnight-js/contracts";
 import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
 import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import {
@@ -56,6 +56,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
@@ -342,14 +343,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         ).toBe(0n);
 
         const context = await session.vaultContext();
-        const readQueuedRequests = async () =>
+        const readStartedRequests = async () =>
           (
             await readVaultLedger(
               context.providers.publicDataProvider,
               context.vaultContractAddress,
             )
-          ).inputRequestBuffer.size();
-        const queuedBefore = await readQueuedRequests();
+          ).startedRequests.size();
+        const startedBefore = await readStartedRequests();
 
         // The `startWithdraw` circuit demands a surrendered coin of the full
         // amount. A's wallet holds none of the colour, so balancing cannot fund
@@ -369,11 +370,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           }),
         ).rejects.toThrow(/[Ii]nsufficient funds/);
 
-        // Client-side death leaves no trace: the input request buffer is unchanged.
+        // Client-side death leaves no trace: the started requests are unchanged.
         expect(
-          await readQueuedRequests(),
-          "the failed withdraw must not queue a request on the ledger",
-        ).toBe(queuedBefore);
+          await readStartedRequests(),
+          "the failed withdraw must not start a request on the ledger",
+        ).toBe(startedBefore);
 
         banner([
           "Wallet A can no longer withdraw: its shielded vault-token balance is 0,",
@@ -403,12 +404,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const context = await bearerSession.vaultContext();
 
         // The withdraw tx sender is the VAULT's derived EVM account, at the
-        // nonce the flush assigns. The destination is the user's derived
+        // nonce the start takes. The destination is the user's derived
         // account, so the suite's funds cycle.
-        withdrawRequestId = await startWithdraw(context, {
+        const inIndex = await startWithdraw(context, {
           amount: WITHDRAW_AMOUNT,
           destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
         });
+        withdrawRequestId = await sendWithdraw(context, inIndex);
         expect(withdrawRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -488,7 +490,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         });
 
         // The broadcast step saw the transfer mine, so the MPC must attest
-        // success (the 1-byte 0x01 result), not a failure kind.
+        // success (the two version bytes and a 0x01 byte), not a failure kind.
         expect(
           withdrawAttestation.succeeded,
           "the MPC must attest wallet B's withdraw transfer as succeeded",

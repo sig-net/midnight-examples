@@ -2,7 +2,7 @@
 // sets of limits compare, how the log renders them and when a run submits them. Offline: the
 // vault's ledger and its circuit call are stubs.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   type DeployedVaultContract,
   readVaultLedger,

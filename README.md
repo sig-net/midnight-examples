@@ -23,6 +23,7 @@ The examples demonstrate how to integrate using the following packages:
 - Start by reading the [Sign Bidirectional Protocol Flow](#sign-bidirectional-protocol-flow) to understand the fundamentals of the cross chain protocol.
 - Then go through the [Integrator Guide](#integrator-guide) to see how to wire your own applications with Sig Network to make cross chain calls.
 - Or jump straight into complete [Examples](#examples) to see applications of the protocol.
+- Read [DECISIONS.md](DECISIONS.md) for the decisions behind the request machinery of both vaults, and why each was made.
 
 If you are looking for the parts of the Sig Network stack that these examples are built upon, visit:
 - [Midnight Integration Protocol and SDK Repository](https://github.com/sig-net/midnight-integration)
@@ -74,7 +75,7 @@ steps and 5 per-request runtime steps.
 Setup entails:
 1. Installing `@sig-net/midnight` into your project.
 2. Importing the Signet Compact module into your contract.
-3. Declaring the required protocol state in your ledger: the `SignBidirectionalEventMapV1` your requests live in, the `SignetSigner` reference your circuits invoke via cross contract call to notify the MPC of requests, the `mpcResponseKey` your circuits verify attestations against, and the highest target-chain height the contract has accepted (`lastSeen`) together with the height recorded for each request when it is made.
+3. Declaring the required protocol state in your ledger: the `SignBidirectionalEventMapV1` your requests live in, the `SignetSigner` reference your circuits invoke via cross contract call to notify the MPC of requests, the `mpcResponseKey` your circuits verify attestations against, and `lastSeen`, a `NumberedSet` whose counter is the highest target-chain height the contract has accepted and which numbers each request with that height when the MPC is asked to sign it, so that an attestation from a block at or below a request's number is recognised as stale.
 4. Setting the contract's own `mpcResponseKey` with an initialisation circuit call after deploy (its derivation takes the contract's address as input, which exists only once the contract is deployed).
 
 At runtime you integrate the [Sign Bidirectional Protocol Flow above](#sign-bidirectional-protocol-flow):
@@ -194,8 +195,11 @@ With an example's stack running, its e2e suite runs from the root:
 docker compose --profile evm up -d                     # Midnight plus the local EVM chain
 # The first run's setup pipeline generates the vault's zk proving keys itself
 # (~10 min), so there is no need to run 'yarn compile:erc20-vault:zk' first.
-yarn test:erc20-vault:e2e                              # every spec in the suite
+yarn test:erc20-vault:e2e                              # every spec in the suite but the race
 yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts  # one spec file
+# The race spec runs by hand alone, after happy-day (about 50 min): CI and
+# 'yarn test:erc20-vault:e2e' leave it out.
+yarn test:erc20-vault:e2e:race                         # happy-day, then the race
 
 # --- The tron-vault example ---
 docker compose --profile tron up -d                    # Midnight plus the local Tron dev chain
@@ -214,7 +218,7 @@ For more detail on each example and on running its e2e suite, see its README: th
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22 | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node. The repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.36.0 | `compact compile --version` → `0.36.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.36.0` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
+| Compact toolchain | compiler 0.38.0-rc.1 | `compact compile --version` → `0.38.0-rc.1` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop, plugin package on Linux |
 
@@ -226,3 +230,20 @@ compiled verifier keys match the keys deployed on chain.
 **NOTE:** the Midnight proof server is quite heavy. Allocate at least 16 GB of
 RAM to your docker environment, otherwise expect to restart the tests multiple
 times as the proof server hangs.
+
+## Installing the Compact compiler
+
+The `compact` launcher 0.5.3 does not list compactc 0.38.0-rc.1, so `compact update 0.38.0-rc.1` on its own fails with `Couldn't find version 0.38.0-rc.1`. Unpack the release archive where the launcher keeps its versions, and `compact update` then makes it the default. Set `COMPACTC_TARGET` to your platform's archive suffix: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-darwin` or `aarch64-darwin` (the archives are on the [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases/tag/compactc-v0.38.0-rc.1) page):
+
+```sh
+COMPACTC_TARGET=x86_64-unknown-linux-musl
+COMPACTC_DIR="${COMPACT_DIRECTORY:-$HOME/.compact}/versions/0.38.0-rc.1/$COMPACTC_TARGET"
+mkdir -p "$COMPACTC_DIR"
+curl -fsSL -o compactc.zip "https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_$COMPACTC_TARGET.zip"
+unzip -qo compactc.zip -d "$COMPACTC_DIR"
+rm compactc.zip
+compact update 0.38.0-rc.1
+compact compile --version
+```
+
+The last line prints `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default.

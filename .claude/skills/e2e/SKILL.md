@@ -12,8 +12,10 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (201 tests: seventeen e2e specs carrying 140, plus eight offline
-specs carrying 61). The pipeline itself (globalSetup steps + flow test
+suite (191 tests: sixteen e2e specs carrying 130, plus eight offline
+specs carrying 61). The race spec (`race-e2e`, 10 tests) is not part of
+`yarn test:erc20-vault:e2e` and runs by hand, see the ground rules. The
+pipeline itself (globalSetup steps + flow test
 files) lives in `examples/erc20-vault/integration-tests/`. Setup (compile,
 deploy, key and address derivation, responder hand-off) runs in vitest
 globalSetup before ANY flow file (including single-file runs), and flow files
@@ -26,7 +28,7 @@ Run everything from the repo root, in this order:
 ```sh
 corepack enable                # yarn 4 via the packageManager field
 yarn install                   # NEVER from inside a member package
-compact update 0.36.0          # the pinned toolchain, see the toolchain note
+# install compactc 0.38.0-rc.1 first: see the toolchain note
 yarn compile                   # run before the e2e
 docker compose --profile evm up -d   # node :9944, indexer :8088, proof server :6300, anvil :8545
 yarn test:erc20-vault:e2e > e2e-run.log 2>&1 &        # BACKGROUND it, watch the log
@@ -36,13 +38,15 @@ The first run's setup pipeline performs the ~10-minute zk keygen itself (its
 skip conditions, a deployed contract address in `.env` or CI's
 `TRUST_PREBUILT_ZK_KEYS` cache contract, never hold on a fresh clone), so do
 NOT run `yarn compile:erc20-vault:zk` separately first: the setup recompiles
-regardless and you pay keygen twice. Expect the whole first invocation to take
-~20–25 minutes (keygen + fresh deploys + the flow tests).
+regardless and you pay keygen twice. On a 16 GB machine one of CI's gate
+shards (happy-day plus up to three specs, keygen and fresh deploys included)
+takes 17–21 minutes from stack start, and the whole suite takes longer.
 
-**Toolchain note:** the compiler is pinned to 0.36.0 (in
+**Toolchain note:** the compiler is pinned to 0.38.0-rc.1 (in
 `.github/actions/example-setup/action.yml` and `AGENTS.md`). A bare `compact
 update` installs whatever stable is latest, which drifts from the pin and
-changes every compiled key. If `compact` itself is missing, use the installer +
+changes every compiled key. Install the compiler as the root README's
+"Installing the Compact compiler" shows. If `compact` itself is missing, use the installer +
 direct-download recipe in `.github/actions/example-setup/action.yml` (the
 `Install the compact toolchain` step).
 
@@ -102,8 +106,16 @@ vault with every circuit).
 ## Ground rules (violating these wastes 10+ minutes per mistake)
 
 - Run the suite from the repo root: `yarn test:erc20-vault:e2e` (the whole
-  suite) or `yarn test:erc20-vault:e2e tests/<spec-file>` for one spec (the
-  setup pipeline still runs first, and extra args pass through to vitest).
+  suite but the race spec) or `yarn test:erc20-vault:e2e tests/<spec-file>`
+  for one spec (the setup pipeline still runs first, and extra args pass
+  through to vitest).
+- **The race spec runs by hand only**: `yarn test:erc20-vault:e2e:race` runs
+  `happy-day-e2e` then `race-e2e`, about 50 minutes from stack start (opening
+  its 40 other withdrawals takes about 33 of them). Neither CI nor
+  `yarn test:erc20-vault:e2e` runs it. On a live local node it fails at its
+  attestation race: the node refuses the second raced `recordAttestation` at
+  pre-dispatch with `ran out of gas budget`, while both raced starts and both
+  raced sends land. That failure is the measured result, not a broken stack.
 - **Background any run that may zk-compile or deploy** (fresh clone,
   redeploy): `> logfile 2>&1 &`, then watch the log. Never sit on a
   foreground call with a short timeout: keygen alone is ~10 minutes.
@@ -121,10 +133,11 @@ vault with every circuit).
   `swap-e2e` **8**,
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
-  `admin-replace-nonce-e2e` **12**, `concurrent-flush-e2e` **10**,
-  then the eight unpinned offline specs (**61**) last. 201 total. The three
-  `arrange-*` specs are what a CI shard runs instead of happy-day or approve;
-  after those in a full run they find the vault initialised and the
+  `admin-replace-nonce-e2e` **12**, then the eight unpinned offline specs
+  (**61**) last. 191 total. `race-e2e` **10** runs last in its own script,
+  after `happy-day-e2e`. The three
+  `arrange-*` specs are what a CI shard runs instead of happy-day or approve.
+  After those in a full run they find the vault initialised and the
   allowances granted, and skip their round trips. The setup
   pipeline verifies Uniswap and the stataUSDC wrapper are deployed on the fork,
   so a fork missing either fails the run at setup rather than mid-spec.
@@ -256,15 +269,15 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
     `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID`
   - `admin-replace-nonce-e2e`: `REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
     `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
-  - `concurrent-flush-e2e`: `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` /
-    `CONCURRENT_FLUSH_CANARY_REQUEST_ID`
+  - `race-e2e` takes no resume variable: rerun it whole with
+    `yarn test:erc20-vault:e2e:race`.
 
   `broadcastEvm` is idempotent, so already-mined transfers skip through, and
   every spec skips already-claimed/settled requests cleanly. Expect the OOM
   (when it comes) at a proving leg once the same server instance has served
   several proofs, most often the COMPLETE-DEPOSIT (by the time it proves, the
   server has already done the startDeposit proof, the responder's two posts,
-  and the settle's queueAttestation and flush proofs),
+  and the recordAttestation proof),
   but a file's first startDeposit prove can also be the victim when proofs
   before the file exhausted the server (the setup's, or earlier spec files'
   with `SKIP_PROOF_SERVER_RESTART` set, as the flow hooks otherwise restart

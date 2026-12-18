@@ -34,17 +34,46 @@ no coin. Every one of these is deployer-gated.
 
 ### The request cycle
 
-Every action runs the same steps, keyed by the request id its start circuit
-computes and returns. A Tron transaction has no nonce, so the whole request is
-known when it starts.
-`start<Action>` builds the transaction the MPC will sign and stores it under its
-request id. `flushQueue` moves the request into the queue's output buffer,
-recording the last Tron height the vault has seen, and `send<Action>` notifies
-the MPC. The client broadcasts the signed transaction on Tron, and
-`queueAttestation` records the MPC's signed verdict, which the next flush folds
-in. Finally `complete<Action>` settles the request.
+Every action runs three Midnight transactions, keyed by the request id its
+start circuit computes and returns. A Tron transaction has no nonce, so the
+whole request is known when it starts.
+
+1. `start<Action>` builds the transaction the MPC will sign, stores it under
+   its request id with the caller's ownership commitment in `requests`,
+   numbers the request in `lastSeen` and notifies the MPC. `lastSeen` is a
+   `NumberedSet`: its counter is the highest Tron height the vault has seen,
+   the start height `initialise` sealed or the highest height any recorded
+   attestation carried, and a start numbers its request with that height
+   without raising it.
+2. The client broadcasts the signed transaction on Tron, and anyone submits the
+   MPC's signed verdict with `recordAttestation`. It verifies the signature
+   against `mpcResponseKey`, stores the verdict in `attestations` and raises
+   the counter of `lastSeen` to the verdict's block height when that is
+   higher. A verdict at or
+   below the request's number is stale and is recorded as unviable (see
+   [`docs/withdraw.md`](docs/withdraw.md#a-stale-attestation-settles-as-unviable)).
+3. `complete<Action>` checks that its caller started the request, settles it on
+   the recorded verdict, and removes every entry the request left: its key in
+   `requests`, `attestations` and `lastSeen`, its event and its settle view.
+
 An identical request is refused while the first is in flight, and the client
 retries with a fresh timestamp.
+
+Requests of different users run side by side. Each user circuit reads only
+the entries keyed by its own request id and the configuration, and touches the
+counter of `lastSeen` only through operations its proof does not commit to, so
+two transactions built against one ledger state do not conflict on a counter.
+Each still declares its gas against the state it was built on. In the simulator,
+every pair that
+[`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays
+(starts, attestations and completes) lands within the gas it declared, on an
+empty vault and with 40 other requests open. That is a simulator result, not a
+node's: a live local node refused the second of two raced ERC20
+`recordAttestation` transactions that the ERC20 simulator passed (see
+[contention handling](../erc20-vault/docs/contention-handling.md)). Two starts
+of one request conflict, and only the first lands.
+[`contract/tests/clean-up.test.ts`](contract/tests/clean-up.test.ts) shows that
+a complete leaves no key of its request on every verdict.
 
 ### Deposit
 
@@ -66,7 +95,7 @@ unless the transfer succeeded, by the same rule as a deposit.
 swap fee, mints the fee to the fee recipient, and builds an exact-output
 single-pool swap on the router: it buys exactly the output amount for at most
 the maximum input, into the vault's own Tron account. Amounts are in coin units
-of their token. `sendSwap` notifies the MPC. When the swap executed,
+of their token. When the swap executed,
 `completeSwap` mints the output amount of the output token and, as change, the
 unspent input floored to coin units of the input token. When it failed or was
 unviable, it re-mints the whole maximum input. The fee is kept either way.
@@ -94,7 +123,7 @@ other complete mints to its caller. The contract is
 
 | Package | What it is |
 |---|---|
-| [`contract/`](contract/) | The Compact contract, its witnesses and the browser-safe client surface (ledger reads, the queue's flush helpers, the ledger path of each action's events), with simulator unit tests. |
+| [`contract/`](contract/) | The Compact contract, its witnesses and the browser-safe client surface (ledger reads, the vault's Tron address and derivation path, the ledger path of each action's events), with simulator unit tests. |
 | [`deploy/`](deploy/) | The deployer's flows as typed functions taking an environment map, with thin CLI entrypoints over them, plus the Node binding and provider set the tests share. |
 | [`integration-tests/`](integration-tests/) | The flows of every action (`src/flows/`), the setup pipeline that deploys the whole stack, and the e2e specs. |
 
@@ -352,12 +381,14 @@ A call that exhausts its limit fails on Tron and its request settles as
 failed, which refunds a withdraw, swap, supply or redeem, but the TRX the call
 burned stays burned.
 
-The start height. `initialise` seals a Tron height as the vault's first
-`lastSeen` and does not check it. The deploy tooling takes `TRON_START_HEIGHT`,
-else the latest block `TRON_RPC_URL` reports, and refuses to run with neither.
-The height must not be above the latest block of the Tron network the MPC
-watches. An attestation at or below the `lastSeen` a request's flush recorded
-settles as unviable whatever the MPC signed, and no circuit lowers `lastSeen`.
+The start height. `initialise` raises the counter of `lastSeen` to a Tron
+height it does not check, and every start numbers its request with that
+counter until a recorded attestation raises it further. The deploy tooling
+takes `TRON_START_HEIGHT`, else the latest block `TRON_RPC_URL` reports, and
+refuses to run with neither. The height must not be above the latest block of
+the Tron network the MPC watches. `recordAttestation` records an attestation at
+or below its request's number as unviable whatever the MPC signed, and no
+circuit lowers the counter.
 While the start height is above the chain, every withdraw, swap, supply and
 redeem is refunded even when it executed on Tron, and no deposit mints.
 Point `TRON_RPC_URL` at the network the MPC watches, or set `TRON_START_HEIGHT`
@@ -651,12 +682,12 @@ spec leaves on the vault. Within a spec the tests run in source order, each buil
 - The deployer pins the SunSwap V3 router the setup deployed.
 - A funding preflight finds the deposit in the user's Tron account and the fee
   limits in the vault's.
-- A deposit of the USDT-like token: `startDeposit` and `sendDeposit` record the
-  request under the user's derivation path, the MPC signs the Tron transaction
-  with the user's derived Tron key, the broadcast transfer pays the vault's Tron
+- A deposit of the USDT-like token: `startDeposit` records the request under
+  the user's derivation path, the MPC signs the Tron transaction with the
+  user's derived Tron key, the broadcast transfer pays the vault's Tron
   account, the MPC attests that the transfer executed and returned false, and
-  `completeDeposit` mints the vault coin to the user's wallet and consumes the
-  request.
+  after `recordAttestation` `completeDeposit` mints the vault coin to the
+  user's wallet and consumes the request.
 - The vault's Tron account grants the share token `unlimitedAllowance()`.
 - A supply mints the attested shares, floored to share coin units.
 - A redeem spends every share coin and mints the attested assets.

@@ -23,7 +23,6 @@ import { describe, expect, it } from "vitest";
 import {
   type Contract,
   type DepositRequest,
-  flushSlots,
   pureCircuits,
   type TxFields,
   VAULT_DEPOSIT_REQUESTS_PATH,
@@ -43,7 +42,6 @@ import {
   DEPOSIT,
   FEE_RECIPIENT_COIN_KEY,
   FEE_RECIPIENT_ENCRYPTION_KEY,
-  flush,
   INT64_MAX,
   ledgerOf,
   MINT_NONCE,
@@ -72,7 +70,7 @@ import {
 } from "./vault-simulator.ts";
 
 describe("deposit round trip", () => {
-  it("starts, flushes, sends, attests and completes a deposit, minting the coin", async () => {
+  it("starts, attests and completes a deposit, minting the coin", async () => {
     const { contract, ctx } = await deployListedVault();
 
     const { context: started, result: requestId } = await contract.circuits.startDeposit(
@@ -107,31 +105,20 @@ describe("deposit round trip", () => {
       },
     });
     expect(ledgerOf(started).depositSettleViews.lookup(requestId)).toEqual(SHIFTED_DEPOSIT);
-    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+    expect(ledgerOf(started).requests.lookup(requestId)).toEqual(
       pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
     );
-
-    const flushed = (
-      await contract.circuits.flushQueue(
-        started,
-        flushSlots({ requestIds: [requestId], attestationIds: [] }),
-      )
-    ).context;
-    expect(ledgerOf(flushed).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledgerOf(flushed).outputRequestBuffer.lookup(requestId)).toEqual({
-      commitment: pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
-      lastSeen: TRON_START_HEIGHT,
-      sent: false,
-    });
-
-    const sent = (await contract.circuits.sendDeposit(flushed, requestId)).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    expect(ledgerOf(started).lastSeen.lookup(requestId)).toBe(TRON_START_HEIGHT);
+    expect(ledgerOf(started).lastSeen.read()).toBe(TRON_START_HEIGHT);
     const rawLedger = readSignetRequestsLedgerFromState(
-      sent.callContext.currentQueryContext.state,
+      started.callContext.currentQueryContext.state,
       VAULT_DEPOSIT_REQUESTS_PATH,
     );
     expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
-    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const notification = only(
+      decodeSignetLogEvents(started.events, SIGNET_ADDRESS),
+      "notification",
+    );
     const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
     expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
     expect(decodeSignBidirectionalNotification(post.event)).toEqual({
@@ -140,19 +127,19 @@ describe("deposit round trip", () => {
       requestsPath: [...VAULT_DEPOSIT_REQUESTS_PATH],
     });
 
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
+    const attested = (
+      await contract.circuits.recordAttestation(
+        started,
         respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
       )
     ).context;
-    const attested = (
-      await contract.circuits.flushQueue(
-        queued,
-        flushSlots({ requestIds: [], attestationIds: [requestId] }),
-      )
-    ).context;
-    expect(ledgerOf(attested).lastSeen).toBe(TRON_ATTESTED_HEIGHT);
+    expect(ledgerOf(attested).attestations.lookup(requestId)).toEqual({
+      blockHeight: TRON_ATTESTED_HEIGHT,
+      outputKind: OutputKind.executed,
+      serializedOutputLength: 3n,
+      outputHash: expect.any(Uint8Array) as Uint8Array,
+    });
+    expect(ledgerOf(attested).lastSeen.read()).toBe(TRON_ATTESTED_HEIGHT);
 
     const completed = (
       await contract.circuits.completeDeposit(
@@ -176,10 +163,9 @@ describe("deposit round trip", () => {
     const settled = ledgerOf(completed);
     expect(settled.bidirectionalDepositMap.isEmpty()).toBe(true);
     expect(settled.depositSettleViews.isEmpty()).toBe(true);
-    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
-    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.requests.isEmpty()).toBe(true);
+    expect(settled.attestations.isEmpty()).toBe(true);
+    expect(settled.lastSeen.isEmpty()).toBe(true);
   });
 });
 
@@ -302,17 +288,17 @@ describe("startDeposit", () => {
 
   it("refuses an identical request from start until complete, and takes it again after", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = (await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT)).context;
-    await expect(contract.circuits.startDeposit(started, TRON_TX, DEPOSIT)).rejects.toThrow(
-      /Identical request in flight/,
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
     );
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    await expect(contract.circuits.startDeposit(sent, TRON_TX, DEPOSIT)).rejects.toThrow(
+    await expect(contract.circuits.startDeposit(started, TRON_TX, DEPOSIT)).rejects.toThrow(
       /Identical request in flight/,
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     await expect(contract.circuits.startDeposit(attested, TRON_TX, DEPOSIT)).rejects.toThrow(
@@ -340,128 +326,89 @@ describe("startDeposit", () => {
         await contract.circuits.startDeposit(asCaller(first, callerSecretKey), tronTx, deposit)
       ).context;
       expect(ledgerOf(second).bidirectionalDepositMap.size()).toBe(2n);
-      expect(ledgerOf(second).inputRequestBuffer.size()).toBe(2n);
+      expect(ledgerOf(second).requests.size()).toBe(2n);
+      expect(ledgerOf(second).lastSeen.size()).toBe(2n);
     },
   );
-});
 
-describe("flushQueue", () => {
-  it.each([
-    {
-      name: "a request slot naming no queued request",
-      items: { requestIds: [UNKNOWN_REQUEST_ID], attestationIds: [] },
-      throws: /Request not queued/,
-    },
-    {
-      name: "an attestation slot naming no queued attestation",
-      items: { requestIds: [], attestationIds: [UNKNOWN_REQUEST_ID] },
-      throws: /Attestation not queued/,
-    },
-  ])("fails on $name", async ({ items, throws }) => {
+  it("numbers a request with lastSeen's counter and leaves the counter where it is", async () => {
     const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.flushQueue(ctx, flushSlots(items))).rejects.toThrow(throws);
+    const first = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
+    const second = await contract.circuits.startDeposit(first.context, TRON_TX, OTHER_DEPOSIT);
+    const lastSeen = ledgerOf(second.context).lastSeen;
+    expect(lastSeen.lookup(first.result)).toBe(TRON_START_HEIGHT);
+    expect(lastSeen.lookup(second.result)).toBe(TRON_START_HEIGHT);
+    expect(lastSeen.read()).toBe(TRON_START_HEIGHT);
   });
 
+  it("numbers a request started after an attestation with that attestation's height", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const earlier = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
+    const attested = await attest(
+      contract,
+      earlier.context,
+      respond(earlier.result, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    const later = await contract.circuits.startDeposit(attested, TRON_TX, OTHER_DEPOSIT);
+    expect(ledgerOf(later.context).lastSeen.lookup(later.result)).toBe(TRON_ATTESTED_HEIGHT);
+  });
+});
+
+describe("recordAttestation", () => {
   it("refuses before initialise", async () => {
     const { contract, ctx } = await deployVault(SECRET_KEY);
     await expect(
-      contract.circuits.flushQueue(ctx, flushSlots({ requestIds: [], attestationIds: [] })),
+      contract.circuits.recordAttestation(
+        ctx,
+        respond(UNKNOWN_REQUEST_ID, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+      ),
     ).rejects.toThrow(/Not initialised/);
   });
 
-  it("leaves lastSeen where it is when it moves only requests", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const first = (await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT)).context;
-    const second = (await contract.circuits.startDeposit(first, TRON_TX, OTHER_DEPOSIT)).context;
-    const requestIds = [...ledgerOf(second).inputRequestBuffer].map(([requestId]) => requestId);
-    const flushed = await flush(contract, second, { requestIds, attestationIds: [] });
-    expect(ledgerOf(flushed).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledgerOf(flushed).lastSeen).toBe(TRON_START_HEIGHT);
-  });
-
-  it("raises lastSeen to an attestation's height, and a lower one leaves it", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const higher = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const lower = await sentDeposit(contract, higher.context, TRON_TX, OTHER_DEPOSIT);
-    const raised = await attest(
-      contract,
-      lower.context,
-      respond(higher.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT + 100n),
-    );
-    expect(ledgerOf(raised).lastSeen).toBe(TRON_ATTESTED_HEIGHT + 100n);
-    const lowerFolded = await attest(
-      contract,
-      raised,
-      respond(lower.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
-    );
-    expect(ledgerOf(lowerFolded).outputAttestationBuffer.lookup(lower.requestId).blockHeight).toBe(
-      TRON_ATTESTED_HEIGHT,
-    );
-    expect(ledgerOf(lowerFolded).lastSeen).toBe(TRON_ATTESTED_HEIGHT + 100n);
-  });
-
-  it("gives a request flushed behind an attestation that attestation's height as its lastSeen", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const earlier = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const queuedAttestation = (
-      await contract.circuits.queueAttestation(
-        earlier.context,
-        respond(earlier.requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
-      )
-    ).context;
-    const { context: started, result: laterId } = await contract.circuits.startDeposit(
-      queuedAttestation,
-      TRON_TX,
-      OTHER_DEPOSIT,
-    );
-    const flushed = await flush(contract, started, {
-      requestIds: [laterId],
-      attestationIds: [earlier.requestId],
-    });
-    expect(ledgerOf(flushed).outputRequestBuffer.lookup(laterId).lastSeen).toBe(
-      TRON_ATTESTED_HEIGHT,
-    );
-  });
-});
-
-describe("sendDeposit", () => {
-  it("is permissionless and refuses a second send", async () => {
+  it("is permissionless", async () => {
     const { contract, ctx } = await deployListedVault();
     const { context: started, result: requestId } = await contract.circuits.startDeposit(
       ctx,
       TRON_TX,
       DEPOSIT,
     );
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    const sent = (
-      await contract.circuits.sendDeposit(asCaller(flushed, OTHER_SECRET_KEY), requestId)
+    const attested = (
+      await contract.circuits.recordAttestation(
+        asCaller(started, OTHER_SECRET_KEY),
+        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+      )
     ).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
-    await expect(contract.circuits.sendDeposit(sent, requestId)).rejects.toThrow(
-      /Request already sent/,
-    );
+    expect(ledgerOf(attested).attestations.member(requestId)).toBe(true);
   });
 
-  it("refuses a request the flush has not moved", async () => {
+  it("raises lastSeen's counter to an attestation's height, and a lower one leaves it", async () => {
     const { contract, ctx } = await deployListedVault();
-    const started = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
-    await expect(contract.circuits.sendDeposit(started.context, started.result)).rejects.toThrow(
-      /Request not flushed/,
+    const higher = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
+    const lower = await contract.circuits.startDeposit(higher.context, TRON_TX, OTHER_DEPOSIT);
+    const raised = await attest(
+      contract,
+      lower.context,
+      respond(higher.result, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT + 100n),
     );
+    expect(ledgerOf(raised).lastSeen.read()).toBe(TRON_ATTESTED_HEIGHT + 100n);
+    const lowerRecorded = await attest(
+      contract,
+      raised,
+      respond(lower.result, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    expect(ledgerOf(lowerRecorded).attestations.lookup(lower.result).blockHeight).toBe(
+      TRON_ATTESTED_HEIGHT,
+    );
+    expect(ledgerOf(lowerRecorded).lastSeen.read()).toBe(TRON_ATTESTED_HEIGHT + 100n);
   });
 
-  it("refuses a request id the vault never started", async () => {
-    const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.sendDeposit(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Wrong action/,
-    );
-  });
-});
-
-describe("queueAttestation", () => {
   it("refuses an attestation another key signed", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const forged = respondBidirectionalEventToCircuitInput(
       attestRespondBidirectional(
         {
@@ -473,94 +420,111 @@ describe("queueAttestation", () => {
         bytes(32, 0x43),
       ),
     );
-    await expect(contract.circuits.queueAttestation(sent, forged)).rejects.toThrow(
+    await expect(contract.circuits.recordAttestation(started, forged)).rejects.toThrow(
       /Invalid attestation signature/,
     );
-  });
-
-  it("refuses a request flushed but not sent", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const { context: started, result: requestId } = await contract.circuits.startDeposit(
-      ctx,
-      TRON_TX,
-      DEPOSIT,
-    );
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    await expect(
-      contract.circuits.queueAttestation(
-        flushed,
-        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
-      ),
-    ).rejects.toThrow(/Request not sent/);
   });
 
   it("refuses a request id the vault never started", async () => {
     const { contract, ctx } = await deployListedVault();
     await expect(
-      contract.circuits.queueAttestation(
+      contract.circuits.recordAttestation(
         ctx,
         respond(UNKNOWN_REQUEST_ID, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
       ),
     ).rejects.toThrow(/Request not sent/);
   });
 
-  it("refuses a second attestation while the first is queued, and after it is flushed", async () => {
+  it("refuses an attestation of a completed request", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const attestation = respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT);
-    const queued = (await contract.circuits.queueAttestation(sent, attestation)).context;
-    await expect(contract.circuits.queueAttestation(queued, attestation)).rejects.toThrow(
-      /Attestation already queued/,
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
     );
-    const flushed = await flush(contract, queued, {
-      requestIds: [],
-      attestationIds: [requestId],
-    });
-    await expect(contract.circuits.queueAttestation(flushed, attestation)).rejects.toThrow(
-      /Attestation already flushed/,
+    const attestation = respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT);
+    const attested = await attest(contract, started, attestation);
+    const completed = (
+      await contract.circuits.completeDeposit(
+        attested,
+        requestId,
+        OUTPUT_TRUE,
+        MINT_NONCE,
+        CALLER_RECIPIENT,
+      )
+    ).context;
+    await expect(contract.circuits.recordAttestation(completed, attestation)).rejects.toThrow(
+      /Request not sent/,
     );
   });
 
-  // A request flushed at TRON_START_HEIGHT records that height as its lastSeen.
+  it("refuses a second attestation of a request", async () => {
+    const { contract, ctx } = await deployListedVault();
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
+    const attested = await attest(
+      contract,
+      started,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
+    );
+    await expect(
+      contract.circuits.recordAttestation(
+        attested,
+        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT + 1n),
+      ),
+    ).rejects.toThrow(/Attestation already recorded/);
+  });
+
+  // A request started at TRON_START_HEIGHT is numbered with that height.
   it.each([
     {
-      name: "below the request's lastSeen as unviable",
+      name: "below the request's number as unviable",
       height: TRON_START_HEIGHT - 1n,
       recorded: OutputKind.unviable,
     },
     {
-      name: "at the request's lastSeen as unviable",
+      name: "at the request's number as unviable",
       height: TRON_START_HEIGHT,
       recorded: OutputKind.unviable,
     },
     {
-      name: "above the request's lastSeen as executed",
+      name: "above the request's number as executed",
       height: TRON_START_HEIGHT + 1n,
       recorded: OutputKind.executed,
     },
   ])("records an executed attestation $name", async ({ height, recorded }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, OutputKind.executed, OUTPUT_TRUE, height),
-      )
-    ).context;
-    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId)).toEqual({
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
+    const attested = await attest(
+      contract,
+      started,
+      respond(requestId, OutputKind.executed, OUTPUT_TRUE, height),
+    );
+    expect(ledgerOf(attested).attestations.lookup(requestId)).toEqual({
       blockHeight: height,
       outputKind: recorded,
-      serializedOutputLength: 1n,
+      serializedOutputLength: 3n,
       outputHash: expect.any(Uint8Array) as Uint8Array,
     });
   });
 
   it("lets a stale executed attestation complete the request without minting", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_START_HEIGHT),
     );
     const settled = (
@@ -574,7 +538,7 @@ describe("queueAttestation", () => {
     ).context;
     expect(coinsMinted(attested, settled)).toEqual([]);
     expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
-    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).requests.isEmpty()).toBe(true);
   });
 
   it.each([
@@ -582,14 +546,17 @@ describe("queueAttestation", () => {
     { name: "unviable", outputKind: OutputKind.unviable },
   ])("records a stale attestation signed $name as unviable", async ({ outputKind }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, outputKind, OUTPUT_EMPTY, TRON_START_HEIGHT),
-      )
-    ).context;
-    expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId)).toEqual({
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
+    const attested = await attest(
+      contract,
+      started,
+      respond(requestId, outputKind, OUTPUT_EMPTY, TRON_START_HEIGHT),
+    );
+    expect(ledgerOf(attested).attestations.lookup(requestId)).toEqual({
       blockHeight: TRON_START_HEIGHT,
       outputKind: OutputKind.unviable,
       serializedOutputLength: 0n,
@@ -599,9 +566,9 @@ describe("queueAttestation", () => {
 
   it("records the replayed attestation of a twin restarted after completion as unviable, minting nothing", async () => {
     const { contract, ctx } = await deployListedVault();
-    const first = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const first = await contract.circuits.startDeposit(ctx, TRON_TX, DEPOSIT);
     const attestation = respond(
-      first.requestId,
+      first.result,
       OutputKind.executed,
       OUTPUT_TRUE,
       TRON_ATTESTED_HEIGHT,
@@ -610,25 +577,23 @@ describe("queueAttestation", () => {
     const completed = (
       await contract.circuits.completeDeposit(
         attested,
-        first.requestId,
+        first.result,
         OUTPUT_TRUE,
         MINT_NONCE,
         CALLER_RECIPIENT,
       )
     ).context;
-    const twin = await sentDeposit(contract, completed, TRON_TX, DEPOSIT);
-    expect(twin.requestId).toEqual(first.requestId);
-    expect(ledgerOf(twin.context).outputRequestBuffer.lookup(twin.requestId).lastSeen).toBe(
-      TRON_ATTESTED_HEIGHT,
-    );
+    const twin = await contract.circuits.startDeposit(completed, TRON_TX, DEPOSIT);
+    expect(twin.result).toEqual(first.result);
+    expect(ledgerOf(twin.context).lastSeen.lookup(twin.result)).toBe(TRON_ATTESTED_HEIGHT);
     const replayed = await attest(contract, twin.context, attestation);
-    expect(ledgerOf(replayed).outputAttestationBuffer.lookup(twin.requestId).outputKind).toBe(
+    expect(ledgerOf(replayed).attestations.lookup(twin.result).outputKind).toBe(
       OutputKind.unviable,
     );
     const settled = (
       await contract.circuits.completeDeposit(
         replayed,
-        twin.requestId,
+        twin.result,
         OUTPUT_TRUE,
         MINT_NONCE,
         CALLER_RECIPIENT,
@@ -636,7 +601,7 @@ describe("queueAttestation", () => {
     ).context;
     expect(coinsMinted(replayed, settled)).toEqual([]);
     expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
-    expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+    expect(ledgerOf(settled).requests.isEmpty()).toBe(true);
   });
 });
 
@@ -654,10 +619,14 @@ describe("completeDeposit", () => {
     },
   ])("executed, $name, and clears the request", async ({ recipient, mintedTo }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -682,18 +651,22 @@ describe("completeDeposit", () => {
     const state = ledgerOf(settled);
     expect(state.bidirectionalDepositMap.isEmpty()).toBe(true);
     expect(state.depositSettleViews.isEmpty()).toBe(true);
-    expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
+    expect(state.requests.isEmpty()).toBe(true);
+    expect(state.attestations.isEmpty()).toBe(true);
   });
 
   it.each([OutputKind.failed, OutputKind.unviable])(
     "closes the request without minting on verdict %s",
     async (outputKind) => {
       const { contract, ctx } = await deployListedVault();
-      const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+      const { context: started, result: requestId } = await contract.circuits.startDeposit(
+        ctx,
+        TRON_TX,
+        DEPOSIT,
+      );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
@@ -707,7 +680,7 @@ describe("completeDeposit", () => {
       ).context;
       expect(coinsMinted(attested, settled)).toEqual([]);
       expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
-      expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).requests.isEmpty()).toBe(true);
     },
   );
 
@@ -716,10 +689,14 @@ describe("completeDeposit", () => {
     { name: "an output over an empty attestation", attested: OUTPUT_EMPTY, presented: OUTPUT_TRUE },
   ])("rejects $name", async ({ attested: attestedOutput, presented }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, attestedOutput, TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -735,10 +712,14 @@ describe("completeDeposit", () => {
 
   it("rejects a caller other than the depositor, even one naming themselves recipient", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -754,10 +735,14 @@ describe("completeDeposit", () => {
 
   it("claims once: a second claim for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -780,24 +765,22 @@ describe("completeDeposit", () => {
     ).rejects.toThrow(/Wrong action/);
   });
 
-  it("rejects while the attestation waits in the queue", async () => {
+  it("refuses a request whose attestation is not recorded", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, DEPOSIT);
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
-      )
-    ).context;
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      DEPOSIT,
+    );
     await expect(
       contract.circuits.completeDeposit(
-        queued,
+        started,
         requestId,
         OUTPUT_TRUE,
         MINT_NONCE,
         CALLER_RECIPIENT,
       ),
-    ).rejects.toThrow(/Attestation not flushed/);
+    ).rejects.toThrow(/Attestation not recorded/);
   });
 });
 
@@ -845,13 +828,17 @@ describe("completeDeposit expected transfer result", () => {
     "$name and closes the request",
     async ({ token, outputKind, attested: attestedOutput, output, mints }) => {
       const { contract, ctx } = await deployListedVault();
-      const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, {
-        tokenAddress: token,
-        amount: AMOUNT,
-      });
+      const { context: started, result: requestId } = await contract.circuits.startDeposit(
+        ctx,
+        TRON_TX,
+        {
+          tokenAddress: token,
+          amount: AMOUNT,
+        },
+      );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, attestedOutput, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
@@ -875,7 +862,7 @@ describe("completeDeposit expected transfer result", () => {
           : [],
       );
       expect(ledgerOf(settled).bidirectionalDepositMap.isEmpty()).toBe(true);
-      expect(ledgerOf(settled).outputRequestBuffer.isEmpty()).toBe(true);
+      expect(ledgerOf(settled).requests.isEmpty()).toBe(true);
     },
   );
 
@@ -896,13 +883,17 @@ describe("completeDeposit expected transfer result", () => {
     const listed = (
       await contract.circuits.addAllowedToken(initialised, USDT, TOKEN_FEES, UNSHIFTED)
     ).context;
-    const { context: sent, requestId } = await sentDeposit(contract, listed, TRON_TX, {
-      tokenAddress: USDT,
-      amount: AMOUNT,
-    });
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      listed,
+      TRON_TX,
+      {
+        tokenAddress: USDT,
+        amount: AMOUNT,
+      },
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_FALSE, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -942,11 +933,15 @@ describe("deposit of a shifted token", () => {
     },
   ])("$name and mints the amount in coin units", async ({ token, base, colour }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, {
-      tokenAddress: token,
-      amount: AMOUNT,
-    });
-    expect(ledgerOf(sent).bidirectionalDepositMap.lookup(requestId).txParams.calldata).toEqual({
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      {
+        tokenAddress: token,
+        amount: AMOUNT,
+      },
+    );
+    expect(ledgerOf(started).bidirectionalDepositMap.lookup(requestId).txParams.calldata).toEqual({
       is_some: true,
       value: {
         selector: TRANSFER_SELECTOR,
@@ -956,7 +951,7 @@ describe("deposit of a shifted token", () => {
     });
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -975,10 +970,14 @@ describe("deposit of a shifted token", () => {
 
   it("mints a shifted token in neither its unshifted colour nor another factor's", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, SHIFTED_DEPOSIT);
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      SHIFTED_DEPOSIT,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -997,12 +996,16 @@ describe("deposit of a shifted token", () => {
 
   it("moves the largest mintable amount at the 10^12 shift", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentDeposit(contract, ctx, TRON_TX, {
-      tokenAddress: SHIFTED_TRC20,
-      amount: UINT64_MAX,
-    });
+    const { context: started, result: requestId } = await contract.circuits.startDeposit(
+      ctx,
+      TRON_TX,
+      {
+        tokenAddress: SHIFTED_TRC20,
+        amount: UINT64_MAX,
+      },
+    );
     expect(
-      ledgerOf(sent).bidirectionalDepositMap.lookup(requestId).txParams.calldata.value.words,
+      ledgerOf(started).bidirectionalDepositMap.lookup(requestId).txParams.calldata.value.words,
     ).toEqual([evmAddressAbiWord(VAULT_TRON), numericAbiWord(UINT64_MAX * SHIFT_12)]);
   });
 });
@@ -1036,21 +1039,4 @@ async function deployListedVault(): Promise<{
   next = (await contract.circuits.addAllowedToken(next, MICRO_SHIFTED_TRC20, TOKEN_FEES, SHIFT_6))
     .context;
   return { contract, ctx: next };
-}
-
-/** Start, flush and send one deposit, returning the context and its request id. */
-async function sentDeposit(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  tronTx: TxFields,
-  deposit: DepositRequest,
-): Promise<{ context: VaultContext; requestId: Uint8Array }> {
-  const { context: started, result: requestId } = await contract.circuits.startDeposit(
-    ctx,
-    tronTx,
-    deposit,
-  );
-  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-  const sent = (await contract.circuits.sendDeposit(flushed, requestId)).context;
-  return { context: sent, requestId };
 }

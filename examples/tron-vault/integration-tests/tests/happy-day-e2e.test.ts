@@ -6,7 +6,6 @@
 // module-scoped state. Run with `yarn test:tron-vault:e2e` from the repo root, and without
 // RUN_INTEGRATION_TESTS the suite skips so plain `yarn test` stays offline.
 import {
-  bytesToBigint,
   bytesToHex,
   OutputKind,
   requestIdBytes,
@@ -67,7 +66,7 @@ import { startRedeem } from "../src/flows/start-redeem.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
-import { attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
+import { attestedUint256, attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
@@ -139,7 +138,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(state.usdtAddress, "initialise seals TRON_USDT_ADDRESS").toEqual(
         (await tron()).usdtAddress,
       );
-      expect(state.lastSeen, "initialise read TRON_RPC_URL's height").toBeGreaterThan(0n);
+      expect(state.lastSeen.read(), "initialise read TRON_RPC_URL's height").toBeGreaterThan(0n);
     },
     15 * MINUTE,
   );
@@ -254,7 +253,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   let outcome: RespondOutcome;
 
   it(
-    "startDeposit + sendDeposit record the request under the user's derivation path",
+    "startDeposit records the request under the user's derivation path",
     async () => {
       const context = await session.vaultContext();
       const t = await tron();
@@ -268,7 +267,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(record.path).toEqual(context.identity.commitment);
       expect(record.txParams.callValue).toBe(0n);
       expect(record.txParams.expiration - record.txParams.timestamp).toBe(DEPOSIT_WINDOW_MS);
-      banner([`deposit ${requestId} sent.`]);
+      banner([`deposit ${requestId} started.`]);
     },
     15 * MINUTE,
   );
@@ -324,7 +323,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         }),
       );
       expect(outcome.succeeded).toBe(true);
-      expect(outcome.serializedOutput).toEqual(Uint8Array.of(0));
+      expect(outcome.serializedOutput).toEqual(Uint8Array.of(0, 0, 0));
     },
     POLL_TIMEOUT_MS + MINUTE,
   );
@@ -356,7 +355,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalDepositMap.member(requestIdBytes(requestId))).toBe(false);
-      expect(after.lastSeen).toBeGreaterThanOrEqual(outcome.event.blockHeight);
+      expect(after.lastSeen.read()).toBeGreaterThanOrEqual(outcome.event.blockHeight);
     },
     15 * MINUTE,
   );
@@ -381,7 +380,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(approved.succeeded).toBe(true);
-      expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
+      expect(approved.serializedOutput).toEqual(Uint8Array.of(0, 0, 1));
 
       await completeApprove(context, approved);
 
@@ -439,7 +438,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(supplied.event.outputKind).toBe(OutputKind.executed);
-      const shares = bytesToBigint(supplied.serializedOutput);
+      const shares = attestedUint256(supplied.serializedOutput);
       expect(shares, "the shares need more than 64 bits").toBeGreaterThan(2n ** 64n);
       mintedShareUnits = attestedUnits(supplied.serializedOutput, SHARE_FACTOR);
       expect(shares - mintedShareUnits * SHARE_FACTOR).toBeLessThan(SHARE_FACTOR);
@@ -500,7 +499,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(redeemed.event.outputKind).toBe(OutputKind.executed);
-      const assets = bytesToBigint(redeemed.serializedOutput);
+      const assets = attestedUint256(redeemed.serializedOutput);
       expect(assets).toBeGreaterThan(0n);
       expect(await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes)).toBe(
         vaultTokensBefore + assets,
@@ -540,7 +539,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(approved.succeeded).toBe(true);
-      expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
+      expect(approved.serializedOutput).toEqual(Uint8Array.of(0, 0, 1));
 
       await completeApprove(context, approved);
 
@@ -602,7 +601,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(swapped.event.outputKind).toBe(OutputKind.executed);
-      const spent = bytesToBigint(swapped.serializedOutput);
+      const spent = attestedUint256(swapped.serializedOutput);
       expect(spent).toBeGreaterThan(0n);
       expect(spent).toBeLessThanOrEqual(SWAP_AMOUNT_IN_MAXIMUM * tokenIn.factor);
       expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
@@ -669,7 +668,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(withdrawn.succeeded).toBe(true);
-      expect(withdrawn.serializedOutput).toEqual(Uint8Array.of(0));
+      expect(withdrawn.serializedOutput).toEqual(Uint8Array.of(0, 0, 0));
       expect(await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes)).toBe(
         vaultBefore - WITHDRAW_AMOUNT * config.factor,
       );
@@ -681,7 +680,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         context.vaultContractAddress,
       );
       expect(after.bidirectionalWithdrawMap.member(requestIdBytes(withdrawId))).toBe(false);
-      expect(after.lastSeen).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
+      expect(after.lastSeen.read()).toBeGreaterThanOrEqual(withdrawn.event.blockHeight);
       const afterBurn = coinsBefore - WITHDRAW_AMOUNT - config.fees.withdraw;
       await depositRoundTrip(session, t, {
         tokenAddress: t.usdtAddress,

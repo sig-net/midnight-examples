@@ -1,4 +1,4 @@
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import { bytesToHex, hexToBytes, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
 import {
   feeRecipientEncryptionMapping,
@@ -11,13 +11,11 @@ import { vaultCompiledContract } from "@sig-net/midnight-examples-tron-vault-dep
 import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { vaultTokenType } from "../vault-token.ts";
-import { flushUntil } from "./vault-queue.ts";
 import { startInWindow, type WindowOptions } from "./vault-request.ts";
 
 /**
- * Start a redeem and notify the MPC: call `startRedeem`, which burns a vault coin of the lend
- * share token worth the shares plus its redeem fee and returns the request id, flush that
- * request and call `sendRedeem` with the id. Only this wallet's identity can complete the
+ * Start a redeem with `startRedeem`, which burns a vault coin of the lend share token worth the
+ * shares plus its redeem fee and notifies the MPC. Only this wallet's identity can complete the
  * redeem and take its assets or its re-mint. The window is fresh unless `options.window`
  * names one (see {@link startInWindow}).
  *
@@ -73,16 +71,8 @@ export async function startRedeem(
       privateStateId: VAULT_PRIVATE_STATE_ID,
     }),
   );
-  const requestId = started.private.result;
+  const requestIdText = requestIdHex(started.private.result);
   console.log(`redeem started in tx ${started.public.txId}`);
-
-  await flushUntil(context, (flushed) => flushed.outputRequestBuffer.member(requestId), {
-    requestIds: [requestId],
-    attestationIds: [],
-  });
-  const sent = await context.vault.callTx.sendRedeem(requestId);
-  console.log(`redeem sent in tx ${sent.public.txId}`);
-  const requestIdText = requestIdHex(requestId);
   console.log(`request id:        ${requestIdText}`);
   return requestIdText;
 }

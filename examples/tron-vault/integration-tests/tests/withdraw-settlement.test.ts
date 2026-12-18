@@ -11,8 +11,8 @@ import type { RespondOutcome } from "../src/flows/poll-attestation.ts";
 const REQUEST_ID = requestIdBytes(parseRequestIdHex("ab".repeat(32)));
 const MPC_RESPONSE_SECRET = new Uint8Array(32).fill(7);
 const LAST_SEEN = 100n;
-const RETURNED_TRUE = Uint8Array.of(1);
-const RETURNED_FALSE = Uint8Array.of(0);
+const RETURNED_TRUE = Uint8Array.of(0, 0, 1);
+const RETURNED_FALSE = Uint8Array.of(0, 0, 0);
 const EMPTY = new Uint8Array(0);
 const REFUND = "completeWithdraw refunds the surrendered amount to this wallet";
 
@@ -41,8 +41,8 @@ const CASES: readonly Case[] = [
     serializedOutput: RETURNED_TRUE,
     succeeded: true,
     line:
-      "the MPC attested at block 100, at or below the 100 the vault saw when it flushed " +
-      `the request, so the vault takes it as unviable: ${REFUND}`,
+      "the MPC attested at block 100, at or below the 100 the vault saw when the " +
+      `request started, so the vault takes it as unviable: ${REFUND}`,
   },
   {
     name: "a success below lastSeen is stale",
@@ -51,8 +51,8 @@ const CASES: readonly Case[] = [
     serializedOutput: RETURNED_TRUE,
     succeeded: true,
     line:
-      "the MPC attested at block 99, at or below the 100 the vault saw when it flushed " +
-      `the request, so the vault takes it as unviable: ${REFUND}`,
+      "the MPC attested at block 99, at or below the 100 the vault saw when the " +
+      `request started, so the vault takes it as unviable: ${REFUND}`,
   },
   {
     name: "a transfer that returned false refunds",

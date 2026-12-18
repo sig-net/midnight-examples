@@ -9,7 +9,7 @@ export enum OutputSource {
   /**
    * Recompute the bytes from the EVM chain: trace the mined transaction on
    * `EVM_RPC_URL` (`debug_traceTransaction`), decode its raw return data per
-   * the request's output schema and Borsh-serialise it as the MPC does.
+   * the request's output schema and serialise it as the MPC does.
    */
   EVMNode = "evm-node",
   /**

@@ -52,6 +52,7 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
@@ -232,12 +233,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
 
         const context = await session.vaultContext();
 
-        // The drain put the vault account's nonce back, so the nonce the flush
-        // assigns is the account's next expected tx.
-        withdrawRequestId = await startWithdraw(context, {
+        // The drain put the vault account's nonce back, so the nonce the start
+        // takes is the account's next expected tx.
+        const inIndex = await startWithdraw(context, {
           amount: WITHDRAW_AMOUNT,
           destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
         });
+        withdrawRequestId = await sendWithdraw(context, inIndex);
         expect(withdrawRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -351,8 +353,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       "completeWithdraw: the failure attestation re-mints the burned tokens and consumes the request",
       async () => {
         // Final leg: the request is on the vault ledger and the MPC's FAILURE
-        // attestation is posted (previous steps). Settling queues it at width 0,
-        // flushes it, and completeWithdraw takes its failure branch: the
+        // attestation is posted (previous steps). Settling records it at width 0,
+        // and completeWithdraw takes its failure branch: the
         // transfer moved nothing, so it re-mints the surrendered shielded value
         // to the withdrawer (this session's wallet, which proves the pinned
         // ownership commitment) and consumes the request (double-settle

@@ -1,10 +1,10 @@
 // The approve e2e flow: the vault's own EVM account grants its two contract-fixed
 // spenders an unlimited allowance, the Uniswap router on the suite's ERC20 (which a
 // swap out of that token needs) and the stataToken wrapper on its underlying (which a
-// supply needs). Each approval runs the six steps: the deployer starts it, a flush
-// assigns the vault nonce, the send records it for the MPC, then the MPC's
-// attestation is queued, flushed and settled by `completeApprove`, which closes the
-// request and mints nothing. The spec ends each approval by reading the allowance on
+// supply needs). Each approval runs its steps: the deployer starts it, which takes
+// the vault nonce, the send records it for the MPC, then the MPC's attestation is
+// recorded and settled by `completeApprove`, which closes the request and mints
+// nothing. The spec ends each approval by reading the allowance on
 // the EVM side.
 //
 // The starts are deployer-gated: the suite's user identity is the deployer (the
@@ -136,7 +136,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       let requestId: RequestIdHex;
 
       it(
-        `start: the deployer queues the ${name}, a flush assigns its vault nonce, and it is sent`,
+        `start: the deployer starts the ${name}, which takes its vault nonce, and it is sent`,
         async () => {
           const resumeId = env[resumeVariable];
           if (resumeId) {

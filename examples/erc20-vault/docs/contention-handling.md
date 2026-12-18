@@ -3,478 +3,399 @@
 Many users drive the vault at once, and every Midnight transaction is proven
 against the ledger state its prover saw. When a transaction reaches the chain,
 each value it read must still hold. If another transaction changed one of those
-values in between, the later transaction fails and has to be re-proven against
-the new state. Two transactions that only touch different indexes of the same map
-never conflict. Two transactions that both read a single shared cell and one of
-them writes it always can.
+values in between, the later transaction fails and has to be proven again
+against the new state. Two transactions that touch only different keys of the
+same map never conflict. Two transactions that both read one shared value, when
+one of them writes it, always can.
 
-Some vault state is genuinely shared by every request. The vault's rule is
-that, after `initialise`, such state has exactly one writer: `flushQueue`.
-Every other circuit works only on entries keyed by its own request, so the
-circuits users call (start, send, queue an attestation, complete) never
-conflict with the flush, and calls for different requests never conflict with
-each other. The one exception is the deployer's `setGasParams`: it rewrites
-the gas settings every vault-signed start reads, so a vault-signed start
-proven before it lands must be re-proven. Apart from that, all contention is
-concentrated in the flush, where it is cheap to
-handle: a flush carries no user funds or secrets, anyone may submit one, and a
-flush that loses a race is simply rebuilt from the new state and resubmitted.
-The price of a lost race is the losing flush's fee.
+The vault keeps two values that every request shares: the vault EVM account's
+next nonce and the highest EVM block height any attestation has carried. Each
+is the counter of a `NumberedSet`, and every circuit changes a counter without
+reading it, so the ledger applies the change to whatever state the transaction
+lands on. Every other value a user's circuit reads is either an entry keyed by
+that caller's own request or configuration only the deployer changes (the gas
+settings, the allowed tokens and their fees, the fee recipient). So user calls
+never conflict with each other on what they read. A start that read a setting
+the deployer changed before it landed fails and is built again.
 
-## The shared cells
+Reading nothing shared does not make every pair of raced transactions land: a
+transaction also declares its gas against the state it was built on.
+[What two raced transactions do](#what-two-raced-transactions-do) states which
+land, as measured.
 
-| Cell             | Read and written by              | Holds                                                            |
-| ---------------- | -------------------------------- | ---------------------------------------------------------------- |
-| `globalLastSeen` | `flushQueue` (written once by `initialise`) | the highest block height of any attestation the flush has folded |
-| `vaultAccountNonce` | `flushQueue`                     | the vault EVM account's next nonce                               |
+## The two counters
 
-`globalLastSeen` is the safety bound every settlement checks: an attestation
-settles a request only if it comes from a block strictly above every height the
-vault had seen when it accepted that request (see
-[The last seen height](#the-last-seen-height)). `initialise` sets it to the
-current EVM height.
+A `NumberedSet<K>` holds keys, each numbered with the set's counter at the
+moment it was inserted, and the counter itself. `insert`,
+`insertWithoutAdvancing`, `raiseTo` and `remove` change the set without the
+circuit reading the counter. `member` and `lookup` are read in the circuit, and
+the proof commits to what they returned, so a circuit reads only its own
+request's key, whose number never changes while the key is in the set.
 
-`vaultAccountNonce` hands each request the vault's own account signs a nonce the
-flush assigns to no other request (see [Vault-signed requests](#vault-signed-requests)). It
-starts at 0, as every deployment derives a fresh vault account from its own
-contract address.
+| Ledger field  | Keys                                         | Each key's number                                    | The counter                                   |
+| ------------- | -------------------------------------------- | ---------------------------------------------------- | --------------------------------------------- |
+| `vaultNonces` | the `inIndex` of every open vault-signed request | the vault EVM account nonce the request signs at   | the account's next nonce                      |
+| `lastSeen`    | the request id of every sent request          | the highest attested EVM height when it was sent    | the highest EVM height any attestation carried |
 
-## Buffers
+- **`vaultNonces`.** The start of a vault-signed action calls
+  `vaultNonces.insert(inIndex)`, which numbers the request with the next nonce
+  and advances the counter. Two starts that land in either order therefore
+  take two different nonces. The counter starts at 0, as every deployment
+  derives a fresh vault account from its own contract address, and nothing
+  lowers it, so a nonce is handed out once for the life of the contract.
+- **`lastSeen`.** A request is stamped when it is sent, with
+  `lastSeen.insertWithoutAdvancing(requestId)`: it takes the counter's value
+  and the counter stays. `recordAttestation` raises the counter with
+  `lastSeen.raiseTo(blockHeight)`, which keeps the higher of the two whatever
+  order attestations land in. `initialise` sets the starting height the same
+  way.
 
-Requests and attestations each pass through a pair of buffers: an input buffer
-that users write to and an output buffer that only the flush inserts into.
-Completion removes the entries it consumes from both output buffers. Each entry
-lives under its own index, so writes by different users never collide.
+Both live in the "Requests" section of
+[the contract](../contract/src/erc20-vault.compact). Off chain,
+`vaultNonces.read()` and `lastSeen.read()` give the counters, and `lookup`,
+`member`, `size()` and iteration (as `[key, number]` pairs) the keys.
 
-| Ledger field              | Index                                | Written by          | Removed by          |
-| ------------------------- | ------------------------------------ | ------------------- | ------------------- |
-| `inputRequestBuffer`      | a caller-chosen random index         | the start circuit   | the flush           |
-| `outputRequestBuffer`     | the request index of the flushed entry | the flush          | the complete circuit |
-| `inputAttestationBuffer`  | the request id                       | `queueAttestation`  | the flush           |
-| `outputAttestationBuffer` | the request id                       | the flush           | the complete circuit |
-| `evictionMap`             | the request id                       | the send circuit    | the complete circuit |
+## The request maps
 
-A request entry (`RequestBufferEntry`) has one size for every action. It
-carries:
+Beside the two sets, a request lives in maps keyed by its own `inIndex` or its
+own request id, so writes for different requests never collide:
 
-- **The action.**
-- **The nonce.** `useNextVaultAccountNonce` is `false` when the start sets the nonce,
-  which is taken verbatim: a deposit names the depositor's own account nonce,
-  and a nonce replacement carries the vault account nonce of the sent request
-  it replaces. It is
-  `true` for a withdrawal, a swap, a supply, a redeem or an approval, which
-  the vault's account signs at a nonce the caller does not choose: the start
-  writes 0, and the flush replaces it with the vault's next nonce.
-- **The input index** it was queued under, which is public already.
-- **An ownership commitment**, `ownershipCommitment(inIndex, secret key)`. The
-  complete circuit recomputes it from the stored index and the caller's
-  secret, so only the requester can complete.
-- **An args hash**, committing to the action's own arguments.
+| Ledger field                    | Key           | Holds                                                                  | Written by                                                         | Removed by                |
+| ------------------------------- | ------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------- |
+| `vaultNonces`                   | `inIndex`     | the request's nonce                                                    | the start of a vault-signed action                                 | its complete              |
+| `startedRequests`               | `inIndex`     | a `StartedRequest`: the action and the ownership commitment            | the start of a vault-signed action                                 | its send                  |
+| `lastSeen`                      | request id    | the request's stamp                                                    | the send of a vault-signed action, the start of a deposit or a nonce replacement | the complete |
+| `sentRequests`                  | request id    | a `SentRequest`: the action, the ownership commitment and, for a vault-signed request, its `inIndex` | the same circuit that stamps it                    | the complete              |
+| `attestations`                  | request id    | an `AttestationRecord`                                                 | `recordAttestation`                                                | the complete              |
+| the action's event map          | request id    | the `SignBidirectionalEvent` the MPC signs                             | the circuit that stamps the request                                | the complete              |
+| the action's args map           | `inIndex` (vault-signed) or request id | the action's arguments and gas, fixed at start                | the start                                                          | the complete              |
 
-The arguments themselves live in the action's own args map, keyed by the input
-index: `depositArgsMap` holds each deposit's `DepositArgs` (the
-`DepositRequest`, the MPC derivation path of the depositor's EVM account, and
-the gas envelope), `withdrawArgsMap` each withdrawal's `WithdrawArgs` (the
-`WithdrawRequest` and the vault's gas envelope at start), `approveArgsMap`
-each approval's `ApproveArgs` (the `ApproveRequest`, naming the ERC20 and the
-spender, and the vault's gas envelope at start), `replaceNonceArgsMap` each
-nonce replacement's `ReplaceNonceArgs` (the vault's gas envelope at start),
-`swapArgsMap` each swap's `SwapArgs` (the `SwapRequest` and the vault's gas
-envelope at start), `supplyArgsMap` each supply's `SupplyArgs` (the
-`SupplyRequest`, naming the amount, and the vault's gas envelope at start),
-and `redeemArgsMap` each redeem's `RedeemArgs` (the `RedeemRequest`, naming
-the shares, and the vault's gas envelope at start).
-The start circuit writes them, the send circuit reads them, and the
-complete circuit removes them (reading them first in the actions that can
-mint). The flush never touches them, so its cost does not grow with the
-actions the vault supports.
-The start circuit refuses an index that either the input buffer or its args
-map already holds.
+The event maps are `bidirectionalDepositMap`, `bidirectionalWithdrawMap`,
+`bidirectionalApproveMap`, `bidirectionalSwapMap`, `bidirectionalSupplyMap`,
+`bidirectionalRedeemMap` and `bidirectionalReplaceNonceMap`. The args maps are
+`withdrawArgsMap`, `approveArgsMap`, `swapArgsMap`, `supplyArgsMap` and
+`redeemArgsMap`, keyed by `inIndex`, and `depositArgsMap` and
+`replaceNonceArgsMap`, keyed by request id.
 
-The flush stores the entry in `outputRequestBuffer` together with the
-`lastSeen` height at that moment, under the entry's **request index**
-(`requestIndex`): a hash of the nonce and the args hash, which together
-determine the EVM transaction. Each action's args hash starts with a domain tag
-no other action uses, and each action fixes whether the nonce is the vault's,
-so the index needs neither the action nor the nonce flag. It deliberately leaves
-out the input index and the ownership commitment, so two identical requests
-share one request index.
+A request's ownership is pinned when it opens. A vault-signed request has no
+request id yet at its start, so it pins `indexOwnershipCommitment(inIndex,
+secret key)`. A deposit and a nonce replacement pin
+`requestOwnershipCommitment(requestId, secret key)`. The complete circuit
+recomputes the commitment from the caller's secret, so only the requester can
+complete.
 
-The entry and its arguments fix every byte of the EVM transaction, gas
-included, so sending is permissionless and chooses nothing. The send never
-writes to an output buffer. It records the request in the action's event map
-and the request id in `evictionMap` (request id to request index), which is how
-the queue and complete circuits find the entry from an attestation. A second
-send of the same entry builds the same request id, which the event map already
-holds, so each entry is sent at most once.
-
-An attestation record (`AttestationRecord`) holds the block height, the output
-kind and the output's width and hash, stored under its request id. It holds no
-output: the complete circuit passes the serialised output again and checks it
-against the width and hash, so one record type and one pair of buffers serve
-every output width.
+**Clean up.** Every key lives exactly as long as its request is open. The
+complete circuits remove the request from `sentRequests`, `attestations`,
+`lastSeen`, `vaultNonces` (vault-signed), the event map and the args map,
+whatever the verdict, so a settled request leaves every set and map as it was
+before the request opened. The counters are not keys and stay: `vaultNonces`
+keeps the account's next nonce and `lastSeen` the highest attested height.
+[`clean-up.test.ts`](../contract/tests/clean-up.test.ts) checks this for every
+action on every verdict, a stale attestation included.
 
 ## The deposit lifecycle
 
-A deposit takes six transactions from start to completion. Only the two
-flushes touch shared state.
+A deposit is signed by the depositor's own derived EVM account at a nonce the
+depositor names, so its start can build the whole EVM transaction. It takes
+three transactions:
 
-1. **Start.** The depositor calls `startDeposit` with a random input index,
-   their account's nonce, the gas envelope and the `DepositRequest`. It writes
-   the arguments into `depositArgsMap` and the entry into `inputRequestBuffer`.
-2. **Flush the request.** A flush moves the entry to `outputRequestBuffer`
-   under its request index and records the current `globalLastSeen` as its
-   `lastSeen`.
-3. **Send.** Anyone calls `sendDeposit` with the request index. It builds the
-   sign bidirectional request from the entry and its arguments, records it in
-   `bidirectionalDepositMap`, writes `evictionMap`, and notifies the MPC.
-4. **Queue the attestation.** Once the MPC has attested the EVM outcome,
-   anyone calls `queueAttestation` with the attestation, whatever its verdict.
-   It verifies the MPC's signature, finds the entry through `evictionMap`,
-   checks that the attestation's block height is above the entry's
-   `lastSeen`, and writes the record into `inputAttestationBuffer` under the
-   request id.
-5. **Flush the attestation.** A flush moves the record to
-   `outputAttestationBuffer` and raises `globalLastSeen` to its block height if
-   that height is higher.
-6. **Complete.** The depositor calls `completeDeposit` with the request id, the
-   serialised output, a mint nonce and an optional recipient. It checks that
-   the record's block height is strictly above the entry's `lastSeen` and that
-   the caller owns the entry, then removes the request's event, its arguments,
-   its `evictionMap` entry, the attestation and the output entry. It then
-   branches on the verdict:
+1. **Start.** The depositor calls `startDeposit` with their account's nonce,
+   the gas envelope and the `DepositRequest`. It builds the sign bidirectional
+   request, refuses a request id `lastSeen` already holds
+   (`Request already sent`), stamps the request in `lastSeen`, writes
+   `sentRequests`, `depositArgsMap` and `bidirectionalDepositMap`, notifies the
+   MPC, and returns the request id.
+2. **Record the attestation.** Once the MPC has attested the EVM outcome,
+   anyone calls `recordAttestation` with it, whatever its verdict. It verifies
+   the MPC's signature, requires the request to be sent and not yet attested,
+   records the attestation (as unviable when it is stale, see
+   [The last seen height](#the-last-seen-height)), and raises the `lastSeen`
+   counter to its height.
+3. **Complete.** The depositor calls `completeDeposit` with the request id,
+   the serialised output, a mint nonce and an optional recipient. It checks
+   that the caller owns the request, removes every key of it, then branches on
+   the verdict:
    - **Executed:** it checks that the output has the record's width and hash,
      and mints the deposited amount when the attested transfer returned true.
      A transfer that returned false only closes the request.
    - **Failed or unviable:** nothing was surrendered, so it only closes the
      request, and the output it was passed is ignored.
 
-## The flush
+## Vault-signed requests
 
-`flushQueue` takes a vector of 10 slots. Each slot names a channel and an index:
+A withdrawal, a swap, a supply, a redeem or an approval is signed by the
+vault's own EVM account, so it needs the account's next nonce, and no two
+requests may get the same one. That nonce is fixed only when the start lands,
+and the request id covers it, so these actions keep the start and the send
+apart. The caller names a fresh random `inIndex` (`newInputIndex` in
+[`request-index.ts`](../contract/src/request-index.ts)), and the request is
+keyed by it until its send, and by its request id from then on:
 
-- **Request slot.** Moves one entry from `inputRequestBuffer` to
-  `outputRequestBuffer`, recording `globalLastSeen` as its `lastSeen`. A
-  vault-signed entry also takes `vaultAccountNonce` as its nonce, which then
-  advances by one.
-- **Attestation slot.** Moves one record from `inputAttestationBuffer` to
-  `outputAttestationBuffer` and folds its block height into `globalLastSeen`.
-- **Empty slot.** Does nothing, so a flush with fewer than 10 waiting items is
-  still a valid call.
+1. **Start.** The start refuses an `inIndex` `vaultNonces` already holds
+   (`Index already in use`), calls `vaultNonces.insert(inIndex)`, records the
+   `StartedRequest`, and copies the vault's gas settings into the action's args
+   map.
+2. **Send.** Anyone calls the action's send with the `inIndex`. It reads the
+   nonce with `vaultNonces.lookup(inIndex)`, removes the `StartedRequest`,
+   builds the request, stamps it in `lastSeen`, records it in the action's
+   event map and notifies the MPC. The start fixed every byte of the EVM
+   transaction, gas included, so the send chooses nothing and is
+   permissionless, and a started request never waits on its requester to reach
+   the MPC.
+3. **Record the attestation**, as for a deposit.
+4. **Complete.** The requester calls the action's complete, which checks
+   ownership, removes every key of the request, the `vaultNonces` key
+   included, and settles the verdict.
 
-A slot whose index is not in its input buffer fails the whole flush, with
-`Request not queued` or `Attestation not queued`. So does a request slot whose
-twin (an entry with the same request index) is still open, with `Identical
-request open`: the twin stays in `inputRequestBuffer`, and a later flush moves
-it once the open request settles. A flush that fails commits nothing and takes
-no vault nonce: it fails when it is built, or, when another flush changed the
-state after it was built, it lands as a failed fallible section. A flush
-fails only on the items its caller names, so what a user queues can never
-fail someone else's flush.
+Each request carries a nonce `vaultNonces` handed out once, so two otherwise
+identical withdrawals still build different EVM transactions and different
+request ids.
 
-Slots run in order, so within one flush a request slot placed after an
-attestation slot sees that attestation's height in its `lastSeen`.
+The withdrawal: `startWithdraw` takes the `inIndex`, the `WithdrawRequest` and
+the vault coin of the ERC20, whose value must equal the amount plus the
+withdraw fee. It burns the coin and mints the fee to the fee recipient.
+`sendWithdraw` builds `transfer(destEvmAddress, amount)` on the ERC20 with the
+derivation path `"vault"` and records it in `bidirectionalWithdrawMap`.
+`completeWithdraw` settles every verdict. A transfer that returned true moved
+the tokens, so the burn stands. One that returned false, failed or was unviable
+moved nothing, so it re-mints the amount to the withdrawer. The fee is not
+refunded.
 
-Flushing is permissionless, and a flush carries whichever waiting items its
-caller chooses. A flusher can leave an item out, but it cannot stop anyone
-else flushing it, and a user whose request is waiting can always flush it
-themselves. The flush does not have to take every waiting item: a rule forcing
-it to would make it read a count that every start writes, and every start would
-then conflict with every flush.
+The approval lets the vault's account grant one of its two pinned spenders an
+allowance the later EVM calls draw on: the Uniswap router for a swap, the
+stataToken wrapper for a supply. Both approvals share one action, one event map
+and one args map, as they build the same transaction. Only the deployer may
+start one. `startApproveRouter` takes the `inIndex` and the ERC20, and names
+the pinned `uniswapRouter` as the spender. `startApproveStata` takes only the
+`inIndex`, and names the pinned `stataToken` as the spender on
+`stataUnderlying`. Nothing is surrendered. `sendApprove` builds
+`approve(spender, unlimitedAllowance())` on the ERC20 and records it in
+`bidirectionalApproveMap`. `completeApprove` settles every verdict by closing
+the request.
 
-Two flushes built against the same state conflict when they carry a common
-item, when one raises `globalLastSeen` and the other read it (every slot that
-moves an item reads it), or when both move a vault-signed request (each reads
-and advances `vaultAccountNonce`). A slot that moves a caller-signed request never
-reads `vaultAccountNonce`. One of them lands, and the other is rebuilt and
-resubmitted. Only the flusher ever retries. Users' own transactions never fail
-because of a flush.
+The swap buys an exact amount of one ERC20 with at most a capped amount of
+another, through the pinned Uniswap router and the allowance a router approval
+granted. `startSwap` takes the `inIndex`, the `SwapRequest` and the vault coin
+of `erc20AddressIn`, whose value must equal `amountInMaximum` plus the swap fee.
+`sendSwap` builds `exactOutputSingle` on `uniswapRouter`, buying exactly
+`amountOut` of `erc20AddressOut` for at most `amountInMaximum` of
+`erc20AddressIn` and delivering it to `vaultEvmAddress`, and records it in
+`bidirectionalSwapMap`. The MPC decodes the router's `uint256` return, the
+input the swap spent, and attests it whole as 32 little-endian bytes after the
+two version bytes. `completeSwap` settles every verdict. An executed swap mints
+exactly `amountOut` of `erc20AddressOut` and the unspent
+`amountInMaximum - amountIn` of `erc20AddressIn` as change, a zero-value coin
+on an exact spend, under two caller-chosen nonces that must differ. A failed or
+unviable swap spent nothing, so it re-mints `amountInMaximum` of
+`erc20AddressIn`. Every mint goes to the swapper.
 
-The contract package's `flushPending` fills the slots from the ledger, up to 10 items: the
-items its caller names first, then queued attestations, then queued requests,
-each in ledger order. It leaves out a caller-signed request whose twin is open,
-or whose request index an earlier request in the batch already takes, as it would
-fail the flush, and it submits nothing when no item would move. A
-vault-signed request is never left out: its index covers the nonce the flush
-assigns, so it has no twin, and for the same reason its index is known only after
-its flush (`flushedRequestIndex` reads it). So another user's waiting repeats
-cannot fill a caller's flush, and `flushUntil` puts the items the caller waits
-for into every flush it submits.
+The supply deposits the vault account's pinned `stataUnderlying` into the
+pinned `stataToken` wrapper (an ERC-4626 tokenised vault) for shares, drawing
+on the allowance the stata approval grants. `startSupply` takes the `inIndex`,
+the `SupplyRequest` and the vault coin of `stataUnderlying`, whose value must
+equal the amount plus the supply fee. Both tokens are contract-fixed, so the
+request names only the amount. `sendSupply` builds
+`deposit(amount, vaultEvmAddress)` on `stataToken` and records it in
+`bidirectionalSupplyMap`. The MPC decodes the wrapper's `uint256` share count
+and attests it whole as 32 little-endian bytes after the two version bytes.
+`completeSupply` settles every verdict. An executed deposit minted shares to
+the vault account, so it mints the attested share count as the `stataToken`
+vault coin to the supplier. A failed or unviable one moved nothing, so it
+re-mints the `stataUnderlying` amount.
 
-The contract package's `flushPending` submits every flush with its whole transcript in the
-transaction's fallible section, which runs after the fee is paid. Before taking
-a fee, a node must be able to reject a transaction cheaply: it refuses one
-whose proof check plus guaranteed section takes longer than
-`max(15 ms, 2 µs per byte)`. midnight-js chooses the section before the wallet
-adds its fee payment, so on its own it leaves a one-item flush in the
-guaranteed section, where the payment then pushes it past that limit. In the
-fallible section only the proof check and the payment count. The same choice
-means a flush that loses a race still lands, as a failed fallible section, and
-pays its fee.
+The redeem is the supply in reverse. It redeems shares the vault account holds
+in the pinned `stataToken` wrapper for the `stataUnderlying` they are worth.
+The vault account owns the shares it burns, so no approval is involved.
+`startRedeem` takes the `inIndex`, the `RedeemRequest` and the vault coin of
+`stataToken`, whose value must equal the shares plus the redeem fee.
+`sendRedeem` builds `redeem(shares, vaultEvmAddress, vaultEvmAddress)` on
+`stataToken` and records it in `bidirectionalRedeemMap`. The MPC decodes the
+wrapper's `uint256` asset amount and attests it whole as 32 little-endian
+bytes after the two version bytes. `completeRedeem` settles every verdict. An
+executed redeem paid the vault account the underlying, so it mints the
+attested asset amount as the `stataUnderlying` vault coin to the redeemer. A
+failed or unviable one burned nothing, so it re-mints the surrendered shares.
+
+The swap, supply and redeem keep their fee on every verdict, as the withdrawal
+does.
 
 ## The last seen height
 
 An MPC attestation names a request id and the height of the finalised EVM
 block that settled it. The vault must never settle a request with an
 attestation that describes anything other than that request's own
-transaction. The `lastSeen` check is how the vault guarantees it for every
-request, whatever its action: an attestation settles an entry only if its
-block height is strictly greater than the entry's `lastSeen`. It is the
-pattern for consuming MPC attestations safely, and the vault applies it
-without exception.
+transaction. The `lastSeen` stamp is how the vault guarantees it for every
+request, whatever its action: an attestation settles a request on its own
+verdict only if its block height is strictly greater than the request's stamp.
+An attestation at or below the stamp is stale, and `recordAttestation` records
+it as unviable with the empty output, which every complete accepts. The
+request then closes on the failure branch: a deposit, an approval or a nonce
+replacement only closes, and the other actions re-mint what they surrendered.
 
-The guarantee rests on three orderings the design enforces:
+The guarantee rests on three facts the contract enforces:
 
-- **An attestation is consumed only after its height is folded.** The
-  complete circuit reads from `outputAttestationBuffer`, which only the flush
-  fills, and the flush raises `globalLastSeen` as it does.
-- **An entry's bound is taken when it is flushed.** Its `lastSeen` is
-  `globalLastSeen` at that moment, so it is at least the height of every
-  attestation the vault had folded before accepting the request.
-- **An identical request waits for the first to close.** The request index
-  keeps an identical second request in `inputRequestBuffer` until the first is
-  settled, and settling needs the first request's attestation to be folded.
-  So the second request's `lastSeen` is at least that attestation's height,
-  and replaying the first attestation against it fails.
+- **A real attestation lies above the stamp.** A request is stamped when its
+  send lands, with the highest height any attestation carried, and the MPC
+  signs only after the send. So the transaction an attestation describes lands
+  in a block strictly above every height the vault had recorded.
+- **An attestation raises the height as it is recorded.** `recordAttestation`
+  calls `lastSeen.raiseTo` in the same transaction, and a complete needs the
+  record.
+- **A request id is open at most once.** The stamp refuses a request id
+  `lastSeen` holds, so an identical second request can be sent only after the
+  first has settled, and so after the first's attestation has raised the
+  counter. The second request is stamped at least at that height, and a replay
+  of the first attestation against it is stale.
 
 A deposit shows why this matters. Its EVM transaction is determined by the
 depositor (their derived account, their nonce, their token and amount, and the
-gas they choose), so an identical second deposit can produce the identical
-request id. The Signet protocol promises nothing for a request made again
-after its transaction ran. If the MPC attests it at all, the only attestation
-it can give is the one that settled the first deposit, at the same height. The
-`lastSeen` check rejects it. An identical repeat of a deposit therefore never
-settles: it shares the first deposit's nonce, which the first deposit's
-transaction consumed, so every attestation of it describes a block the vault
-has already folded.
-
-A real attestation for a new request passes: its transaction is signed only
-after the entry was flushed, so it lands in a block strictly above every height
-the flush had seen. One case does not pass. A deposit names the depositor's own
-nonce. When another request's transaction consumed that nonce before the
-flush, the MPC attests this deposit unviable only if the deposit was already
-sent when that other request was answered, and then at that transaction's
-block, which can lie at or below the entry's `lastSeen`. Otherwise the MPC
-never attests it. Either way such a deposit stays open, with nothing lost, as
-a deposit surrenders nothing at start.
+gas they choose), so an identical second deposit produces the identical request
+id. The Signet protocol promises nothing for a request made again after its
+transaction ran. If the MPC attests it at all, the only attestation it can give
+is the one that settled the first deposit, at the same height. That
+attestation is stale against the second deposit's stamp, so the second deposit
+closes as unviable and mints nothing. The same holds for a deposit whose nonce
+another transaction of the depositor's account consumed before the deposit was
+sent, whenever the MPC attests it at a height at or below its stamp.
 
 The vault trusts the MPC to attest a request only at the height of the
 finalised block holding the transaction the attestation describes, as the
 Signet protocol defines it. The MPC may publish the same attestation more than
-once: the `lastSeen` check and the removals at complete stop a repeat from
-settling a second time.
+once: `recordAttestation` refuses a request id that already has a record
+(`Attestation already recorded`), and the removals at complete make a later
+copy fail with `Request not sent`.
 
-## Why the queue needs no output
+The starting height is a value funds depend on. `initialise` raises the counter
+to the height it is given, and every stamp is at least that height, so a start
+height above the block a vault-signed transaction lands in turns its executed
+attestation stale: the request closes as unviable and re-mints what it
+surrendered, though the EVM transaction moved the tokens. The deploy package
+takes the height from `EVM_START_HEIGHT` when it is set, else the latest block
+`EVM_RPC_URL` reports, else zero
+([`initialise-vault.ts`](../deploy/src/initialise-vault.ts)).
+
+## Why the attestation record holds no output
 
 The MPC signs one digest over the request id, block height, output kind,
 output length and a hash of the serialised output
 (`calculateSignetAttestationDigestV1` in `@sig-net/midnight`), and the
-attestation carries every one of them. The queue recomputes the digest from
-those fields and verifies the signature over it
+attestation carries every one of them. `recordAttestation` recomputes the
+digest from those fields and verifies the signature over it
 (`verifyRespondBidirectionalAttestationV1`) before recording anything, so the
-block height the flush folds into `globalLastSeen` is one the MPC signed: a
-forged height, such as `2^64 - 1`, which would stop every later request from
-ever settling, fails the check.
+block height it raises the counter to is one the MPC signed: a forged height,
+such as `2^64 - 1`, which would make every later attestation stale, fails the
+check.
 
-The output itself is checked where it is consumed: the complete circuit takes
-it at its exact width and compares its width and hash with the record. The hash
-alone does not commit to the width (outputs that differ only in trailing zero
-bytes share a hash), so both are compared. One queue circuit serves every
-output width.
+The record (`AttestationRecord`) keeps the block height, the output kind and
+the output's width and hash. The output itself is checked where it is
+consumed: the complete circuit takes it at its exact width and compares its
+width and hash with the record. The hash alone does not commit to the width
+(outputs that differ only in trailing zero bytes share a hash), so both are
+compared. One record type and one attestation circuit serve every output
+width.
 
 ## Invariants the circuits keep
 
-- **Only the flush writes shared state.** No circuit other than `flushQueue`
-  and `initialise` reads or writes `globalLastSeen`, and none other than
-  `flushQueue` reads or writes `vaultAccountNonce`.
-- **Only the flush inserts into an output buffer.** Send writes the event map
-  and `evictionMap`, and the complete circuit only removes.
-- **The flush never touches arguments.** An action's arguments go into its
-  args map at start and leave it at complete, so the flush moves a small entry
-  of one size whatever the action.
-- **A request is sent at most once.** The entry and its arguments fix the
-  whole EVM transaction, so a second send builds the same request id, and the
-  send refuses an id the action's event map already holds.
-- **An attestation settles at most once.** The complete circuit removes the
-  output entry, the `evictionMap` entry and the attestation, and fails when
-  any of them is absent. Attestations are public and stay validly signed
-  forever, so anything less would let one be queued and settled again.
-- **Only attestations for sent, open requests are queued.** `queueAttestation`
-  finds the entry through `evictionMap` and checks its `lastSeen`, which keeps
-  junk and stale attestations out of the flush's slots.
-- **Queued attestations never overwrite each other.** Both attestation buffers
-  are keyed by request id, and queueing refuses a request id either already
-  holds.
-- **Sending is permissionless.** The send chooses nothing: the requester fixed
-  the gas at start, so whoever sends only pays the Midnight fee.
-
-## Vault-signed requests
-
-A withdrawal, a swap, a supply, a redeem or an approval is signed by the
-vault's own EVM account, so it needs the account's next nonce, and no two
-requests may get the same one. That
-nonce is the second shared cell, and it follows the same rule: the flush is its
-only reader and writer.
-
-- **A request slot assigns it.** An entry with `useNextVaultAccountNonce` set takes the
-  current `vaultAccountNonce` before its request index is computed, and the cell
-  advances only once the entry moves. Assigning before advancing gives the
-  first vault request nonce 0, the account's next unused nonce: any other start
-  would leave every later vault transaction waiting behind a nonce no request
-  uses. A flush that fails on any slot commits nothing, so it never burns a
-  nonce.
-- **Such requests never collide.** Each carries a nonce the flush assigned
-  once, so their request indexes are unique and they never wait as twins, even
-  when two withdrawals are otherwise identical.
-- **Every flushed vault request can be sent.** Sends are permissionless, so a
-  nonce the flush assigned never waits on its requester to reach the MPC.
-
-The withdraw lifecycle is the deposit's six steps with three differences:
-
-1. **Start.** `startWithdraw` takes the input index, the `WithdrawRequest` and
-   the vault coin of the ERC20, whose value must equal the amount. It burns the
-   coin, copies the vault's gas settings into `withdrawArgsMap`, and queues the
-   entry with `useNextVaultAccountNonce` set.
-2. **Send.** `sendWithdraw` builds `transfer(destEvmAddress, amount)` on the
-   ERC20 with the derivation path `"vault"` and the nonce the flush assigned,
-   and records it in `bidirectionalWithdrawMap`.
-3. **Complete.** `completeWithdraw` settles every verdict. A transfer that
-   returned true moved the tokens, so the burn stands. One that returned false,
-   failed or was unviable moved nothing, so it re-mints the burned amount to
-   the withdrawer.
-
-The approve lifecycle is the same six steps. It lets the vault's account grant
-one of its two pinned spenders an allowance the later EVM calls draw on: the
-Uniswap router for a swap, the stataToken wrapper for a supply. Both approvals
-share one action, one event map and one args map, as they build the same
-transaction:
-
-1. **Start.** Only the deployer may start an approval.
-   `startApproveRouter` takes the input index and the ERC20, and names the
-   pinned `uniswapRouter` as the spender. `startApproveStata` takes only the
-   input index, and names the pinned `stataToken` as the spender on
-   `stataUnderlying`. Either copies the vault's gas settings into
-   `approveArgsMap` and queues the entry with `useNextVaultAccountNonce` set. Nothing is
-   surrendered.
-2. **Send.** `sendApprove` builds `approve(spender, unlimitedAllowance())` on
-   the ERC20 with the derivation path `"vault"` and the nonce the flush
-   assigned, and records it in `bidirectionalApproveMap`.
-3. **Complete.** `completeApprove` settles every verdict by closing the
-   request. It mints nothing, as the start surrendered nothing.
-
-The swap lifecycle is the same six steps. It buys an exact amount of one ERC20
-with at most a capped amount of another, through the pinned Uniswap router and
-the allowance a router approval granted:
-
-1. **Start.** `startSwap` takes the input index, the `SwapRequest` and the
-   vault coin of `erc20AddressIn`, whose value must equal `amountInMaximum`.
-   It burns the coin, copies the vault's gas settings into `swapArgsMap`, and
-   queues the entry with `useNextVaultAccountNonce` set.
-2. **Send.** `sendSwap` builds `exactOutputSingle` on `uniswapRouter`, buying
-   exactly `amountOut` of `erc20AddressOut` for at most `amountInMaximum` of
-   `erc20AddressIn` and delivering it to `vaultEvmAddress`, with the
-   derivation path `"vault"` and the nonce the flush assigned, and records it
-   in `bidirectionalSwapMap`.
-3. **Queue the attestation.** The MPC decodes the router's `uint256` return,
-   the input the swap spent, and attests it whole as 32 little-endian bytes,
-   and the swap's attestation is queued with `queueAttestation`.
-4. **Complete.** `completeSwap` settles every verdict. An executed swap mints
-   exactly `amountOut` of `erc20AddressOut` and the unspent
-   `amountInMaximum - amountIn` of `erc20AddressIn` as change, a zero-value
-   coin on an exact spend, under two caller-chosen nonces that must differ. A
-   failed or unviable swap spent nothing, so it re-mints `amountInMaximum` of
-   `erc20AddressIn`. Every mint goes to the swapper.
-
-The supply lifecycle is the same six steps. It deposits the vault account's
-pinned `stataUnderlying` into the pinned `stataToken` wrapper (an ERC-4626
-tokenised vault) for shares, drawing on the allowance the stata approval grants:
-
-1. **Start.** `startSupply` takes the input index, the `SupplyRequest` and the
-   vault coin of `stataUnderlying`, whose value must equal the amount. It burns
-   the coin, copies the vault's gas settings into `supplyArgsMap`, and queues
-   the entry with `useNextVaultAccountNonce` set. Both tokens are contract-fixed, so the
-   request names only the amount.
-2. **Send.** `sendSupply` builds `deposit(amount, vaultEvmAddress)` on
-   `stataToken` with the derivation path `"vault"` and the nonce the flush
-   assigned, and records it in `bidirectionalSupplyMap`.
-3. **Queue the attestation.** The MPC decodes the wrapper's uint256 share
-   count and attests it whole as 32 little-endian bytes. Every verdict is
-   queued with `queueAttestation`.
-4. **Complete.** `completeSupply` settles every verdict. An executed deposit
-   minted shares to the vault account, so it mints the attested share count
-   as the `stataToken` vault coin to the supplier. A failed or unviable one
-   moved nothing, so it re-mints the burned `stataUnderlying` amount.
-
-The redeem lifecycle is the same six steps, the supply's in reverse. It
-redeems shares the vault account holds in the pinned `stataToken` wrapper for
-the `stataUnderlying` they are worth. The vault account owns the shares it
-burns, so no approval is involved:
-
-1. **Start.** `startRedeem` takes the input index, the `RedeemRequest` and the
-   vault coin of `stataToken`, whose value must equal the shares. It burns the
-   coin, copies the vault's gas settings into `redeemArgsMap`, and queues the
-   entry with `useNextVaultAccountNonce` set. Both tokens are contract-fixed, so the
-   request names only the shares.
-2. **Send.** `sendRedeem` builds `redeem(shares, vaultEvmAddress,
-   vaultEvmAddress)` on `stataToken` with the derivation path `"vault"` and the
-   nonce the flush assigned, and records it in `bidirectionalRedeemMap`.
-3. **Queue the attestation.** The MPC decodes the wrapper's uint256 asset
-   amount and attests it whole as 32 little-endian bytes. Every verdict is
-   queued with `queueAttestation`.
-4. **Complete.** `completeRedeem` settles every verdict. An executed redeem
-   paid the vault account the underlying, so it mints the attested asset
-   amount as the `stataUnderlying` vault coin to the redeemer. A failed or
-   unviable one burned nothing, so it re-mints the surrendered shares.
+- **No circuit reads a counter.** The circuits change `vaultNonces` and
+  `lastSeen` only through `insert`, `insertWithoutAdvancing`, `raiseTo` and
+  `remove`, and read only the key of the request they serve.
+- **A vault nonce is handed out once.** `vaultNonces.insert` numbers each
+  start with the counter and advances it, and no circuit lowers it.
+- **A request is sent at most once.** The stamp refuses a request id `lastSeen`
+  holds, and a send removes the `StartedRequest` it needs.
+- **Only attestations for sent, open requests are recorded.**
+  `recordAttestation` requires the request id in `lastSeen` and refuses one
+  `attestations` already holds.
+- **An attestation settles at most once.** The complete removes the request
+  from `sentRequests`, `attestations` and `lastSeen`, and fails when the
+  request or its record is absent. Attestations are public and stay validly
+  signed forever, so anything less would let one be recorded and settled
+  again.
+- **Sending is permissionless.** The send chooses nothing: the start fixed the
+  gas, so whoever sends only pays the Midnight fee.
 
 ## Nonce replacement
 
 A vault-signed transaction that can never be mined (its fee below what the
 network will take, or never broadcast at all) holds its nonce, and every
 later vault transaction waits behind it. The deployer unsticks the account by
-replacing that nonce with a zero-value self-transfer, the Replace nonce
-section of the contract. It runs the same six steps with these differences:
+replacing that nonce with a zero-value self-transfer, the "Replace nonce"
+section of the contract. Its nonce is known at its start, so like a deposit it
+takes three transactions:
 
-1. **Start.** `startReplaceNonce` is deployer-gated and takes the input index
-   and the sent request to replace, as a request id and its action. It reads
-   the nonce from that request's event in the action's map, so only a nonce
-   the flush assigned and a send handed to the MPC can be replaced: a deposit
-   is refused, as the caller's account signs it, and so is a request that is
-   not sent under the named action or has already settled. It copies the
-   vault's fee settings at a 21000 gas limit into `replaceNonceArgsMap`, and
-   queues the entry with `useNextVaultAccountNonce` unset, so the flush takes that nonce
-   verbatim and leaves `vaultAccountNonce` alone.
-2. **Send.** `sendReplaceNonce` builds the transfer of zero to
-   `vaultEvmAddress`, with no calldata, under the derivation path `"vault"`,
-   and records it in `bidirectionalReplaceNonceMap`.
-3. **Queue the attestation.** A plain transfer returns no data, so the
-   replacement's output schema is empty and the MPC attests an executed
-   replacement over the EMPTY output, exactly as it attests a failed or
-   unviable one, and every verdict on a replacement is queued with
-   `queueAttestation`.
-4. **Complete.** `completeReplaceNonce` closes the request on every verdict,
+1. **Start.** `startReplaceNonce` is deployer-gated and takes the sent request
+   to replace, as a request id and its action. It reads the nonce from that
+   request's event in the action's map, so only a nonce `vaultNonces` handed
+   out and a send handed to the MPC can be replaced: a deposit is refused
+   (`Deposit has no vault nonce`), as the caller's account signs it, and so is
+   a request that is not sent under the named action or has already settled.
+   It copies the vault's fee settings at a 21000 gas limit into
+   `replaceNonceArgsMap`, builds the transfer of zero to `vaultEvmAddress` with
+   no calldata under the derivation path `"vault"`, stamps it, records it in
+   `bidirectionalReplaceNonceMap`, notifies the MPC and returns the
+   replacement's request id. The counter of `vaultNonces` is untouched.
+2. **Record the attestation.** A plain transfer returns no data, so the
+   replacement's output schema is empty, and the MPC attests an executed
+   replacement over the two version bytes alone.
+3. **Complete.** `completeReplaceNonce` closes the request on every verdict,
    as the replacement surrendered nothing.
 
 The request whose nonce was replaced can then never execute. The MPC attests
-it unviable at the block holding the replacement, which lies above its
-`lastSeen`, and its complete circuit takes the failure branch: a withdrawal
-re-mints what it burned. An MPC that posts no attestation for a replaced
-request leaves it open, and whatever it surrendered stays burned. A
-replacement that races the original transaction decides which of the two
-mines, so the deployer replaces a nonce only when the original is in flight
-nowhere.
+it unviable at the block holding the replacement, which lies above its stamp,
+and its complete takes the failure branch: a withdrawal re-mints what it
+burned. An MPC that posts no attestation for a replaced request leaves it
+open, and whatever it surrendered stays burned. A replacement that races the
+original transaction decides which of the two mines, so the deployer replaces
+a nonce only when the MPC has signed the original and it is in flight nowhere.
 
-## Costs
+## What two raced transactions do
 
-- **Latency.** Settling needs a second flush after the MPC attests, so a round
-  trip is six Midnight transactions.
-- **Flush throughput.** Every request uses two flush slots over its life, one
-  for its entry and one for its attestation, so a 10-slot flush carries the
-  equivalent of 5 complete requests.
-- **Serial flushes.** Concurrent flushes of the same waiting items conflict
-  (see [The flush](#the-flush)), so under load flushes land one after another,
-  and throughput is bounded by the flush width and the flush rate, not by the
-  number of users.
-- **No gas bump.** A request's gas is fixed at start, so a deposit queued with
+No circuit reads a shared counter: a start numbers its request with
+`vaultNonces.insert`, a send stamps with `lastSeen.insertWithoutAdvancing`, and
+an attestation raises the height with `lastSeen.raiseTo`. Two transactions
+built against one ledger state therefore do not conflict on a counter. The
+first describe of
+[`replay.test.ts`](../contract/tests/replay.test.ts) lands both of each raced
+pair in the simulator: two withdrawal starts take the next two nonces, two
+sends and two deposit starts are both stamped with the height, two
+attestations in either order leave the higher height, and two completes leave
+no key of either request.
+
+Landing is not the whole story. A transaction declares its gas against the
+state it was built on, and the first of a raced pair changes that state.
+Whether the second lands within its declared gas depends on how full the vault
+is:
+
+- **In the simulator**, the describe "gas declared against the state a
+  transaction was built on" of `replay.test.ts`: on an empty vault the second
+  of every raced pair runs out of declared gas. With 40 other withdrawals open
+  the second start, send, attestation and complete land within their gas, and a
+  second deposit start does not.
+- **On a live local node**, the race spec
+  [`race-e2e.test.ts`](../integration-tests/tests/race-e2e.test.ts), with 40
+  withdrawals open, over two runs: both raced starts land, both raced sends
+  land, and the node refuses the second of two raced `recordAttestation`
+  transactions at pre-dispatch with `ran out of gas budget`. The spec requires
+  both of each pair to land, so it fails at its attestation race. The
+  simulator's table is therefore no proof of what a node accepts.
+
+A flow raises a refused transaction as an error, and the caller must build and
+submit it again against the new state.
+
+The race spec is not in CI and not in `yarn test:erc20-vault:e2e`. It runs by
+hand on a local stack, after the happy-day spec that initialises the vault:
+
+```sh
+yarn test:erc20-vault:e2e:race
+```
+
+It runs the happy-day spec, then the race, in about 50 minutes.
+
+## Limits
+
+- **Latency.** A deposit and a nonce replacement take three Midnight
+  transactions from start to completion, and a vault-signed action four.
+- **No gas bump.** A request's gas is fixed at start, so a deposit started with
   too little gas to be mined stays pending until the network fee falls to meet
   it, or until the depositor starts a new deposit at the same nonce with more
   gas: when that one executes, the MPC attests the first one unviable and it
@@ -482,10 +403,10 @@ nowhere.
   start, and while its transaction waits, every later vault transaction waits
   behind its nonce, until the deployer replaces the nonce (see
   [Nonce replacement](#nonce-replacement)).
-- **No cancel.** No circuit closes an open request without an attestation that
-  passes the bound. A request that is sent but never mined stays in
-  `outputRequestBuffer`, and keeps its identical repeats in
-  `inputRequestBuffer`, until another request's transaction uses its nonce and
+- **No cancel.** No circuit closes an open request without a recorded
+  attestation. A vault-signed request that is started but never sent holds its
+  nonce until anyone sends it, as its `inIndex` is public. A request that is
+  sent but never mined stays open until another transaction uses its nonce and
   the MPC attests it unviable: a nonce replacement for a vault-signed request,
-  or a new deposit at the same nonce for a deposit. A request whose only
-  attestation is stale stays open for good.
+  or a new deposit at the same nonce for a deposit. A deposit that is never
+  mined and never superseded stays open.

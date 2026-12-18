@@ -2,9 +2,9 @@
 // with the generated `ledger()`. Takes the provider and address, so a browser
 // client, the deploy tooling and a read-only script all drive it the same way.
 
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
-import type { CoinPublicKey, EncPublicKey } from "@midnight-ntwrk/midnight-js-protocol/v9";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
+import type { CoinPublicKey, EncPublicKey } from "@midnightntwrk/midnight-js-protocol/v9";
 import { bytesToHex, hexToBytes, toSignBidirectionalEventIndex } from "@sig-net/midnight";
 
 import { ledger, type TokenFees } from "./managed/erc20-vault/contract/index.js";
@@ -34,9 +34,9 @@ export async function readVaultLedger(
 /**
  * Read and print the vault's public ledger state: initialisation status, the
  * configured vault EVM address, the pinned EVM chain, the vault EVM account's
- * next nonce, the ERC20s the vault allows, and the pending signet signature
- * requests of each action's map. No
- * proving keys or transactions involved.
+ * next nonce, the highest attested EVM height, the ERC20s the vault allows, and
+ * the pending signet signature requests of each action's map. No proving keys or
+ * transactions involved.
  *
  * @param publicDataProvider - The provider to query raw contract state through.
  * @param vaultContractAddress - The deployed vault contract address, as bare hex.
@@ -56,7 +56,8 @@ export async function printVaultState(
   console.log(`initialised:       ${String(state.initialised)}`);
   console.log(`vault EVM address: 0x${bytesToHex(state.vaultEvmAddress)}`);
   console.log(`EVM chain id:      ${String(state.evmChainId)}`);
-  console.log(`vault EVM nonce:   ${String(state.vaultAccountNonce)}`);
+  console.log(`vault EVM nonce:   ${String(state.vaultNonces.read())}`);
+  console.log(`last seen height:  ${String(state.lastSeen.read())}`);
   console.log(`fee recipient:     coin ${bytesToHex(state.feeRecipientCoinPublicKey.bytes)}`);
   console.log(`                   enc  ${bytesToHex(state.feeRecipientEncryptionPublicKey)}`);
   console.log(`allowed ERC20s:    ${String(state.allowedTokens.size())}`);

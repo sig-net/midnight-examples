@@ -6,8 +6,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import * as ledger from "@midnightntwrk/ledger-v9";
+import { computeSha256Hex } from "@midnightntwrk/midnight-js/utils";
 import { expectedVk } from "@sig-net/midnight-examples-erc20-vault-contract";
 import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
@@ -70,7 +70,7 @@ describe.skipIf(!HAS_VERIFIER_KEYS)(
   () => {
     it("reads every provable circuit's verifier key, matching the generated module's digest", () => {
       const circuitIds = Object.keys(expectedVk);
-      expect(circuitIds).toHaveLength(29);
+      expect(circuitIds).toHaveLength(26);
       const deferred = readDeferredCircuits(circuitIds);
       expect(deferred.map((c) => c.circuitId)).toEqual(circuitIds);
       for (const { circuitId, verifierKey } of deferred) {

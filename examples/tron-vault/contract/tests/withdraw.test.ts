@@ -1,4 +1,4 @@
-import type { EncodedShieldedCoinInfo } from "@midnight-ntwrk/compact-runtime";
+import type { EncodedShieldedCoinInfo } from "@midnightntwrk/compact-runtime-v1";
 import {
   bytesToHex,
   calculateRequestId,
@@ -44,7 +44,6 @@ import {
   DEST_TRON,
   DISTINCT_FEE_LIMITS,
   FEE_RECIPIENT_COIN_KEY,
-  flush,
   INT64_MAX,
   ledgerOf,
   MINT_NONCE,
@@ -76,7 +75,7 @@ import {
 } from "./vault-simulator.ts";
 
 describe("withdraw round trip", () => {
-  it("starts, flushes, sends, attests and completes a withdraw, keeping the burn", async () => {
+  it("starts, attests and completes a withdraw, keeping the burn", async () => {
     const { contract, ctx } = await deployListedVault();
 
     const { context: started, result: requestId } = await contract.circuits.startWithdraw(
@@ -114,22 +113,19 @@ describe("withdraw round trip", () => {
       tokenAddress: TRC20,
       amount: AMOUNT,
     });
-    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+    expect(ledgerOf(started).requests.lookup(requestId)).toEqual(
       pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
     );
-
-    const flushed = await flush(contract, started, {
-      requestIds: [requestId],
-      attestationIds: [],
-    });
-    const sent = (await contract.circuits.sendWithdraw(flushed, requestId)).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    expect(ledgerOf(started).lastSeen.lookup(requestId)).toBe(TRON_START_HEIGHT);
     const rawLedger = readSignetRequestsLedgerFromState(
-      sent.callContext.currentQueryContext.state,
+      started.callContext.currentQueryContext.state,
       VAULT_WITHDRAW_REQUESTS_PATH,
     );
     expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
-    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const notification = only(
+      decodeSignetLogEvents(started.events, SIGNET_ADDRESS),
+      "notification",
+    );
     const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
     expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
     expect(decodeSignBidirectionalNotification(post.event)).toEqual({
@@ -140,7 +136,7 @@ describe("withdraw round trip", () => {
 
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const completed = (
@@ -150,13 +146,12 @@ describe("withdraw round trip", () => {
     const settled = ledgerOf(completed);
     expect(settled.bidirectionalWithdrawMap.isEmpty()).toBe(true);
     expect(settled.withdrawSettleViews.isEmpty()).toBe(true);
-    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
-    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.requests.isEmpty()).toBe(true);
+    expect(settled.attestations.isEmpty()).toBe(true);
+    expect(settled.lastSeen.isEmpty()).toBe(true);
   });
 
-  it("settles three distinct withdrawals flushed together, each completing", async () => {
+  it("settles three distinct withdrawals open together, each completing", async () => {
     const { contract, ctx } = await deployListedVault();
     const withdrawals: { withdraw: WithdrawRequest; coin: EncodedShieldedCoinInfo }[] = [
       { withdraw: WITHDRAW, coin: WITHDRAW_COIN },
@@ -179,12 +174,8 @@ describe("withdraw round trip", () => {
     }
     expect(new Set(requestIds.map(requestIdHex)).size).toBe(3);
 
-    next = await flush(contract, next, { requestIds, attestationIds: [] });
-    expect(ledgerOf(next).inputRequestBuffer.isEmpty()).toBe(true);
-    expect(ledgerOf(next).outputRequestBuffer.size()).toBe(3n);
-    for (const requestId of requestIds) {
-      next = (await contract.circuits.sendWithdraw(next, requestId)).context;
-    }
+    expect(ledgerOf(next).requests.size()).toBe(3n);
+    expect(ledgerOf(next).lastSeen.size()).toBe(3n);
     for (const requestId of requestIds) {
       const attested = await attest(
         contract,
@@ -199,8 +190,8 @@ describe("withdraw round trip", () => {
     const settled = ledgerOf(next);
     expect(settled.bidirectionalWithdrawMap.isEmpty()).toBe(true);
     expect(settled.withdrawSettleViews.isEmpty()).toBe(true);
-    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.requests.isEmpty()).toBe(true);
+    expect(settled.attestations.isEmpty()).toBe(true);
   });
 });
 
@@ -455,27 +446,9 @@ describe("startWithdraw", () => {
         badCoin,
       ),
     ).rejects.toThrow(/Identical request in flight/);
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    await expect(
-      contract.circuits.startWithdraw(
-        asCaller(flushed, OTHER_SECRET_KEY),
-        WITHDRAW,
-        BASE_WINDOW,
-        badCoin,
-      ),
-    ).rejects.toThrow(/Identical request in flight/);
-    const sent = (await contract.circuits.sendWithdraw(flushed, requestId)).context;
-    await expect(
-      contract.circuits.startWithdraw(
-        asCaller(sent, OTHER_SECRET_KEY),
-        WITHDRAW,
-        BASE_WINDOW,
-        badCoin,
-      ),
-    ).rejects.toThrow(/Identical request in flight/);
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -523,7 +496,7 @@ describe("startWithdraw", () => {
         )
       ).context;
       expect(ledgerOf(second).bidirectionalWithdrawMap.size()).toBe(2n);
-      expect(ledgerOf(second).inputRequestBuffer.size()).toBe(2n);
+      expect(ledgerOf(second).requests.size()).toBe(2n);
     },
   );
 
@@ -544,12 +517,17 @@ describe("startWithdraw", () => {
   });
 
   // Tron took the transaction once, so the copy's only answer is the original's, at the
-  // height the copy's flush recorded as its lastSeen: stale, queued unviable, refunded.
+  // height the copy was numbered with: stale, recorded unviable, refunded.
   it("accepts an identical request once the first completed, and refunds it on the stale answer", async () => {
     const { contract, ctx } = await deployListedVault();
-    const original = await sentWithdraw(contract, ctx, WITHDRAW, BASE_WINDOW, WITHDRAW_COIN);
+    const original = await contract.circuits.startWithdraw(
+      ctx,
+      WITHDRAW,
+      BASE_WINDOW,
+      WITHDRAW_COIN,
+    );
     const attestation = respond(
-      original.requestId,
+      original.result,
       OutputKind.executed,
       OUTPUT_TRUE,
       TRON_ATTESTED_HEIGHT,
@@ -558,36 +536,29 @@ describe("startWithdraw", () => {
     const originalSettled = (
       await contract.circuits.completeWithdraw(
         originalAttested,
-        original.requestId,
+        original.result,
         OUTPUT_TRUE,
         MINT_NONCE,
       )
     ).context;
     expect(coinsMinted(originalAttested, originalSettled)).toEqual([]);
 
-    const copy = await sentWithdraw(
-      contract,
+    const copy = await contract.circuits.startWithdraw(
       asCaller(originalSettled, OTHER_SECRET_KEY),
       WITHDRAW,
       BASE_WINDOW,
       COPY_COIN,
     );
-    expect(copy.requestId).toEqual(original.requestId);
-    expect(ledgerOf(copy.context).outputRequestBuffer.lookup(copy.requestId).lastSeen).toBe(
-      TRON_ATTESTED_HEIGHT,
-    );
-    const queued = (await contract.circuits.queueAttestation(copy.context, attestation)).context;
-    expect(ledgerOf(queued).inputAttestationBuffer.lookup(copy.requestId).outputKind).toBe(
+    expect(copy.result).toEqual(original.result);
+    expect(ledgerOf(copy.context).lastSeen.lookup(copy.result)).toBe(TRON_ATTESTED_HEIGHT);
+    const copyAttested = await attest(contract, copy.context, attestation);
+    expect(ledgerOf(copyAttested).attestations.lookup(copy.result).outputKind).toBe(
       OutputKind.unviable,
-    );
-    const copyAttested = asCaller(
-      await flush(contract, queued, { requestIds: [], attestationIds: [copy.requestId] }),
-      OTHER_SECRET_KEY,
     );
     const copySettled = (
       await contract.circuits.completeWithdraw(
         copyAttested,
-        copy.requestId,
+        copy.result,
         OUTPUT_IGNORED_BOOL,
         MINT_NONCE,
       )
@@ -600,53 +571,6 @@ describe("startWithdraw", () => {
     ]);
     expect(ledgerOf(copySettled).bidirectionalWithdrawMap.isEmpty()).toBe(true);
     expect(ledgerOf(copySettled).withdrawSettleViews.isEmpty()).toBe(true);
-  });
-});
-
-describe("sendWithdraw", () => {
-  it("is permissionless and refuses a second send", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
-      ctx,
-      WITHDRAW,
-      BASE_WINDOW,
-      WITHDRAW_COIN,
-    );
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    const sent = (
-      await contract.circuits.sendWithdraw(asCaller(flushed, OTHER_SECRET_KEY), requestId)
-    ).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
-    await expect(contract.circuits.sendWithdraw(sent, requestId)).rejects.toThrow(
-      /Request already sent/,
-    );
-  });
-
-  it("refuses a request the flush has not moved", async () => {
-    const { contract, ctx } = await deployListedVault();
-    const started = await contract.circuits.startWithdraw(
-      ctx,
-      WITHDRAW,
-      BASE_WINDOW,
-      WITHDRAW_COIN,
-    );
-    await expect(contract.circuits.sendWithdraw(started.context, started.result)).rejects.toThrow(
-      /Request not flushed/,
-    );
-  });
-
-  it("refuses a request id the vault never started", async () => {
-    const { contract, ctx } = await deployListedVault();
-    await expect(contract.circuits.sendWithdraw(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Wrong action/,
-    );
-  });
-
-  it("refuses before initialise", async () => {
-    const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.sendWithdraw(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Not initialised/,
-    );
   });
 });
 
@@ -666,7 +590,7 @@ interface StaleCase {
   outputKind: OutputKind;
   signedOutput: Uint8Array;
   presentedOutput: Uint8Array;
-  queuedKind: OutputKind;
+  recordedKind: OutputKind;
   refunds: boolean;
 }
 
@@ -748,43 +672,43 @@ describe("completeWithdraw", () => {
     },
   ];
 
-  // The flush records TRON_START_HEIGHT as the request's lastSeen: an attestation at or below
-  // it is queued unviable whatever kind the MPC signed, and refunds.
+  // A start numbers the request with TRON_START_HEIGHT: an attestation at or below it is recorded
+  // unviable whatever kind the MPC signed, and refunds.
   const STALE_CASES: StaleCase[] = [
     {
-      name: "an executed true at lastSeen",
+      name: "an executed true at its number",
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.executed,
       signedOutput: OUTPUT_TRUE,
       presentedOutput: OUTPUT_IGNORED_BOOL,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       refunds: true,
     },
     {
-      name: "an executed true below lastSeen",
+      name: "an executed true below its number",
       height: TRON_START_HEIGHT - 1n,
       outputKind: OutputKind.executed,
       signedOutput: OUTPUT_TRUE,
       presentedOutput: OUTPUT_IGNORED_BOOL,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       refunds: true,
     },
     {
-      name: "a failed at lastSeen",
+      name: "a failed at its number",
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.failed,
       signedOutput: OUTPUT_EMPTY,
       presentedOutput: OUTPUT_IGNORED_BOOL,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       refunds: true,
     },
     {
-      name: "an executed true one block above lastSeen",
+      name: "an executed true one block above its number",
       height: TRON_START_HEIGHT + 1n,
       outputKind: OutputKind.executed,
       signedOutput: OUTPUT_TRUE,
       presentedOutput: OUTPUT_TRUE,
-      queuedKind: OutputKind.executed,
+      recordedKind: OutputKind.executed,
       refunds: false,
     },
   ];
@@ -793,8 +717,7 @@ describe("completeWithdraw", () => {
     "$name and clears the request",
     async ({ withdraw, coin, outputKind, signedOutput, presentedOutput, refunds }) => {
       const { contract, ctx } = await deployListedVault();
-      const { context: sent, requestId } = await sentWithdraw(
-        contract,
+      const { context: started, result: requestId } = await contract.circuits.startWithdraw(
         ctx,
         withdraw,
         BASE_WINDOW,
@@ -802,7 +725,7 @@ describe("completeWithdraw", () => {
       );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, signedOutput, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
@@ -821,33 +744,27 @@ describe("completeWithdraw", () => {
       const state = ledgerOf(settled);
       expect(state.bidirectionalWithdrawMap.isEmpty()).toBe(true);
       expect(state.withdrawSettleViews.isEmpty()).toBe(true);
-      expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
+      expect(state.requests.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
     },
   );
 
   it.each(STALE_CASES)(
-    "queues $name with its settling kind and settles it",
-    async ({ height, outputKind, signedOutput, presentedOutput, queuedKind, refunds }) => {
+    "records $name with its settling kind and settles it",
+    async ({ height, outputKind, signedOutput, presentedOutput, recordedKind, refunds }) => {
       const { contract, ctx } = await deployListedVault();
-      const { context: sent, requestId } = await sentWithdraw(
-        contract,
+      const { context: started, result: requestId } = await contract.circuits.startWithdraw(
         ctx,
         WITHDRAW,
         BASE_WINDOW,
         WITHDRAW_COIN,
       );
-      const queued = (
-        await contract.circuits.queueAttestation(
-          sent,
-          respond(requestId, outputKind, signedOutput, height),
-        )
-      ).context;
-      expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(queuedKind);
-      const attested = await flush(contract, queued, {
-        requestIds: [],
-        attestationIds: [requestId],
-      });
+      const attested = await attest(
+        contract,
+        started,
+        respond(requestId, outputKind, signedOutput, height),
+      );
+      expect(ledgerOf(attested).attestations.lookup(requestId).outputKind).toBe(recordedKind);
       const settled = (
         await contract.circuits.completeWithdraw(attested, requestId, presentedOutput, MINT_NONCE)
       ).context;
@@ -875,8 +792,7 @@ describe("completeWithdraw", () => {
     },
   ])("rejects an output of $name", async ({ withdraw, coin, signed, presented }) => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentWithdraw(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       withdraw,
       BASE_WINDOW,
@@ -884,7 +800,7 @@ describe("completeWithdraw", () => {
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, signed, TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -894,8 +810,7 @@ describe("completeWithdraw", () => {
 
   it("rejects a caller other than the withdrawer", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentWithdraw(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
       BASE_WINDOW,
@@ -903,7 +818,7 @@ describe("completeWithdraw", () => {
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -918,8 +833,7 @@ describe("completeWithdraw", () => {
 
   it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentWithdraw(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
       BASE_WINDOW,
@@ -927,7 +841,7 @@ describe("completeWithdraw", () => {
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -938,24 +852,17 @@ describe("completeWithdraw", () => {
     ).rejects.toThrow(/Wrong action/);
   });
 
-  it("rejects while the attestation waits in the queue", async () => {
+  it("refuses a request whose attestation is not recorded", async () => {
     const { contract, ctx } = await deployListedVault();
-    const { context: sent, requestId } = await sentWithdraw(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startWithdraw(
       ctx,
       WITHDRAW,
       BASE_WINDOW,
       WITHDRAW_COIN,
     );
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
-      )
-    ).context;
     await expect(
-      contract.circuits.completeWithdraw(queued, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE),
-    ).rejects.toThrow(/Attestation not flushed/);
+      contract.circuits.completeWithdraw(started, requestId, OUTPUT_IGNORED_BOOL, MINT_NONCE),
+    ).rejects.toThrow(/Attestation not recorded/);
   });
 
   it("rejects before initialise", async () => {
@@ -1033,17 +940,13 @@ describe("withdraw of a shifted token", () => {
       TRON_TX,
       { tokenAddress: SHIFTED_TRC20, amount: AMOUNT },
     );
-    const depositFlushed = await flush(contract, depositStarted, {
-      requestIds: [depositId],
-      attestationIds: [],
-    });
-    const depositSent = (await contract.circuits.sendDeposit(depositFlushed, depositId)).context;
     expect(
-      ledgerOf(depositSent).bidirectionalDepositMap.lookup(depositId).txParams.calldata.value.words,
+      ledgerOf(depositStarted).bidirectionalDepositMap.lookup(depositId).txParams.calldata.value
+        .words,
     ).toEqual([evmAddressAbiWord(VAULT_TRON), numericAbiWord(AMOUNT * SHIFT_12)]);
     const depositAttested = await attest(
       contract,
-      depositSent,
+      depositStarted,
       respond(depositId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
     );
     const deposited = (
@@ -1059,18 +962,17 @@ describe("withdraw of a shifted token", () => {
     expect(coin).toEqual({ nonce: MINT_NONCE, color: SHIFTED_COLOUR, value: AMOUNT });
 
     const withdrawAmount = AMOUNT - TOKEN_FEES.withdraw;
-    const { context: withdrawSent, requestId: withdrawId } = await sentWithdraw(
-      contract,
+    const { context: withdrawStarted, result: withdrawId } = await contract.circuits.startWithdraw(
       deposited,
       { ...SHIFTED_WITHDRAW, amount: withdrawAmount },
       BASE_WINDOW,
       coin,
     );
     expect(
-      ledgerOf(withdrawSent).bidirectionalWithdrawMap.lookup(withdrawId).txParams.calldata.value
+      ledgerOf(withdrawStarted).bidirectionalWithdrawMap.lookup(withdrawId).txParams.calldata.value
         .words,
     ).toEqual([evmAddressAbiWord(DEST_TRON), numericAbiWord(withdrawAmount * SHIFT_12)]);
-    const { fee } = burnAndFee(withdrawSent);
+    const { fee } = burnAndFee(withdrawStarted);
     expect(fee).toEqual({
       nonce: pureCircuits.feeMintNonce(MINT_NONCE),
       color: SHIFTED_COLOUR,
@@ -1079,7 +981,7 @@ describe("withdraw of a shifted token", () => {
 
     const withdrawAttested = await attest(
       contract,
-      withdrawSent,
+      withdrawStarted,
       respond(withdrawId, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT + 1n),
     );
     const withdrawn = (
@@ -1137,8 +1039,7 @@ describe("withdraw of a shifted token", () => {
     "re-mints the amount in the shifted colour on verdict %s",
     async (outputKind) => {
       const { contract, ctx } = await deployListedVault();
-      const { context: sent, requestId } = await sentWithdraw(
-        contract,
+      const { context: started, result: requestId } = await contract.circuits.startWithdraw(
         ctx,
         SHIFTED_WITHDRAW,
         BASE_WINDOW,
@@ -1146,7 +1047,7 @@ describe("withdraw of a shifted token", () => {
       );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
@@ -1195,23 +1096,4 @@ async function deployListedVault(): Promise<{
   next = (await contract.circuits.addAllowedToken(next, MICRO_SHIFTED_TRC20, TOKEN_FEES, SHIFT_6))
     .context;
   return { contract, ctx: next };
-}
-
-/** Start, flush and send one withdraw, returning the context and its request id. */
-async function sentWithdraw(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  withdraw: WithdrawRequest,
-  window: TxWindow,
-  coin: EncodedShieldedCoinInfo,
-): Promise<{ context: VaultContext; requestId: Uint8Array }> {
-  const { context: started, result: requestId } = await contract.circuits.startWithdraw(
-    ctx,
-    withdraw,
-    window,
-    coin,
-  );
-  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-  const sent = (await contract.circuits.sendWithdraw(flushed, requestId)).context;
-  return { context: sent, requestId };
 }
