@@ -3,7 +3,8 @@
 // side by side against one ledger state, and both of each pair land. No transaction of either
 // pair reads a counter the other changes: the start takes its nonce with `vaultNonces.insert`,
 // the send stamps with `lastSeen.insertWithoutAdvancing` and the attestation raises the height
-// with `lastSeen.raiseTo`.
+// with `lastSeen.raiseTo`. Each race fails unless every block a build of the pair read the
+// vault at lies below the block either transaction landed in.
 //
 // Each raced pair is one the contract package's gas table (`tests/replay.test.ts`, "gas
 // declared against the state a transaction was built on") pins as landing within the gas its
@@ -22,6 +23,7 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions (src/flows/), in-process,
 // never a subprocess.
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
 import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import {
@@ -30,6 +32,7 @@ import {
   vaultGasEnvelope,
   type VaultLedgerState,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
+import { joinVault } from "@sig-net/midnight-examples-erc20-vault-deploy";
 import { submitTransferTransaction, waitForFacadeState } from "@sig-net/midnight-examples-lib";
 import {
   banner,
@@ -115,7 +118,7 @@ interface RacedWithdrawal {
 }
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
-  "erc20-vault race e2e: two wallets' withdrawals built against one ledger state both land",
+  "erc20-vault race e2e: two wallets' withdrawals built against one state both land",
   () => {
     installFlowHooks();
 
@@ -132,12 +135,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       { wallet: "bearer", session: bearerSession },
     ];
 
-    // Each raced withdrawal with its wallet's synced context, read before a race so that both
-    // builds start at once.
-    const racers = (): Promise<{ raced: RacedWithdrawal; context: VaultContext }[]> =>
-      Promise.all(
-        pair.map(async (raced) => ({ raced, context: await raced.session.vaultContext() })),
-      );
+    // Each raced withdrawal with its recording context, made before a race so that both builds
+    // start at once.
+    const racers = (): Promise<Racer[]> => Promise.all(pair.map(racerOf));
     const otherRequestIds: RequestIdHex[] = [];
 
     it(
@@ -282,6 +282,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
             }),
           ),
         );
+        const { lastBuild, firstLanding } = raceBlocks(built);
+        expect(lastBuild, "the starts' last build read a block below both landings").toBeLessThan(
+          firstLanding,
+        );
 
         const after = await ledgerOf(context);
         const nonces = pair.map((raced) => after.vaultNonces.lookup(startedIndex(raced)));
@@ -305,6 +309,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
               raced.requestId = await sendWithdraw(wallet, startedIndex(raced));
             }),
           ),
+        );
+        const { lastBuild, firstLanding } = raceBlocks(built);
+        expect(lastBuild, "the sends' last build read a block below both landings").toBeLessThan(
+          firstLanding,
         );
 
         const after = await ledgerOf(context);
@@ -381,6 +389,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
             ),
           ),
         );
+        const { lastBuild, firstLanding } = raceBlocks(built);
+        expect(
+          lastBuild,
+          "the attestations' last build read a block below both landings",
+        ).toBeLessThan(firstLanding);
 
         const after = await ledgerOf(context);
         for (const outcome of outcomes) {
@@ -454,4 +467,98 @@ function attestedOutcome(raced: RacedWithdrawal): RespondOutcome {
   if (raced.outcome === undefined)
     throw new Error(`the ${raced.wallet}'s transfer is not attested`);
   return raced.outcome;
+}
+
+/** A withdrawal of the raced pair with the context its race builds through. */
+interface Racer {
+  /** The raced withdrawal. */
+  readonly raced: RacedWithdrawal;
+  /** Its wallet's context, over a public data provider that fills {@link Racer.trace}. */
+  readonly context: VaultContext;
+  /** What the racer's public data provider saw. */
+  readonly trace: RaceTrace;
+}
+
+/** The blocks one racer's public data provider saw in a race. */
+interface RaceTrace {
+  /** The height of every block a build read the vault's state at, until the racer's first landing. */
+  readonly builtAt: number[];
+  /** The height of the block each transaction of the racer landed in. */
+  readonly landedAt: number[];
+}
+
+/**
+ * `raced` with its wallet's context, rejoined over a public data provider that records into a
+ * fresh {@link RaceTrace}.
+ *
+ * @param raced - A withdrawal of the raced pair.
+ * @returns The racer.
+ * @throws {Error} If the indexer holds no block a build read the vault at.
+ */
+async function racerOf(raced: RacedWithdrawal): Promise<Racer> {
+  const context = await raced.session.vaultContext();
+  const read = context.providers.publicDataProvider;
+  const trace: RaceTrace = { builtAt: [], landedAt: [] };
+
+  // Only a read of the vault pinned to a block by its hash counts as a build.
+  const queryZSwapAndContractState: PublicDataProvider["queryZSwapAndContractState"] = async (
+    address,
+    config,
+  ) => {
+    const states = await read.queryZSwapAndContractState(address, config);
+    if (
+      address === context.vaultContractAddress &&
+      config?.type === "blockHash" &&
+      trace.landedAt.length === 0
+    ) {
+      const block = await read.queryBlock(config);
+      if (block === null) throw new Error(`the indexer holds no block ${config.blockHash}`);
+      trace.builtAt.push(block.height);
+    }
+    return states;
+  };
+  const watchForTxData: PublicDataProvider["watchForTxData"] = async (txId, options) => {
+    const landed = await read.watchForTxData(txId, options);
+    trace.landedAt.push(landed.blockHeight);
+    return landed;
+  };
+  // Every other method resolves on `read` through the prototype chain.
+  const publicDataProvider: PublicDataProvider = Object.assign(
+    Object.create(read) as PublicDataProvider,
+    { queryZSwapAndContractState, watchForTxData },
+  );
+
+  const providers = { ...context.providers, publicDataProvider };
+  return {
+    raced,
+    context: {
+      ...context,
+      providers,
+      vault: await joinVault(providers, context.vaultContractAddress, context.identity.secretKey),
+    },
+    trace,
+  };
+}
+
+/**
+ * The highest block a build of the race read the vault at, and the lowest block a transaction of
+ * the race landed in.
+ *
+ * @param racers - The racers after their race.
+ * @returns Both heights.
+ * @throws {Error} If a racer built nothing, or landed other than one transaction.
+ */
+function raceBlocks(racers: readonly Racer[]): { lastBuild: number; firstLanding: number } {
+  for (const { raced, trace } of racers) {
+    if (trace.builtAt.length === 0) throw new Error(`the ${raced.wallet}'s race built nothing`);
+    if (trace.landedAt.length !== 1) {
+      throw new Error(
+        `the ${raced.wallet}'s race landed ${String(trace.landedAt.length)} transactions, not one`,
+      );
+    }
+  }
+  return {
+    lastBuild: Math.max(...racers.flatMap(({ trace }) => trace.builtAt)),
+    firstLanding: Math.min(...racers.flatMap(({ trace }) => trace.landedAt)),
+  };
 }
