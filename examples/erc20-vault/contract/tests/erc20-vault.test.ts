@@ -62,6 +62,7 @@ import {
   ATTESTED_HEIGHT,
   attestationOf,
   CALLER_RECIPIENT,
+  CHANGE_NONCE,
   CHAIN_ID,
   coin,
   completeRequest,
@@ -88,10 +89,15 @@ import {
   SIGNET_ADDRESS,
   startRequest,
   STATA_TOKEN,
+  STATA_TOKEN_COLOUR,
   STATA_TOKEN_FEES,
   STATA_UNDERLYING,
+  STATA_UNDERLYING_COLOUR,
   STATA_UNDERLYING_FEES,
   stateOf,
+  SWAP,
+  SWAP_AMOUNT_IN_MAX,
+  SWAP_AMOUNT_IN_SPENT,
   TOKEN_FEES,
   VAULT_ADDRESS,
   VAULT_EVM,
@@ -2673,6 +2679,1500 @@ describe("completeReplaceNonce settle", () => {
     ).rejects.toThrow(/Wrong action/);
     await expect(
       contract.circuits.completeWithdraw(attested, replaced.result, OUTPUT_SUCCESS, MINT_NONCE),
+    ).rejects.toThrow(/Wrong action/);
+  });
+});
+
+// ---- Swap fixtures ----
+
+// The exactOutputSingle((address,address,uint24,address,uint256,uint256,uint160))
+// selector: the TS mirror of the literal `Bytes [0x50, 0x23, 0xb4, 0xdf]` hardcoded
+// in erc20-vault.compact.
+const EXACT_OUTPUT_SINGLE_SELECTOR = new Uint8Array([0x50, 0x23, 0xb4, 0xdf]);
+
+// The swap's schemas at their EXACT contract-declared widths: the round-trip test
+// below is the lockstep check for these mirrors.
+const EXPECTED_SWAP_OUTPUT_SCHEMA = asciiPadded('[{"name":"amountIn","type":"uint256"}]', 38);
+
+// The vault token colour of ERC20_OUT, the ERC20 a swap buys.
+const ERC20_OUT_COLOUR = hexToBytes(
+  rawTokenType(pureCircuits.vaultTokenDomainSeparator(ERC20_OUT), VAULT_ADDRESS),
+);
+
+/**
+ * A swap's `startSwap` arguments: the input index, the `SwapRequest` and the
+ * surrendered coin. The nonce and gas are the vault's, so the caller passes neither.
+ */
+interface SwapCallArgs {
+  inIndex: bigint;
+  swap: typeof SWAP;
+  coin: ReturnType<typeof coin>;
+}
+
+/**
+ * Known-good swap call args, the base every test varies from.
+ * Shared across tests: NEVER mutate. Build a variation as an explicit spread
+ * of this base with the delta inline (see {@link SWAP_REJECTION_CASES}).
+ */
+const VALID_SWAP: SwapCallArgs = {
+  inIndex: 41n,
+  swap: SWAP,
+  coin: vaultCoin(SWAP_AMOUNT_IN_MAX + TOKEN_FEES.swap),
+};
+
+// The gas every swap copies at start: the vault's default fees at its swap gas limit.
+const DEFAULT_SWAP_GAS = { ...DEFAULT_VAULT_GAS, gasLimit: 700_000n };
+
+// ---- Swap tests ----
+
+describe("swap round-trip", () => {
+  it("start takes the next vault nonce, and send records a vault-path exactOutputSingle event at it", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+
+    const started = (
+      await contract.circuits.startSwap(ctx, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin)
+    ).context;
+    expect(ledgerOf(started).swapArgsMap.lookup(VALID_SWAP.inIndex)).toEqual({
+      request: VALID_SWAP.swap,
+      gas: DEFAULT_SWAP_GAS,
+      fee: TOKEN_FEES.swap,
+    });
+    const next = (await contract.circuits.sendSwap(started, VALID_SWAP.inIndex)).context;
+    const state = stateOf(next);
+
+    const typedIndex = evmEventIndex(ledger(state).bidirectionalSwapMap);
+    const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_SWAP_REQUESTS_PATH);
+    expect(typedIndex.size).toBe(1);
+    expect(rawLedger.requestsIndex).toEqual(typedIndex);
+    const [idHex, record] = first(typedIndex.entries(), "indexed swap request");
+
+    // The notification names THIS vault and the bidirectionalSwapMap.
+    const notificationEvent = first(
+      decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
+      "signet notification event",
+    );
+    expect(notificationEvent.name).toBe(SignetEventName.SignBidirectionalEvent);
+    const notificationPost = decodeSignBidirectionalEventNotificationPayload(
+      notificationEvent.payload,
+    );
+    expect(requestIdHex(notificationPost.requestId)).toBe(idHex);
+    expect(decodeSignBidirectionalNotification(notificationPost.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
+      requestsPath: [...VAULT_SWAP_REQUESTS_PATH],
+    });
+
+    // The vault's own account signs a call to the pinned router, at the nonce the start
+    // took and the swap gas copied at start.
+    expect(record.sender).toEqual({ bytes: VAULT_ADDRESS_BYTES });
+    expect(record.path).toEqual(VAULT_PATH);
+    const { calldata, ...envelope } = record.txParams;
+    expect(envelope).toEqual({
+      to: ROUTER,
+      chainId: CHAIN_ID,
+      nonce: 0n,
+      ...DEFAULT_SWAP_GAS,
+      value: 0n,
+      accessListEntryCount: 0n,
+      accessList: [],
+    });
+    expect(record.executionDest).toEqual(EXPECTED_ROUTING.executionDest);
+    expect(record.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(record.algo).toBe(EXPECTED_ROUTING.algo);
+    expect(record.signatureDest).toBe(EXPECTED_ROUTING.signatureDest);
+    expect(record.params).toEqual(EXPECTED_ROUTING.params);
+    expect(record.txParamType).toBe(TxParamType.evmType2);
+    expect(record.outputDeserializationSchema).toEqual(EXPECTED_SWAP_OUTPUT_SCHEMA);
+    expect(record.respondSerializationSchema).toEqual(RESERVED_RESPOND_SCHEMA);
+
+    // Contract-built calldata: exactOutputSingle((erc20AddressIn, erc20AddressOut, fee,
+    // recipient = the vault's EVM account, amountOut, amountInMaximum, no price limit)).
+    expect(calldata.is_some).toBe(true);
+    expect(calldata.value.selector).toEqual(EXACT_OUTPUT_SINGLE_SELECTOR);
+    expect(calldata.value.noWords).toBe(7n);
+    expect(calldata.value.words).toEqual([
+      evmAddressAbiWord(ERC20),
+      evmAddressAbiWord(ERC20_OUT),
+      numericAbiWord(SWAP.fee),
+      evmAddressAbiWord(VAULT_EVM),
+      numericAbiWord(SWAP.amountOut),
+      numericAbiWord(SWAP_AMOUNT_IN_MAX),
+      numericAbiWord(0n),
+    ]);
+
+    expect(idHex).toBe(requestIdHex(calculateRequestId(record)));
+
+    const requestId = requestIdBytes(idHex);
+    const vault = ledger(state);
+    expect(vault.sentRequests.lookup(requestId)).toEqual({
+      action: Action.swap,
+      commitment: pureCircuits.indexOwnershipCommitment(VALID_SWAP.inIndex, SECRET_KEY),
+      inIndex: { is_some: true, value: VALID_SWAP.inIndex },
+    });
+    expect(vault.lastSeen.lookup(requestId)).toBe(EVM_START_HEIGHT);
+    expect(vault.vaultNonces.lookup(VALID_SWAP.inIndex)).toBe(0n);
+    expect(vault.vaultNonces.read()).toBe(1n);
+    expect(vault.startedRequests.isEmpty()).toBe(true);
+  });
+
+  it("start burns the surrendered coin, principal plus fee, and mints the fee to the recipient", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+
+    const started = (
+      await contract.circuits.startSwap(ctx, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin)
+    ).context;
+    const zswap = zswapState(started);
+
+    expect(zswap.inputs).toHaveLength(1);
+    const consumed = first(zswap.inputs, "consumed coin");
+    expect(consumed.color).toEqual(ERC20_COLOUR);
+    expect(consumed.value).toBe(SWAP_AMOUNT_IN_MAX + TOKEN_FEES.swap);
+
+    expect(zswap.outputs).toHaveLength(3);
+    const received = first(
+      zswap.outputs.filter((output) => !output.recipient.is_left),
+      "contract-owned receive output",
+    );
+    expect(received.recipient.right.bytes).toEqual(VAULT_ADDRESS_BYTES);
+    expect(received.coinInfo).toEqual({
+      nonce: consumed.nonce,
+      color: consumed.color,
+      value: consumed.value,
+    });
+    const burnOutput = burnOutputOf(zswap);
+    expect(burnOutput.coinInfo.color).toEqual(ERC20_COLOUR);
+    expect(burnOutput.coinInfo.value).toBe(SWAP_AMOUNT_IN_MAX + TOKEN_FEES.swap);
+    expect(burnOutput.recipient.left.bytes).toEqual(BURN_ADDRESS_BYTES);
+
+    // The fee: the same colour, minted to the fee recipient under the public nonce
+    // the surrendered coin's nonce derives.
+    const feeOutput = feeOutputOf(zswap);
+    expect(feeOutput.coinInfo).toEqual({
+      nonce: pureCircuits.feeMintNonce(VALID_SWAP.coin.nonce),
+      color: ERC20_COLOUR,
+      value: TOKEN_FEES.swap,
+    });
+  });
+
+  it("a withdrawal and a swap started in turn take consecutive vault nonces", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedWithdraw = (
+      await contract.circuits.startWithdraw(
+        ctx,
+        VALID_WITHDRAW.inIndex,
+        VALID_WITHDRAW.withdraw,
+        VALID_WITHDRAW.coin,
+      )
+    ).context;
+
+    const startedBoth = (
+      await contract.circuits.startSwap(startedWithdraw, VALID_SWAP.inIndex, VALID_SWAP.swap, {
+        ...VALID_SWAP.coin,
+        nonce: bytes(32, 0x0d),
+      })
+    ).context;
+
+    const state = ledgerOf(startedBoth);
+    expect(state.vaultNonces.lookup(VALID_WITHDRAW.inIndex)).toBe(0n);
+    expect(state.vaultNonces.lookup(VALID_SWAP.inIndex)).toBe(1n);
+    expect(state.vaultNonces.read()).toBe(2n);
+  });
+});
+
+/** One row of the swap rejection table: full inputs to expected error. */
+interface SwapRejectionCase {
+  /** Test name, completing the sentence "rejects <name>". */
+  name: string;
+  /** Complete call args passed to startSwap. */
+  args: SwapCallArgs;
+  /** Error startSwap must throw. */
+  throws: RegExp;
+}
+
+const SWAP_REJECTION_CASES: SwapRejectionCase[] = [
+  {
+    name: "a zero input ERC20 address",
+    args: { ...VALID_SWAP, swap: { ...VALID_SWAP.swap, erc20AddressIn: ZERO_ADDRESS } },
+    throws: /erc20AddressIn cannot be zero/,
+  },
+  {
+    name: "a zero output ERC20 address",
+    args: { ...VALID_SWAP, swap: { ...VALID_SWAP.swap, erc20AddressOut: ZERO_ADDRESS } },
+    throws: /ERC20 not allowed/,
+  },
+  {
+    name: "an output ERC20 the vault does not allow",
+    args: { ...VALID_SWAP, swap: { ...VALID_SWAP.swap, erc20AddressOut: UNLISTED_ERC20 } },
+    throws: /ERC20 not allowed/,
+  },
+  {
+    name: "a zero amountOut",
+    args: { ...VALID_SWAP, swap: { ...VALID_SWAP.swap, amountOut: 0n } },
+    throws: /amountOut must be positive/,
+  },
+  {
+    name: "a zero amountInMaximum",
+    args: {
+      ...VALID_SWAP,
+      swap: { ...VALID_SWAP.swap, amountInMaximum: 0n },
+      coin: vaultCoin(0n),
+    },
+    throws: /amountInMaximum must be positive/,
+  },
+  {
+    name: "an amountOut above Uint<64> max (unmintable)",
+    args: { ...VALID_SWAP, swap: { ...VALID_SWAP.swap, amountOut: UINT64_MAX + 1n } },
+    throws: /amountOut exceeds Uint<64> max/,
+  },
+  {
+    name: "an amountInMaximum above Uint<64> max (unrefundable)",
+    args: {
+      ...VALID_SWAP,
+      swap: { ...VALID_SWAP.swap, amountInMaximum: UINT64_MAX + 1n },
+      coin: vaultCoin(UINT64_MAX + 1n),
+    },
+    throws: /amountInMaximum exceeds Uint<64> max/,
+  },
+  {
+    name: "a coin of the output ERC20's vault token",
+    args: { ...VALID_SWAP, coin: vaultCoin(SWAP_AMOUNT_IN_MAX, ERC20_OUT_COLOUR) },
+    throws: /Coin is not the vault token for erc20AddressIn/,
+  },
+  {
+    name: "a coin whose value differs from amountInMaximum",
+    args: { ...VALID_SWAP, coin: vaultCoin(SWAP_AMOUNT_IN_MAX + 1n) },
+    throws: /Coin value must equal amountInMaximum/,
+  },
+];
+
+describe("swap validation", () => {
+  it.each(SWAP_REJECTION_CASES)("rejects $name", async ({ args, throws }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.startSwap(ctx, args.inIndex, args.swap, args.coin),
+    ).rejects.toThrow(throws);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.startSwap(ctx, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin),
+    ).rejects.toThrow(/Not initialised/);
+  });
+
+  it("accepts an output ERC20 once addAllowedToken allows it", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const unlisted = { ...VALID_SWAP.swap, erc20AddressOut: UNLISTED_ERC20 };
+    await expect(
+      contract.circuits.startSwap(ctx, VALID_SWAP.inIndex, unlisted, VALID_SWAP.coin),
+    ).rejects.toThrow(/ERC20 not allowed/);
+
+    const allowed = (await contract.circuits.addAllowedToken(ctx, UNLISTED_ERC20, TOKEN_FEES))
+      .context;
+    const started = (
+      await contract.circuits.startSwap(allowed, VALID_SWAP.inIndex, unlisted, VALID_SWAP.coin)
+    ).context;
+    expect(ledgerOf(started).swapArgsMap.member(VALID_SWAP.inIndex)).toBe(true);
+  });
+
+  it("rejects an index a started swap holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (
+      await contract.circuits.startSwap(ctx, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin)
+    ).context;
+    await expect(
+      contract.circuits.startSwap(started, VALID_SWAP.inIndex, VALID_SWAP.swap, {
+        ...VALID_SWAP.coin,
+        nonce: bytes(32, 0x0d),
+      }),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an index another action's started request holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.withdraw, VALID_SWAP.inIndex))
+      .context;
+    await expect(
+      contract.circuits.startSwap(started, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an index a sent swap still holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context } = await openRequest(contract, ctx, Action.swap, VALID_SWAP.inIndex);
+    await expect(
+      contract.circuits.startSwap(context, VALID_SWAP.inIndex, VALID_SWAP.swap, VALID_SWAP.coin),
+    ).rejects.toThrow(/Index already in use/);
+  });
+});
+
+describe("sendSwap", () => {
+  it("is permissionless: a stranger sends the swapper's request as started", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.swap, 1n)).context;
+
+    const sent = (await contract.circuits.sendSwap(strangerContext(started), 1n)).context;
+
+    const index = evmEventIndex(ledgerOf(sent).bidirectionalSwapMap);
+    expect(index.size).toBe(1);
+    const record = first(index.values(), "swap request");
+    expect(record.path).toEqual(VAULT_PATH);
+    expect(record.txParams.nonce).toBe(0n);
+  });
+
+  it("rejects an index nothing was started under", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.swap, 1n)).context;
+    await expect(contract.circuits.sendSwap(started, 999n)).rejects.toThrow(
+      /Request not started/,
+    );
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(contract.circuits.sendSwap(ctx, 1n)).rejects.toThrow(/Not initialised/);
+  });
+
+  it("rejects a second send of the same request", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context } = await openRequest(contract, ctx, Action.swap, 1n);
+    await expect(contract.circuits.sendSwap(context, 1n)).rejects.toThrow(/Request not started/);
+  });
+
+  it("rejects a started withdrawal's index, and sendWithdraw rejects a started swap's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const swapStarted = (await startRequest(contract, ctx, Action.swap, 1n)).context;
+    const bothStarted = (await startRequest(contract, swapStarted, Action.withdraw, 2n)).context;
+
+    await expect(contract.circuits.sendSwap(bothStarted, 2n)).rejects.toThrow(/Wrong action/);
+    await expect(contract.circuits.sendWithdraw(bothStarted, 1n)).rejects.toThrow(/Wrong action/);
+  });
+});
+
+/**
+ * An executed swap's attested output: the spent amountIn as the MPC attests it, the
+ * uint256 whole as two version bytes and 32 little-endian bytes, serialised through the
+ * swap's output schema read from the COMPILED circuit.
+ */
+const swapOutput = (amountIn: bigint): Uint8Array =>
+  serializeRespondOutput(pureCircuits.swapOutputSchema(), { amountIn });
+
+const OUTPUT_SWAP = swapOutput(SWAP_AMOUNT_IN_SPENT);
+
+// completeSwap takes a 34-byte output on every verdict and ignores it on a failure.
+const OUTPUT_SWAP_IGNORED = new Uint8Array(34);
+
+// The mint key of the bought ERC20's vault token. The sold ERC20's is VAULT_TOKEN_MINT_KEY.
+const VAULT_TOKEN_OUT_MINT_KEY = bytesToHex(pureCircuits.vaultTokenDomainSeparator(ERC20_OUT));
+
+// The coin every refunding swap complete mints: the surrendered amountInMaximum, to the caller.
+const SWAP_REFUND = {
+  coinInfo: { nonce: MINT_NONCE, color: ERC20_COLOUR, value: SWAP_AMOUNT_IN_MAX },
+  recipient: TO_CALLER,
+};
+
+/** Arrange a recorded attestation of the given verdict for the sent swap. */
+interface SwapVerdictCase {
+  /** Test name, completing the sentence "<name> and consumes the request". */
+  name: string;
+  /** The verdict the MPC attests. */
+  outputKind: OutputKind;
+  /** The output the MPC signs (empty under a failure kind). */
+  signedOutput: Uint8Array;
+  /** The EVM height the MPC attests at: a stale attestation is at or below the stamp. */
+  blockHeight: bigint;
+  /** The output completeSwap is passed. */
+  presentedOutput: Uint8Array;
+  /** The mints completeSwap must request of the ledger: mint key to amount. */
+  mints: [string, bigint][];
+  /** The coins those mints create, each with its nonce, colour, value and recipient. */
+  coins: EncodedZswapLocalState["outputs"];
+}
+
+const SWAP_VERDICT_CASES: SwapVerdictCase[] = [
+  {
+    name: "an executed swap mints amountOut of the bought token and the unspent change",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SWAP,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SWAP,
+    mints: [
+      [VAULT_TOKEN_OUT_MINT_KEY, SWAP.amountOut],
+      [VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX - SWAP_AMOUNT_IN_SPENT],
+    ],
+    coins: [
+      {
+        coinInfo: { nonce: MINT_NONCE, color: ERC20_OUT_COLOUR, value: SWAP.amountOut },
+        recipient: TO_CALLER,
+      },
+      {
+        coinInfo: {
+          nonce: CHANGE_NONCE,
+          color: ERC20_COLOUR,
+          value: SWAP_AMOUNT_IN_MAX - SWAP_AMOUNT_IN_SPENT,
+        },
+        recipient: TO_CALLER,
+      },
+    ],
+  },
+  {
+    name: "an exact spend mints amountOut and a zero-value change coin",
+    outputKind: OutputKind.executed,
+    signedOutput: swapOutput(SWAP_AMOUNT_IN_MAX),
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: swapOutput(SWAP_AMOUNT_IN_MAX),
+    // The zero-value change mint leaves the per-token totals unchanged: the coin list
+    // below is what shows it.
+    mints: [[VAULT_TOKEN_OUT_MINT_KEY, SWAP.amountOut]],
+    coins: [
+      {
+        coinInfo: { nonce: MINT_NONCE, color: ERC20_OUT_COLOUR, value: SWAP.amountOut },
+        recipient: TO_CALLER,
+      },
+      {
+        coinInfo: { nonce: CHANGE_NONCE, color: ERC20_COLOUR, value: 0n },
+        recipient: TO_CALLER,
+      },
+    ],
+  },
+  {
+    name: "a reverted swap (failed) re-mints the surrendered amountInMaximum",
+    outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SWAP_IGNORED,
+    mints: [[VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX]],
+    coins: [SWAP_REFUND],
+  },
+  {
+    name: "a swap whose nonce another transaction took (unviable) re-mints the surrendered amountInMaximum",
+    outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SWAP_IGNORED,
+    mints: [[VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX]],
+    coins: [SWAP_REFUND],
+  },
+  {
+    name: "a stale executed attestation, settled as unviable, re-mints the surrendered amountInMaximum",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SWAP,
+    blockHeight: EVM_START_HEIGHT,
+    presentedOutput: OUTPUT_SWAP_IGNORED,
+    mints: [[VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX]],
+    coins: [SWAP_REFUND],
+  },
+];
+
+describe("swapAmountIn", () => {
+  it.each([
+    { name: "zero", amountIn: 0n },
+    { name: "one base unit", amountIn: 1n },
+    { name: "a typical spend", amountIn: SWAP_AMOUNT_IN_SPENT },
+    { name: "the Uint<64> maximum", amountIn: UINT64_MAX },
+  ])("narrows $name from the 32 little-endian bytes after the version bytes", ({ amountIn }) => {
+    const output = swapOutput(amountIn);
+    expect(output).toEqual(
+      Uint8Array.of(0, 0, ...Uint8Array.from(numericAbiWord(amountIn)).reverse()),
+    );
+    expect(pureCircuits.swapAmountIn(output)).toBe(amountIn);
+  });
+
+  it.each(UINT64_OVERFLOW_CASES)("refuses $name in-circuit", ({ value, error }) => {
+    expect(() => pureCircuits.swapAmountIn(swapOutput(value))).toThrow(error);
+  });
+});
+
+describe("completeSwap settle", () => {
+  it("settles an executed swap on the attested two version bytes and the little-endian uint256", async () => {
+    // SWAP_AMOUNT_IN_SPENT is 990_000, 0x0f1b30.
+    const pinned = Uint8Array.of(0, 0, 0x30, 0x1b, 0x0f, ...new Uint8Array(29));
+    expect(OUTPUT_SWAP).toEqual(pinned);
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, pinned, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    const next = (
+      await contract.circuits.completeSwap(attested, requestId, pinned, MINT_NONCE, CHANGE_NONCE)
+    ).context;
+
+    expect(new Map(shieldedMintsSince(attested, next))).toEqual(
+      new Map([
+        [VAULT_TOKEN_OUT_MINT_KEY, SWAP.amountOut],
+        [VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX - 990_000n],
+      ]),
+    );
+  });
+
+  it.each(SWAP_VERDICT_CASES)(
+    "$name and consumes the request",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput, mints, coins }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      const next = (
+        await contract.circuits.completeSwap(
+          attested,
+          requestId,
+          presentedOutput,
+          MINT_NONCE,
+          CHANGE_NONCE,
+        )
+      ).context;
+
+      // The effects map indexes the mints by token, not in the order the circuit minted them.
+      expect(new Map(shieldedMintsSince(attested, next))).toEqual(new Map(mints));
+      expect(coinsMinted(attested, next)).toEqual(coins);
+      const state = ledgerOf(next);
+      expect(state.bidirectionalSwapMap.isEmpty()).toBe(true);
+      expect(state.swapArgsMap.isEmpty()).toBe(true);
+      expect(state.sentRequests.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
+      expect(state.vaultNonces.isEmpty()).toBe(true);
+    },
+  );
+
+  it.each(SWAP_VERDICT_CASES)(
+    "rejects a caller other than the swapper when $name",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      await expect(
+        contract.circuits.completeSwap(
+          strangerContext(attested),
+          requestId,
+          presentedOutput,
+          MINT_NONCE,
+          CHANGE_NONCE,
+        ),
+      ).rejects.toThrow(/Not the requester/);
+    },
+  );
+
+  it("rejects an amountIn other than the attested one", async () => {
+    // Presenting a smaller amountIn would mint more change than the swap left.
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SWAP, ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSwap(attested, requestId, swapOutput(1n), MINT_NONCE, CHANGE_NONCE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects an attestation over the output with a trailing zero", async () => {
+    // A 35-byte output ending in zero shares the 34-byte output's hash: only the
+    // recorded width tells the attestation apart from the output the settle presents.
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, Uint8Array.of(...OUTPUT_SWAP, 0), ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSwap(attested, requestId, OUTPUT_SWAP, MINT_NONCE, CHANGE_NONCE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects a changeNonce equal to mintNonce on an executed swap", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SWAP, ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSwap(attested, requestId, OUTPUT_SWAP, MINT_NONCE, MINT_NONCE),
+    ).rejects.toThrow(/changeNonce must differ from mintNonce/);
+  });
+
+  it("a failed swap re-mints under mintNonce alone, whatever changeNonce is", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const next = (
+      await contract.circuits.completeSwap(
+        attested,
+        requestId,
+        OUTPUT_SWAP_IGNORED,
+        MINT_NONCE,
+        MINT_NONCE,
+      )
+    ).context;
+    expect(shieldedMintsSince(attested, next)).toEqual([
+      [VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX],
+    ]);
+    expect(coinsMinted(attested, next)).toEqual([SWAP_REFUND]);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.completeSwap(
+        ctx,
+        bytes(32, 0x5a),
+        OUTPUT_SWAP_IGNORED,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      ),
+    ).rejects.toThrow(/Not initialised/);
+  });
+
+  it("settles once: a second completeSwap for the same request rejects", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.swap, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const next = (
+      await contract.circuits.completeSwap(
+        attested,
+        requestId,
+        OUTPUT_SWAP_IGNORED,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSwap(
+        next,
+        requestId,
+        OUTPUT_SWAP_IGNORED,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      ),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("completeSwap rejects a withdrawal's request id, and completeWithdraw a swap's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const swapped = await openRequest(contract, withdrawn.context, Action.swap, 2n);
+    const withdrawAttested = (
+      await contract.circuits.recordAttestation(
+        swapped.context,
+        respond(withdrawn.requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const attested = (
+      await contract.circuits.recordAttestation(
+        withdrawAttested,
+        respond(swapped.requestId, OutputKind.executed, OUTPUT_SWAP, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.completeSwap(
+        attested,
+        withdrawn.requestId,
+        OUTPUT_SWAP,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      ),
+    ).rejects.toThrow(/Wrong action/);
+    await expect(
+      contract.circuits.completeWithdraw(attested, swapped.requestId, OUTPUT_SUCCESS, MINT_NONCE),
+    ).rejects.toThrow(/Wrong action/);
+  });
+});
+
+// ---- Supply fixtures ----
+
+// The ERC-4626 deposit(uint256,address) selector: the TS mirror of the literal
+// `Bytes [0x6e, 0x55, 0x3f, 0x65]` hardcoded in erc20-vault.compact.
+const STATA_DEPOSIT_SELECTOR = new Uint8Array([0x6e, 0x55, 0x3f, 0x65]);
+
+// The supply's output schema at its exact contract-declared width: the round trip below
+// is the lockstep check for the compiled supplyOutputSchema.
+const SUPPLY_OUTPUT_SCHEMA = asciiPadded('[{"name":"shares","type":"uint256"}]', 36);
+
+// The mint keys completeSupply mints the shares, or re-mints the underlying, under.
+const STATA_TOKEN_MINT_KEY = bytesToHex(pureCircuits.vaultTokenDomainSeparator(STATA_TOKEN));
+const STATA_UNDERLYING_MINT_KEY = bytesToHex(
+  pureCircuits.vaultTokenDomainSeparator(STATA_UNDERLYING),
+);
+
+// The shares an executed supply is attested with, the uint256 whole as two version bytes
+// and 32 little-endian bytes, serialised through the compiled output schema the way the MPC
+// serialises them.
+const SUPPLY_SHARES = 360_679n;
+const supplyOutput = (shares: bigint): Uint8Array =>
+  serializeRespondOutput(pureCircuits.supplyOutputSchema(), { shares });
+const OUTPUT_SUPPLY = supplyOutput(SUPPLY_SHARES);
+
+// completeSupply takes a 34-byte output on every verdict and ignores it on a failure.
+const OUTPUT_SUPPLY_IGNORED = new Uint8Array(34);
+
+/**
+ * A supply's `startSupply` arguments: the input index, the `SupplyRequest` and the
+ * surrendered underlying coin. The nonce and gas are the vault's, and the contract
+ * pins both token addresses, so the caller passes none of them.
+ */
+interface SupplyCallArgs {
+  inIndex: bigint;
+  supply: { amount: bigint };
+  coin: ReturnType<typeof coin>;
+}
+
+/**
+ * Known-good supply call args, the base every test varies from.
+ * Shared across tests: NEVER mutate. Build a variation as an explicit spread
+ * of this base with the delta inline (see {@link SUPPLY_REJECTION_CASES}).
+ */
+const VALID_SUPPLY: SupplyCallArgs = {
+  inIndex: 51n,
+  supply: { amount: AMOUNT },
+  coin: vaultCoin(AMOUNT + STATA_UNDERLYING_FEES.supply, STATA_UNDERLYING_COLOUR),
+};
+
+// The gas every supply copies at start: the vault's default fees at its supply limit.
+const DEFAULT_SUPPLY_GAS = { ...DEFAULT_VAULT_GAS, gasLimit: 500_000n };
+
+// ---- Supply tests ----
+
+describe("supply round-trip", () => {
+  it("start takes the next vault nonce, and send records a vault-path stataToken deposit at it", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+
+    const started = (
+      await contract.circuits.startSupply(
+        ctx,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      )
+    ).context;
+    expect(ledgerOf(started).supplyArgsMap.lookup(VALID_SUPPLY.inIndex)).toEqual({
+      request: VALID_SUPPLY.supply,
+      gas: DEFAULT_SUPPLY_GAS,
+      fee: STATA_UNDERLYING_FEES.supply,
+    });
+    const next = (await contract.circuits.sendSupply(started, VALID_SUPPLY.inIndex)).context;
+    const state = stateOf(next);
+
+    const typedIndex = evmEventIndex(ledger(state).bidirectionalSupplyMap);
+    const rawLedger = readSignetRequestsLedgerFromState(state, VAULT_SUPPLY_REQUESTS_PATH);
+    expect(typedIndex.size).toBe(1);
+    expect(rawLedger.requestsIndex).toEqual(typedIndex);
+    const [idHex, record] = first(typedIndex.entries(), "indexed supply request");
+
+    // The notification names THIS vault and the bidirectionalSupplyMap.
+    const notificationEvent = first(
+      decodeSignetLogEvents(next.events, SIGNET_ADDRESS),
+      "signet notification event",
+    );
+    expect(notificationEvent.name).toBe(SignetEventName.SignBidirectionalEvent);
+    const notificationPost = decodeSignBidirectionalEventNotificationPayload(
+      notificationEvent.payload,
+    );
+    expect(requestIdHex(notificationPost.requestId)).toBe(idHex);
+    expect(decodeSignBidirectionalNotification(notificationPost.event)).toEqual({
+      version: 1,
+      callerAddress: bytesToHex(VAULT_ADDRESS_BYTES),
+      requestsPath: [...VAULT_SUPPLY_REQUESTS_PATH],
+    });
+
+    // The vault's own account signs a call to the pinned wrapper at the nonce the start
+    // took, under the vault's supply gas copied at start.
+    expect(record.sender).toEqual({ bytes: VAULT_ADDRESS_BYTES });
+    expect(record.path).toEqual(VAULT_PATH);
+    const { calldata, ...envelope } = record.txParams;
+    expect(envelope).toEqual({
+      to: STATA_TOKEN,
+      chainId: CHAIN_ID,
+      nonce: 0n,
+      ...DEFAULT_SUPPLY_GAS,
+      value: 0n,
+      accessListEntryCount: 0n,
+      accessList: [],
+    });
+    expect(record.executionDest).toEqual(EXPECTED_ROUTING.executionDest);
+    expect(record.keyVersion).toBe(MPC_KEY_VERSION);
+    expect(record.algo).toBe(EXPECTED_ROUTING.algo);
+    expect(record.signatureDest).toBe(EXPECTED_ROUTING.signatureDest);
+    expect(record.params).toEqual(EXPECTED_ROUTING.params);
+    expect(record.txParamType).toBe(TxParamType.evmType2);
+    expect(record.outputDeserializationSchema).toEqual(SUPPLY_OUTPUT_SCHEMA);
+    expect(record.respondSerializationSchema).toEqual(RESERVED_RESPOND_SCHEMA);
+
+    // Contract-built calldata: deposit(amount, receiver = the vault's own account).
+    expect(calldata.is_some).toBe(true);
+    expect(calldata.value.selector).toEqual(STATA_DEPOSIT_SELECTOR);
+    expect(calldata.value.noWords).toBe(2n);
+    expect(calldata.value.words).toHaveLength(2);
+    expect(calldata.value.words[0]).toEqual(numericAbiWord(AMOUNT));
+    expect(calldata.value.words[1]).toEqual(evmAddressAbiWord(VAULT_EVM));
+
+    expect(idHex).toBe(requestIdHex(calculateRequestId(record)));
+
+    const requestId = requestIdBytes(idHex);
+    const vault = ledger(state);
+    expect(vault.sentRequests.lookup(requestId)).toEqual({
+      action: Action.supply,
+      commitment: pureCircuits.indexOwnershipCommitment(VALID_SUPPLY.inIndex, SECRET_KEY),
+      inIndex: { is_some: true, value: VALID_SUPPLY.inIndex },
+    });
+    expect(vault.lastSeen.lookup(requestId)).toBe(EVM_START_HEIGHT);
+    expect(vault.vaultNonces.lookup(VALID_SUPPLY.inIndex)).toBe(0n);
+    expect(vault.vaultNonces.read()).toBe(1n);
+    expect(vault.startedRequests.isEmpty()).toBe(true);
+  });
+
+  it("start burns the surrendered underlying coin, principal plus fee, and mints the fee to the recipient", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+
+    const started = (
+      await contract.circuits.startSupply(
+        ctx,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      )
+    ).context;
+    const zswap = zswapState(started);
+
+    expect(zswap.inputs).toHaveLength(1);
+    const consumed = first(zswap.inputs, "consumed coin");
+    expect(consumed.color).toEqual(STATA_UNDERLYING_COLOUR);
+    expect(consumed.value).toBe(AMOUNT + STATA_UNDERLYING_FEES.supply);
+
+    expect(zswap.outputs).toHaveLength(3);
+    const received = first(
+      zswap.outputs.filter((output) => !output.recipient.is_left),
+      "contract-owned receive output",
+    );
+    expect(received.recipient.right.bytes).toEqual(VAULT_ADDRESS_BYTES);
+    expect(received.coinInfo).toEqual({
+      nonce: consumed.nonce,
+      color: consumed.color,
+      value: consumed.value,
+    });
+    const burnOutput = burnOutputOf(zswap);
+    expect(burnOutput.coinInfo.color).toEqual(STATA_UNDERLYING_COLOUR);
+    expect(burnOutput.coinInfo.value).toBe(AMOUNT + STATA_UNDERLYING_FEES.supply);
+    expect(burnOutput.recipient.left.bytes).toEqual(BURN_ADDRESS_BYTES);
+
+    // The fee: the same colour, minted to the fee recipient under the public nonce
+    // the surrendered coin's nonce derives.
+    const feeOutput = feeOutputOf(zswap);
+    expect(feeOutput.coinInfo).toEqual({
+      nonce: pureCircuits.feeMintNonce(VALID_SUPPLY.coin.nonce),
+      color: STATA_UNDERLYING_COLOUR,
+      value: STATA_UNDERLYING_FEES.supply,
+    });
+  });
+
+  it("a supply started behind a withdrawal takes the next vault nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedWithdraw = (
+      await contract.circuits.startWithdraw(
+        ctx,
+        VALID_WITHDRAW.inIndex,
+        VALID_WITHDRAW.withdraw,
+        VALID_WITHDRAW.coin,
+      )
+    ).context;
+
+    const startedBoth = (
+      await contract.circuits.startSupply(startedWithdraw, VALID_SUPPLY.inIndex, VALID_SUPPLY.supply, {
+        ...VALID_SUPPLY.coin,
+        nonce: bytes(32, 0x0d),
+      })
+    ).context;
+
+    const state = ledgerOf(startedBoth);
+    expect(state.vaultNonces.lookup(VALID_WITHDRAW.inIndex)).toBe(0n);
+    expect(state.vaultNonces.lookup(VALID_SUPPLY.inIndex)).toBe(1n);
+    expect(state.vaultNonces.read()).toBe(2n);
+  });
+});
+
+/** One row of the supply rejection table: full inputs to expected error. */
+interface SupplyRejectionCase {
+  /** Test name, completing the sentence "rejects <name>". */
+  name: string;
+  /** Complete call args passed to startSupply. */
+  args: SupplyCallArgs;
+  /** Error startSupply must throw. */
+  throws: RegExp;
+}
+
+const SUPPLY_REJECTION_CASES: SupplyRejectionCase[] = [
+  {
+    name: "a zero amount",
+    args: {
+      ...VALID_SUPPLY,
+      supply: { amount: 0n },
+      coin: vaultCoin(0n, STATA_UNDERLYING_COLOUR),
+    },
+    throws: /Amount must be positive/,
+  },
+  {
+    name: "an amount above Uint<64> max (unrefundable)",
+    args: {
+      ...VALID_SUPPLY,
+      supply: { amount: UINT64_MAX + 1n },
+      coin: vaultCoin(UINT64_MAX + 1n, STATA_UNDERLYING_COLOUR),
+    },
+    throws: /Amount exceeds Uint<64> max/,
+  },
+  {
+    name: "a coin of the wrapper's colour, not the underlying's",
+    args: { ...VALID_SUPPLY, coin: vaultCoin(AMOUNT, STATA_TOKEN_COLOUR) },
+    throws: /Coin is not the vault token for the underlying/,
+  },
+  {
+    name: "a coin whose value differs from the supply amount",
+    args: { ...VALID_SUPPLY, coin: vaultCoin(AMOUNT - 1n, STATA_UNDERLYING_COLOUR) },
+    throws: /Coin value must equal the supply amount/,
+  },
+];
+
+describe("supply validation", () => {
+  it.each(SUPPLY_REJECTION_CASES)("rejects $name", async ({ args, throws }) => {
+    const { contract, ctx } = await deployInitialisedVault();
+    await expect(
+      contract.circuits.startSupply(ctx, args.inIndex, args.supply, args.coin),
+    ).rejects.toThrow(throws);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.startSupply(
+        ctx,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      ),
+    ).rejects.toThrow(/Not initialised/);
+  });
+
+  it("rejects an index a started supply holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (
+      await contract.circuits.startSupply(
+        ctx,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      )
+    ).context;
+    await expect(
+      contract.circuits.startSupply(started, VALID_SUPPLY.inIndex, VALID_SUPPLY.supply, {
+        ...VALID_SUPPLY.coin,
+        nonce: bytes(32, 0x0d),
+      }),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an index another action's started request holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.withdraw, VALID_SUPPLY.inIndex))
+      .context;
+    await expect(
+      contract.circuits.startSupply(
+        started,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      ),
+    ).rejects.toThrow(/Index already in use/);
+  });
+
+  it("rejects an index a sent supply still holds", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context } = await openRequest(contract, ctx, Action.supply, VALID_SUPPLY.inIndex);
+    await expect(
+      contract.circuits.startSupply(
+        context,
+        VALID_SUPPLY.inIndex,
+        VALID_SUPPLY.supply,
+        VALID_SUPPLY.coin,
+      ),
+    ).rejects.toThrow(/Index already in use/);
+  });
+});
+
+describe("sendSupply", () => {
+  it("is permissionless: a stranger sends the supplier's request as started", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.supply, 1n)).context;
+
+    const sent = (await contract.circuits.sendSupply(strangerContext(started), 1n)).context;
+
+    const index = evmEventIndex(ledgerOf(sent).bidirectionalSupplyMap);
+    expect(index.size).toBe(1);
+    const record = first(index.values(), "supply request");
+    expect(record.path).toEqual(VAULT_PATH);
+    expect(record.txParams.nonce).toBe(0n);
+  });
+
+  it("rejects an index nothing was started under", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.supply, 1n)).context;
+    await expect(contract.circuits.sendSupply(started, 999n)).rejects.toThrow(
+      /Request not started/,
+    );
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(contract.circuits.sendSupply(ctx, 1n)).rejects.toThrow(/Not initialised/);
+  });
+
+  it("rejects a second send of the same request", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context } = await openRequest(contract, ctx, Action.supply, 1n);
+    await expect(contract.circuits.sendSupply(context, 1n)).rejects.toThrow(
+      /Request not started/,
+    );
+  });
+
+  it("rejects a started withdrawal's index, and sendWithdraw rejects a started supply's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawStarted = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    const bothStarted = (await startRequest(contract, withdrawStarted, Action.supply, 2n)).context;
+
+    await expect(contract.circuits.sendSupply(bothStarted, 1n)).rejects.toThrow(/Wrong action/);
+    await expect(contract.circuits.sendWithdraw(bothStarted, 2n)).rejects.toThrow(/Wrong action/);
+  });
+});
+
+describe("recordAttestation", () => {
+  it("records the verified attestation under its request id and raises the attested height", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const attestation = respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT);
+
+    const recorded = (await contract.circuits.recordAttestation(context, attestation)).context;
+
+    const state = ledgerOf(recorded);
+    expect(state.attestations.lookup(requestId)).toEqual({
+      blockHeight: ATTESTED_HEIGHT,
+      outputKind: OutputKind.executed,
+      serializedOutputLength: BigInt(OUTPUT_SUPPLY.length),
+      outputHash: attestation.outputHash,
+    });
+    expect(state.lastSeen.read()).toBe(ATTESTED_HEIGHT);
+    // The request keeps the height it was stamped with.
+    expect(state.lastSeen.lookup(requestId)).toBe(EVM_START_HEIGHT);
+  });
+
+  it.each([
+    { name: "at the stamp", blockHeight: EVM_START_HEIGHT },
+    { name: "below the stamp", blockHeight: EVM_START_HEIGHT - 1n },
+  ])(
+    "records an attestation from a block $name as unviable over the empty output",
+    async ({ blockHeight }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+
+      const recorded = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, blockHeight),
+        )
+      ).context;
+
+      const state = ledgerOf(recorded);
+      expect(state.attestations.lookup(requestId)).toEqual({
+        blockHeight,
+        outputKind: OutputKind.unviable,
+        serializedOutputLength: 0n,
+        outputHash: calculateAttestedOutputHash(OUTPUT_EMPTY),
+      });
+      expect(state.lastSeen.read()).toBe(EVM_START_HEIGHT);
+    },
+  );
+
+  it("an attestation from a lower block than one recorded before leaves the attested height", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const supplied = await openRequest(contract, ctx, Action.supply, 1n);
+    const second = await openRequest(contract, supplied.context, Action.withdraw, 2n);
+    const higher = (
+      await contract.circuits.recordAttestation(
+        second.context,
+        respond(supplied.requestId, OutputKind.executed, OUTPUT_SUPPLY, 150n),
+      )
+    ).context;
+
+    const lower = (
+      await contract.circuits.recordAttestation(
+        higher,
+        respond(second.requestId, OutputKind.executed, OUTPUT_SUCCESS, 120n),
+      )
+    ).context;
+
+    expect(ledgerOf(lower).lastSeen.read()).toBe(150n);
+    expect(ledgerOf(lower).attestations.lookup(second.requestId).outputKind).toBe(
+      OutputKind.executed,
+    );
+  });
+
+  it("is permissionless: a stranger records the attestation", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+
+    const recorded = (
+      await contract.circuits.recordAttestation(
+        strangerContext(context),
+        respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    expect(ledgerOf(recorded).attestations.member(requestId)).toBe(true);
+  });
+
+  it("rejects a second attestation of the same request", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const recorded = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.recordAttestation(
+        recorded,
+        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT + 1n),
+      ),
+    ).rejects.toThrow(/Attestation already recorded/);
+  });
+
+  it("rejects a genuinely signed id this vault never sent", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context } = await openRequest(contract, ctx, Action.supply, 1n);
+    await expect(
+      contract.circuits.recordAttestation(
+        context,
+        respond(bytes(32, 0xab), OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      ),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects a started request not yet sent", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const started = (await startRequest(contract, ctx, Action.supply, 1n)).context;
+    const unsent = await openRequest(contract, ctx, Action.supply, 1n);
+    await expect(
+      contract.circuits.recordAttestation(
+        started,
+        respond(unsent.requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      ),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("rejects an attestation not signed by the pinned MPC response key", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    await expect(
+      contract.circuits.recordAttestation(
+        context,
+        respondBidirectionalEventToCircuitInput(
+          attestRespondBidirectional(
+            {
+              requestId,
+              blockHeight: ATTESTED_HEIGHT,
+              outputKind: OutputKind.executed,
+              serializedOutput: OUTPUT_SUPPLY,
+            },
+            IMPOSTER_SECRET,
+          ),
+        ),
+      ),
+    ).rejects.toThrow(/Invalid attestation signature/);
+  });
+
+  it("rejects an output hash other than the one the MPC signed", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const signed = respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT);
+    await expect(
+      contract.circuits.recordAttestation(context, {
+        ...signed,
+        outputHash: calculateAttestedOutputHash(supplyOutput(SUPPLY_SHARES + 1n)),
+      }),
+    ).rejects.toThrow(/Invalid attestation signature/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.recordAttestation(
+        ctx,
+        respond(bytes(32, 0x5a), OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      ),
+    ).rejects.toThrow(/Not initialised/);
+  });
+});
+
+// The coin every refunding supply complete mints: the surrendered underlying, to the caller.
+const SUPPLY_REFUND = {
+  coinInfo: { nonce: MINT_NONCE, color: STATA_UNDERLYING_COLOUR, value: AMOUNT },
+  recipient: TO_CALLER,
+};
+
+/** Arrange a recorded attestation of the given verdict for the sent supply. */
+interface SupplyVerdictCase {
+  /** Test name, completing the sentence "<name> and consumes the request". */
+  name: string;
+  /** The verdict the MPC attests. */
+  outputKind: OutputKind;
+  /** The output the MPC signs (empty under a failure kind). */
+  signedOutput: Uint8Array;
+  /** The EVM height the MPC attests at: a stale attestation is at or below the stamp. */
+  blockHeight: bigint;
+  /** The output completeSupply is passed. */
+  presentedOutput: Uint8Array;
+  /** The mints completeSupply must request of the ledger: mint key to amount. */
+  mints: [string, bigint][];
+  /** The coins those mints create, each with its nonce, colour, value and recipient. */
+  coins: EncodedZswapLocalState["outputs"];
+}
+
+const SUPPLY_VERDICT_CASES: SupplyVerdictCase[] = [
+  {
+    name: "an executed deposit mints the attested shares as the wrapper's vault token",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SUPPLY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SUPPLY,
+    mints: [[STATA_TOKEN_MINT_KEY, SUPPLY_SHARES]],
+    coins: [
+      {
+        coinInfo: { nonce: MINT_NONCE, color: STATA_TOKEN_COLOUR, value: SUPPLY_SHARES },
+        recipient: TO_CALLER,
+      },
+    ],
+  },
+  {
+    name: "a reverted deposit (failed) re-mints the surrendered underlying",
+    outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SUPPLY_IGNORED,
+    mints: [[STATA_UNDERLYING_MINT_KEY, AMOUNT]],
+    coins: [SUPPLY_REFUND],
+  },
+  {
+    name: "a deposit whose nonce another transaction took (unviable) re-mints the surrendered underlying",
+    outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
+    blockHeight: ATTESTED_HEIGHT,
+    presentedOutput: OUTPUT_SUPPLY_IGNORED,
+    mints: [[STATA_UNDERLYING_MINT_KEY, AMOUNT]],
+    coins: [SUPPLY_REFUND],
+  },
+  {
+    name: "a stale executed attestation, settled as unviable, re-mints the surrendered underlying",
+    outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_SUPPLY,
+    blockHeight: EVM_START_HEIGHT,
+    presentedOutput: OUTPUT_SUPPLY_IGNORED,
+    mints: [[STATA_UNDERLYING_MINT_KEY, AMOUNT]],
+    coins: [SUPPLY_REFUND],
+  },
+];
+
+describe("supplyShares", () => {
+  it.each([
+    { name: "zero", shares: 0n },
+    { name: "one share", shares: 1n },
+    { name: "a typical share count", shares: SUPPLY_SHARES },
+    { name: "the Uint<64> maximum", shares: UINT64_MAX },
+  ])("narrows $name from the 32 little-endian bytes after the version bytes", ({ shares }) => {
+    const output = supplyOutput(shares);
+    expect(output).toEqual(
+      Uint8Array.of(0, 0, ...Uint8Array.from(numericAbiWord(shares)).reverse()),
+    );
+    expect(pureCircuits.supplyShares(output)).toBe(shares);
+  });
+
+  it.each(UINT64_OVERFLOW_CASES)("refuses $name in-circuit", ({ value, error }) => {
+    expect(() => pureCircuits.supplyShares(supplyOutput(value))).toThrow(error);
+  });
+});
+
+describe("completeSupply settle", () => {
+  it.each(SUPPLY_VERDICT_CASES)(
+    "$name and consumes the request",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput, mints, coins }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      const next = (
+        await contract.circuits.completeSupply(attested, requestId, presentedOutput, MINT_NONCE)
+      ).context;
+
+      expect(shieldedMintsSince(attested, next)).toEqual(mints);
+      expect(coinsMinted(attested, next)).toEqual(coins);
+      const state = ledgerOf(next);
+      expect(state.bidirectionalSupplyMap.isEmpty()).toBe(true);
+      expect(state.supplyArgsMap.isEmpty()).toBe(true);
+      expect(state.sentRequests.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
+      expect(state.vaultNonces.isEmpty()).toBe(true);
+    },
+  );
+
+  it.each(SUPPLY_VERDICT_CASES)(
+    "rejects a caller other than the supplier when $name",
+    async ({ outputKind, signedOutput, blockHeight, presentedOutput }) => {
+      const { contract, ctx } = await deployInitialisedVault();
+      const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+      const attested = (
+        await contract.circuits.recordAttestation(
+          context,
+          respond(requestId, outputKind, signedOutput, blockHeight),
+        )
+      ).context;
+
+      await expect(
+        contract.circuits.completeSupply(
+          strangerContext(attested),
+          requestId,
+          presentedOutput,
+          MINT_NONCE,
+        ),
+      ).rejects.toThrow(/Not the requester/);
+    },
+  );
+
+  it("rejects a share count other than the one the execution was attested with", async () => {
+    // Presenting more shares would mint wrapper tokens the vault account never received.
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSupply(
+        attested,
+        requestId,
+        supplyOutput(SUPPLY_SHARES + 1n),
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects an attestation over the output with a trailing zero", async () => {
+    // A 35-byte output ending in zero shares the 34-byte output's hash: only the
+    // recorded width tells the attestation apart from the output the settle presents.
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(
+          requestId,
+          OutputKind.executed,
+          Uint8Array.of(...OUTPUT_SUPPLY, 0),
+          ATTESTED_HEIGHT,
+        ),
+      )
+    ).context;
+    await expect(
+      contract.circuits.completeSupply(attested, requestId, OUTPUT_SUPPLY, MINT_NONCE),
+    ).rejects.toThrow(/Output does not match the attestation/);
+  });
+
+  it("rejects before initialise", async () => {
+    const { contract, ctx } = await deployVault(DEPLOYER_COMMITMENT);
+    await expect(
+      contract.circuits.completeSupply(ctx, bytes(32, 0x5a), OUTPUT_SUPPLY_IGNORED, MINT_NONCE),
+    ).rejects.toThrow(/Not initialised/);
+  });
+
+  it("settles once: a second completeSupply for the same request rejects", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.supply, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.executed, OUTPUT_SUPPLY, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const next = (
+      await contract.circuits.completeSupply(attested, requestId, OUTPUT_SUPPLY, MINT_NONCE)
+    ).context;
+    await expect(
+      contract.circuits.completeSupply(next, requestId, OUTPUT_SUPPLY, MINT_NONCE),
+    ).rejects.toThrow(/Request not sent/);
+  });
+
+  it("completeSupply rejects a withdrawal's request id, and completeWithdraw a supply's", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const withdrawn = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const supplied = await openRequest(contract, withdrawn.context, Action.supply, 2n);
+    const withdrawAttested = (
+      await contract.circuits.recordAttestation(
+        supplied.context,
+        respond(withdrawn.requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+    const attested = (
+      await contract.circuits.recordAttestation(
+        withdrawAttested,
+        respond(supplied.requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    await expect(
+      contract.circuits.completeSupply(
+        attested,
+        withdrawn.requestId,
+        OUTPUT_SUPPLY_IGNORED,
+        MINT_NONCE,
+      ),
+    ).rejects.toThrow(/Wrong action/);
+    await expect(
+      contract.circuits.completeWithdraw(attested, supplied.requestId, OUTPUT_IGNORED, MINT_NONCE),
     ).rejects.toThrow(/Wrong action/);
   });
 });
