@@ -12,16 +12,29 @@ EVM account whose key nobody holds.
 
 ## The vault's circuits
 
-Every action runs the same six Midnight transactions around one MPC-signed EVM
-transaction: the requester's start circuit queues the request, a flush moves
-it into the output buffer, a send records the signature request for the MPC,
-the MPC's attestation is queued and flushed, and the requester's complete
-circuit settles it. The two cells every request shares, `globalLastSeen` and
-`vaultAccountNonce`, are read and written only by the permissionless
-`flushQueue` (`initialise` sets `globalLastSeen` once), so users' own calls
-never conflict with each other:
-[Contention handling](docs/contention-handling.md) documents the pattern, its
-invariants and its costs. The
+Every action runs a few Midnight transactions around one MPC-signed EVM
+transaction. A deposit and a nonce replacement run three: the start records
+the signature request and notifies the MPC, the permissionless
+`recordAttestation` records the MPC's attestation, and the requester's
+complete circuit settles it. Withdraw, swap, supply, redeem and approve, whose
+EVM transaction the vault's own account signs, run four: the start takes the
+vault account's next EVM nonce, a permissionless send records the signature
+request at that nonce and notifies the MPC, then `recordAttestation` and the
+complete follow.
+
+Two ledger fields of type `NumberedSet` carry what every request shares.
+`vaultNonces` numbers each open vault-signed request with the nonce it signs
+at, and its counter is the vault account's next nonce. `lastSeen` numbers each
+sent request with the highest attested EVM height when it was sent, and its
+counter is that height. No circuit reads either counter: a start numbers its
+request with `vaultNonces.insert`, a send stamps it with
+`lastSeen.insertWithoutAdvancing`, and an attestation raises the height with
+`lastSeen.raiseTo`. Two transactions built against one ledger state therefore
+do not conflict on a counter. Each still declares its gas against the state it
+was built on, and the first of a raced pair changes that state, so whether the
+second lands within its declared gas depends on how full the vault is (see
+[Contention handling](docs/contention-handling.md) and
+[The e2e suite](#the-e2e-suite)). The
 [deposit walkthrough](docs/deposit/deposit.md) runs through every step of one
 action.
 
@@ -31,19 +44,19 @@ action.
 | `setGasParams` | The deployer resets the fee envelope and the per-action gas limits of the transactions the vault's own account signs. A request keeps the values it was started with. |
 | `addAllowedToken` / `setTokenFees` | The deployer allows one more ERC20 into the vault, with the flat fee each fee-charging action takes on it, and reprices an allowed token's fees later. `startDeposit` accepts only an allowed ERC20, and `startSwap` buys only an allowed `erc20AddressOut`. `initialise` allows the stata pair itself, and no circuit removes a token. Check a token against [Whitelisting](#whitelisting) before you allow it. |
 | `setFeeRecipient` | The deployer moves the wallet every fee coin is minted to: its coin public key and the encryption public key clients encrypt the coin's ciphertext to. `initialise` names the first one. |
-| [`flushQueue`](docs/contention-handling.md#the-flush) | The only writer of `globalLastSeen` after `initialise` and of `vaultAccountNonce`: moves up to 10 queued requests and attestations into the output buffers, assigning each vault-signed request the vault account's next EVM nonce. Anyone may submit it. |
-| [`queueAttestation`](docs/contention-handling.md#why-the-queue-needs-no-output) | Verify an MPC attestation's signature over the output width and hash it carries, and queue it for the flush, whatever the output's width. Anyone may submit one. |
-| [`startDeposit`](docs/deposit/deposit.md) → [`sendDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** The depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
+| `recordAttestation` | Verify an MPC attestation's signature over the output width and hash it carries, whatever the output's width, record it under its request id and raise `lastSeen`'s height to its block. An attestation from a block at or below the height the request was stamped with is stale, and is recorded as an unviable outcome with the empty output. Anyone may submit one, once per request. |
+| [`startDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** `startDeposit` records the request at the nonce and gas the depositor names and notifies the MPC, the depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
 | [`startWithdraw`](docs/withdraw/withdraw.md) → [`sendWithdraw`](docs/withdraw/withdraw.md) → [`completeWithdraw`](docs/withdraw/withdraw.md) | The other direction, plus the coin-spend-as-authorisation pattern: `startWithdraw` burns the surrendered vault coin, the vault's account transfers the ERC20, and `completeWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it returned false. |
-| `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on (see [Vault-signed requests](docs/contention-handling.md#vault-signed-requests)). |
+| `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on. |
 | [`startSwap`](docs/swap/swap.md) → [`sendSwap`](docs/swap/swap.md) → [`completeSwap`](docs/swap/swap.md) | `exactOutputSingle` on the pinned router: `startSwap` burns the surrendered `erc20AddressIn` coin, and `completeSwap` mints the exact `amountOut` of `erc20AddressOut` plus the unspent input as change, or re-mints the surrendered coin when the MPC attests the swap failed or unviable. |
 | [`startSupply`](docs/supply/supply.md) → [`sendSupply`](docs/supply/supply.md) → [`completeSupply`](docs/supply/supply.md) | The vault lending on Aave through the stataToken wrapper: `startSupply` burns the surrendered underlying vault coin, the vault's account calls the wrapper's `deposit(amount, vaultEvmAddress)`, and `completeSupply` mints shielded stataToken vault tokens for the attested shares. |
 | [`startRedeem`](docs/redeem/redeem.md) → [`sendRedeem`](docs/redeem/redeem.md) → [`completeRedeem`](docs/redeem/redeem.md) | The return leg: `startRedeem` burns the surrendered stataToken coin, the vault's account calls the wrapper's `redeem(shares, vaultEvmAddress, vaultEvmAddress)`, and `completeRedeem` mints shielded underlying vault tokens for the attested assets (principal plus accrued interest). |
-| `startReplaceNonce` → `sendReplaceNonce` → `completeReplaceNonce` | Deployer-gated emergency recovery: replaces a vault-signed transaction that can never be mined with a zero-value self-transfer at the same nonce (see [Nonce replacement](docs/contention-handling.md#nonce-replacement)). |
+| `startReplaceNonce` → `completeReplaceNonce` | Deployer-gated emergency recovery: replaces the transaction of a sent vault-signed request that can never be mined with a zero-value self-transfer at the same nonce, read from that request's own event. The replaced request is then attested unviable and its complete takes the failure branch. `startReplaceNonce` sends at once, and `completeReplaceNonce` closes the replacement on every verdict. |
 
 Each complete circuit settles every verdict the MPC can attest: an executed
 transaction, a failed one (reverted on chain) and an unviable one (its nonce
-consumed by another transaction). See
+consumed by another transaction, or its attestation stale), and removes every
+key the request held. See
 [Handling Failure](https://github.com/sig-net/midnight-integration/blob/main/README.md#handling-failure)
 for the protocol side.
 
@@ -94,9 +107,8 @@ draws and describes its steps (see [The flows](#the-flows)).
   MPC-signed transaction to the EVM chain, then polls for the MPC's
   attestation and hands the attested output back for settling. The MPC never
   broadcasts: broadcasting is the relayer's responsibility. The permissionless
-  Midnight calls (`flushQueue`, the send circuits and `queueAttestation`) may
-  come from any wallet: the integration flows submit them from the user's
-  own.
+  Midnight calls (the send circuits and `recordAttestation`) may come from any
+  wallet: the integration flows submit them from the user's own.
 - **Users**: each user holds a Midnight wallet (calls the circuits and
   receives the shielded vault tokens), their own EVM wallet, and a derived
   EVM deposit account the MPC signs deposit sweeps from (see
@@ -108,8 +120,7 @@ Every flow here is one pass through the sign bidirectional flow: the vault
 records a signature request on Midnight, the MPC signs the EVM transaction, the
 relayer broadcasts it, the MPC attests the outcome, and the vault settles by
 verifying that attestation in-circuit. The vault splits each Midnight end into
-several transactions around a request queue (see
-[Contention handling](docs/contention-handling.md)). Read
+the transactions [The vault's circuits](#the-vaults-circuits) lists. Read
 [Sign Bidirectional Flow](../../README.md#sign-bidirectional-protocol-flow) in the repo
 README for the protocol diagram and its step walkthrough, which points on to
 the integration repository for the full detail.
