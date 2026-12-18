@@ -3,10 +3,9 @@
 // (stataUSDC), the caller receives the attested shares as shielded stataToken
 // vault coins, then redeems those shares, and the caller receives the attested
 // underlying (principal plus accrued interest) as shielded stataUnderlying vault
-// coins. Each action runs the six steps: its start burns the caller's shielded
-// coin and queues the request, a flush assigns its vault nonce, the send records
-// it for the MPC, then the MPC's width-8 attestation is queued, flushed and
-// settled by `completeSupply` (which mints the shares) or `completeRedeem` (which
+// coins. Each action runs its steps: its start burns the caller's shielded coin
+// and takes its vault nonce, the send records it for the MPC, then the MPC's
+// attestation is recorded and settled by `completeSupply` (which mints the shares) or `completeRedeem` (which
 // mints the assets).
 //
 // The wrapper's exchange rate is live, so the shares and the assets are read
@@ -62,6 +61,8 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendRedeem } from "../src/flows/send-redeem.ts";
+import { sendSupply } from "../src/flows/send-supply.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
@@ -209,7 +210,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     let supplyRequestId: RequestIdHex;
 
     it(
-      "supply: burn the shielded underlying, a flush assigns the vault nonce, and the supply is sent",
+      "supply: burn the shielded underlying, which takes the vault nonce, and the supply is sent",
       async () => {
         if (env.SUPPLY_REQUEST_ID) {
           supplyRequestId = env.SUPPLY_REQUEST_ID as RequestIdHex;
@@ -218,7 +219,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         }
 
         const context = await session.vaultContext();
-        supplyRequestId = await startSupply(context, { amount: SUPPLY_AMOUNT });
+        const inIndex = await startSupply(context, { amount: SUPPLY_AMOUNT });
+        supplyRequestId = await sendSupply(context, inIndex);
         expect(supplyRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -374,7 +376,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     let redeemRequestId: RequestIdHex;
 
     it(
-      "redeem: burn the shielded shares the supply minted, a flush assigns the vault nonce, and the redeem is sent",
+      "redeem: burn the shielded shares the supply minted, which takes the vault nonce, and the redeem is sent",
       async () => {
         if (env.REDEEM_REQUEST_ID) {
           redeemRequestId = env.REDEEM_REQUEST_ID as RequestIdHex;
@@ -388,7 +390,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         // supply minted: redeem what is left after the fee.
         const wrapper = `0x${bytesToHex((await vaultLedger(context)).stataToken)}`;
         const redeemFee = (await vaultFeesOf(context, wrapper)).redeem;
-        redeemRequestId = await startRedeem(context, { shares: supplyShares - redeemFee });
+        const inIndex = await startRedeem(context, { shares: supplyShares - redeemFee });
+        redeemRequestId = await sendRedeem(context, inIndex);
         expect(redeemRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([

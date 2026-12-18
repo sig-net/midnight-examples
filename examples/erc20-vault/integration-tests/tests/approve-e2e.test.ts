@@ -1,10 +1,10 @@
 // The approve e2e flow: the vault's own EVM account grants its two contract-fixed
 // spenders an unlimited allowance, the Uniswap router on the suite's ERC20 (which a
 // swap out of that token needs) and the stataToken wrapper on its underlying (which a
-// supply needs). Each approval runs the six steps: the deployer starts it, a flush
-// assigns the vault nonce, the send records it for the MPC, then the MPC's
-// attestation is queued, flushed and settled by `completeApprove`, which closes the
-// request and mints nothing. The spec ends each approval by reading the allowance on
+// supply needs). Each approval runs its steps: the deployer starts it, which takes
+// the vault nonce, the send records it for the MPC, then the MPC's attestation is
+// recorded and settled by `completeApprove`, which closes the request and mints
+// nothing. The spec ends each approval by reading the allowance on
 // the EVM side.
 //
 // The starts are deployer-gated: the suite's user identity is the deployer (the
@@ -41,6 +41,8 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendApprove } from "../src/flows/send-approve.ts";
+import { startApproveRouter, startApproveStata } from "../src/flows/start-approve.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import {
   type ApprovalStage,
@@ -78,7 +80,59 @@ const requireEnv = (name: string): string => requireEnvOf(env, name);
 // stopped once in afterAll.
 const session = createVaultSession(env, "user");
 
-const APPROVAL_STAGES: readonly ApprovalStage[] = [ROUTER_APPROVAL, STATA_APPROVAL];
+/** The ERC20 an approval is sent to and the spender it grants, as 0x hex. */
+interface Allowance {
+  readonly token: string;
+  readonly spender: string;
+}
+
+/** One approval the spec runs through its steps. */
+interface ApprovalStage {
+  /** The approval, as the stage names read. */
+  readonly name: string;
+  /** The env variable that resumes this approval's open request. */
+  readonly resumeVariable: string;
+  /** Start the approval, returning its input index for `sendApprove`. */
+  readonly start: (context: VaultContext) => Promise<bigint>;
+  /** The allowance the approval grants, from the suite's ERC20 and the ledger's pins. */
+  readonly allowance: (context: VaultContext, state: VaultLedgerState) => Allowance;
+}
+
+const APPROVAL_STAGES: readonly ApprovalStage[] = [
+  {
+    name: "router approval",
+    resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
+    start: (context) => startApproveRouter(context, { erc20Address: context.erc20Address }),
+    allowance: (context, state) => ({
+      token: context.erc20Address,
+      spender: `0x${bytesToHex(state.uniswapRouter)}`,
+    }),
+  },
+  {
+    name: "stata approval",
+    resumeVariable: "APPROVE_STATA_REQUEST_ID",
+    start: (context) => startApproveStata(context),
+    allowance: (_context, state) => ({
+      token: `0x${bytesToHex(state.stataUnderlying)}`,
+      spender: `0x${bytesToHex(state.stataToken)}`,
+    }),
+  },
+];
+
+/**
+ * Read an ERC20 allowance on the EVM side.
+ *
+ * @param rpcUrl - The EVM JSON-RPC endpoint.
+ * @param owner - The account that granted the allowance.
+ * @param allowance - The ERC20 and the spender.
+ * @returns What `spender` may still spend of `owner`'s balance.
+ */
+const erc20Allowance = (rpcUrl: string, owner: string, allowance: Allowance): Promise<bigint> =>
+  new ethers.Contract(
+    allowance.token,
+    ["function allowance(address,address) view returns (uint256)"],
+    new ethers.JsonRpcProvider(rpcUrl),
+  ).getFunction<ContractReadMethod<bigint>>("allowance")(owner, allowance.spender);
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
   "erc20-vault approve e2e: the vault account approves the router and stataToken",
@@ -136,7 +190,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       let requestId: RequestIdHex;
 
       it(
-        `start: the deployer queues the ${name}, a flush assigns its vault nonce, and it is sent`,
+        `start: the deployer starts the ${name}, which takes its vault nonce, and it is sent`,
         async () => {
           const resumeId = env[resumeVariable];
           if (resumeId) {
@@ -146,7 +200,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           }
 
           const context = await session.vaultContext();
-          requestId = await start(context);
+          requestId = await sendApprove(context, await start(context));
           expect(requestId).toMatch(/^[0-9a-f]{64}$/);
 
           banner([

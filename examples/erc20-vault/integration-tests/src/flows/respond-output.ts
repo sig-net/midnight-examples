@@ -30,7 +30,7 @@
 // kind and bytes route settlement: the action's complete circuit branches on
 // the kind.
 // The fetched output is UNTRUSTED until that check, and stays untrusted on
-// chain until the in-circuit checks: `queueAttestation` verifies the same
+// chain until the in-circuit checks: `recordAttestation` verifies the same
 // signature from the event alone and records the attested width and hash, and
 // the complete circuit checks the presented bytes against them with
 // `verifyAttestedOutputV1<N>`. Those in-circuit checks are the authentication
@@ -358,7 +358,7 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
  * {@link OutputSource.MPCCache} every post is checked over the
  * object the MPC cached before it posted. The respond events are
  * unauthenticated (anyone may post), so that check is what selects a
- * trustworthy record here. `queueAttestation` runs the same signature check
+ * trustworthy record here. `recordAttestation` runs the same signature check
  * in-circuit and the complete circuit checks the bytes against the attested
  * width and hash, which remain the actual authentication gate.
  *
@@ -399,7 +399,7 @@ export async function fetchAttestedRespondOutcome(
     return undefined;
   }
 
-  // The key the queue circuit will verify against, read from the vault's own
+  // The key `recordAttestation` will verify against, read from the vault's own
   // ledger: checking off-chain against anything else risks accepting a post
   // that cannot prove.
   memo.mpcResponseKey ??= (
