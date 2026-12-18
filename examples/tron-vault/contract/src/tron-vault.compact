@@ -118,7 +118,7 @@ export pure circuit transferSelector(): Bytes<4> {
 }
 
 // The ABI output schema of a TRC-20 transfer or approve, its bool return. The MPC attests
-// the decoded bool Borsh-serialised: one byte, which VaultResponse mirrors.
+// VaultResponse Midnight-serialised: the two version bytes, then the bool's one byte.
 export pure circuit vaultOutputSchema(): Bytes<34> {
   return "[{\"name\":\"success\",\"type\":\"bool\"}]" as Bytes<34>;
 }
@@ -943,7 +943,7 @@ export pure circuit exactOutputSingleSelector(): Bytes<4> {
 }
 
 // exactOutputSingle returns the input amount it spent as a uint256, which the MPC attests
-// whole, as 32 little-endian bytes.
+// whole: the two version bytes, then 32 little-endian bytes.
 export pure circuit swapOutputSchema(): Bytes<38> {
   return "[{\"name\":\"amountIn\",\"type\":\"uint256\"}]" as Bytes<38>;
 }
@@ -1143,7 +1143,7 @@ export pure circuit depositSelector(): Bytes<4> {
 }
 
 // The share token's deposit returns the shares it minted as a uint256, which the MPC
-// attests whole, as 32 little-endian bytes.
+// attests whole: the two version bytes, then 32 little-endian bytes.
 export pure circuit supplyOutputSchema(): Bytes<36> {
   return "[{\"name\":\"shares\",\"type\":\"uint256\"}]" as Bytes<36>;
 }
@@ -1285,7 +1285,7 @@ export pure circuit redeemSelector(): Bytes<4> {
 }
 
 // The share token's redeem returns the underlying assets it paid out as a uint256, which
-// the MPC attests whole, as 32 little-endian bytes.
+// the MPC attests whole: the two version bytes, then 32 little-endian bytes.
 export pure circuit redeemOutputSchema(): Bytes<36> {
   return "[{\"name\":\"assets\",\"type\":\"uint256\"}]" as Bytes<36>;
 }

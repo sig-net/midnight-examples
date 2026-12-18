@@ -532,14 +532,14 @@ export const MINT_NONCE = bytes(32, 0x2e);
 export const CHANGE_NONCE = bytes(32, 0x2f);
 /** An empty output. */
 export const OUTPUT_EMPTY = new Uint8Array(0);
-/** A transfer or approval output of true. */
-export const OUTPUT_TRUE = Uint8Array.of(1);
-/** A transfer or approval output of false. */
-export const OUTPUT_FALSE = Uint8Array.of(0);
+/** A transfer or approval output of true: the two version bytes, then the bool. */
+export const OUTPUT_TRUE = Uint8Array.of(0, 0, 1);
+/** A transfer or approval output of false: the two version bytes, then the bool. */
+export const OUTPUT_FALSE = Uint8Array.of(0, 0, 0);
 /** A boolean output a caller presents where the complete does not read it. */
-export const OUTPUT_IGNORED_BOOL = new Uint8Array(1);
+export const OUTPUT_IGNORED_BOOL = new Uint8Array(3);
 /** An amount output a caller presents where the complete does not read it. */
-export const OUTPUT_IGNORED_AMOUNT = new Uint8Array(32);
+export const OUTPUT_IGNORED_AMOUNT = new Uint8Array(34);
 /** A deposit's recipient argument that names no wallet, so the caller is minted to. */
 export const CALLER_RECIPIENT = {
   is_some: false,
