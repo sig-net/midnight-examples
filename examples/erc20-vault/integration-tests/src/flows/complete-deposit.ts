@@ -37,8 +37,8 @@ export interface ShieldedTokenRecipient {
 
 /**
  * Settle a resolved deposit outcome: {@link recordAttestation}, then call
- * `completeDeposit` with the request id, the output bytes (one zero byte for a
- * failed or unviable sweep, whose output the circuit ignores), a random mint
+ * `completeDeposit` with the request id, the output bytes (three zero bytes for
+ * a failed or unviable sweep, whose output the circuit ignores), a random mint
  * nonce, and the wallet the mint goes to: `recipient` when given, otherwise the
  * caller's own. A sweep that failed or returned false only closes the request.
  * The mint's coin handling is midnight-js's job: the callTx balances the

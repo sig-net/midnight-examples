@@ -16,7 +16,7 @@ import type { RespondOutcome } from "./respond-output.ts";
 
 /**
  * Settle a resolved redeem outcome: {@link recordAttestation}, then call
- * `completeRedeem` with the request id, the output bytes (32 zero bytes for
+ * `completeRedeem` with the request id, the output bytes (34 zero bytes for
  * a failed or unviable redeem, whose output the circuit ignores) and a random
  * mint nonce. An executed redeem mints the attested assets as the
  * stataUnderlying vault coin. A failed or unviable one re-mints the surrendered

@@ -1,7 +1,7 @@
 // Settle side of the nonce replacement flow: record the MPC's attestation of the
 // vault's self-transfer, then close the request through
-// `completeReplaceNonce` with the request id. Every verdict on a replacement
-// attests the EMPTY output (its output schema is empty), so no output bytes travel.
+// `completeReplaceNonce` with the request id. The circuit holds the output of every
+// verdict (the two version bytes when executed, none otherwise), so no output bytes travel.
 import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
 import { VAULT_REPLACE_NONCE_REQUESTS_PATH } from "@sig-net/midnight-examples-erc20-vault-contract";
 
