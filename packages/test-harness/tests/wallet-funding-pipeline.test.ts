@@ -1,12 +1,10 @@
 vi.mock("@sig-net/midnight-contract-deploy", async (importOriginal) => ({
   ...(await importOriginal<typeof funding>()),
 }));
-vi.mock("../src/night-transfer.ts", { spy: true });
 
 import * as funding from "@sig-net/midnight-contract-deploy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import * as nightTransfer from "../src/night-transfer.ts";
 import { fundWalletsFromRoot, type WalletFundingRecipient } from "../src/wallet-funding.ts";
 
 const ROOT_SEED = "01".repeat(32);
@@ -78,7 +76,7 @@ function arrange() {
     return Promise.resolve({ label, keys, facade });
   });
   const transfer = vi
-    .spyOn(nightTransfer, "transferNightOutputs")
+    .spyOn(funding, "transferNightOutputs")
     .mockImplementation((_facade, _keys, _state, outputs) => {
       for (const { toUnshieldedAddress } of outputs) {
         const seed = keysByAddress.get(toUnshieldedAddress);
