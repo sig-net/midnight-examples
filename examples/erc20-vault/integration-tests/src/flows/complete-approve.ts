@@ -16,8 +16,8 @@ import type { RespondOutcome } from "./respond-output.ts";
 
 /**
  * Settle a resolved approve outcome: {@link recordAttestation}, then call
- * `completeApprove` with the request id and the output bytes (one zero byte for
- * a failed or unviable approve, whose output the circuit ignores). Every verdict
+ * `completeApprove` with the request id and the output bytes (three zero bytes
+ * for a failed or unviable approve, whose output the circuit ignores). Every verdict
  * only closes the request. This wallet must be the deployer who started the
  * approval.
  *

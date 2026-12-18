@@ -16,7 +16,7 @@ import type { RespondOutcome } from "./respond-output.ts";
 
 /**
  * Settle a resolved supply outcome: {@link recordAttestation}, then call
- * `completeSupply` with the request id, the output bytes (32 zero bytes for
+ * `completeSupply` with the request id, the output bytes (34 zero bytes for
  * a failed or unviable deposit, whose output the circuit ignores) and a random
  * mint nonce. An executed deposit mints the attested shares as the stataToken
  * vault coin. A failed or unviable one re-mints the surrendered stataUnderlying
