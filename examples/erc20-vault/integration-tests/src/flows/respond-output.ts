@@ -11,7 +11,7 @@
 //                            checked over the mined transaction's raw traced
 //                            output (see ../observed-execution.ts), decoded
 //                            per the request's output schema and
-//                            Borsh-serialised as the MPC does. Only computable
+//                            serialised as the MPC does. Only computable
 //                            when the observation reports an executed
 //                            transaction. A post declaring a failed or
 //                            unviable transaction is checked over the empty
@@ -68,8 +68,8 @@ export interface RespondOutcome {
   readonly event: RespondBidirectionalEvent;
   /**
    * The output bytes the attestation commits to (a circuit argument): the
-   * MPC's Borsh serialisation of an executed transaction's decoded output
-   * (empty under an empty output schema), and empty under a failure kind.
+   * MPC's serialisation of an executed transaction's decoded output (the two
+   * version bytes, then each field), and empty under a failure kind.
    */
   readonly serializedOutput: Uint8Array;
   /**
@@ -157,7 +157,7 @@ const OBSERVATION_TICK_TIMEOUT_MS = 3_000;
 /**
  * The {@link OutputSource.EVMNode} candidates. The executed candidate is the
  * observed execution's raw output decoded per the request's output schema and
- * Borsh-serialised as the MPC does (the exact conversions it ran), built only
+ * serialised as the MPC does (the exact conversions it ran), built only
  * when a post declares an executed transaction: it needs an executed
  * transaction, and a schema the return data disagrees with (for example empty
  * `0x` return data from a non-bool ERC20 under the bool schema) drops it with
@@ -306,10 +306,11 @@ function candidatesFromSource(
 }
 
 /**
- * The bytes a succeeded call attests under `outputSchema`, read off the Borsh
+ * The bytes a succeeded call attests under `outputSchema`, read off the
  * schema the SDK derives from it: a single `bool` field attests the EVM `true`
  * word run through the MPC's decode and serialise (so the comparison needs no
- * knowledge of the field's name), and an empty schema attests the empty output.
+ * knowledge of the field's name), and an empty schema attests the two version
+ * bytes alone.
  * Any other schema carries a value with no success flag, so no bytes mean
  * "succeeded".
  *
@@ -322,7 +323,7 @@ function executedSuccessOutput(outputSchema: string): Uint8Array | undefined {
   const members =
     typeof derived === "string" || !("struct" in derived) ? [] : Object.values(derived.struct);
   if (members.length === 0) {
-    return EMPTY_OUTPUT;
+    return serializeRespondOutput(outputSchema, {});
   }
   if (members.length === 1 && members[0] === "bool") {
     return serializeRespondOutput(

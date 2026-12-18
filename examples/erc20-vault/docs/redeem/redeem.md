@@ -85,7 +85,8 @@ As illustrated, the flow comprises 9 steps:
     the owner of the burned shares, so the underlying lands in the pool and
     nowhere else.
   - A wrapper redeem returns a `uint256` asset amount, which the MPC attests
-    whole as 32 little-endian bytes, so the request carries its own output
+    whole as 32 little-endian bytes after the two version bytes, so the
+    request carries its own output
     schema ([`redeemOutputSchema`](../../contract/src/erc20-vault.compact)),
     whose width is part of the redeem map's ledger type.
   - The record goes into `bidirectionalRedeemMap` under its request id, signed
@@ -109,7 +110,8 @@ As illustrated, the flow comprises 9 steps:
     resolves the MPC's attestation as it does for a
     [deposit](../deposit/deposit.md). A post declaring **`executed`** is
     checked over the wrapper's return decoded per the `uint256` output schema
-    and Borsh-serialised as the MPC does, the 32 little-endian bytes that carry
+    and serialised as the MPC does: the two version bytes, then the 32
+    little-endian bytes that carry
     the assets paid out, principal plus accrued interest. A post declaring
     **`failed`** or **`unviable`** is checked over the EMPTY output. Under
     `mpc-cache` every post is checked over the cached object instead.

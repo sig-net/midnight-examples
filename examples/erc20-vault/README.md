@@ -392,30 +392,32 @@ export ledger depositArgsMap: Map<Uint<64>, DepositArgs>;
 
 Each request carries one schema, the ABI field list the MPC decodes its EVM
 return data with. The attested bytes derive from it: the MPC maps each decoded
-value to its Compact type and Borsh-serialises the result, which the settle
-circuit reads back in-circuit. The exported schema circuits in [the
-contract](contract/src/erc20-vault.compact) supply the off-chain routing values.
-The `respondSerializationSchema` field of every request is reserved and pinned
-to `Bytes<0>`.
+value to its Compact type and serialises the result as Compact's `serialize`
+does, two version bytes and then each field at its width, and the settle circuit
+passes those bytes whole to `deserialize`. The exported schema circuits in [the
+contract](contract/src/erc20-vault.compact) supply the off-chain routing values,
+and `respondOutputWidth` of `@sig-net/midnight` gives each schema's width. The
+`respondSerializationSchema` field of every request is reserved and pinned to
+`Bytes<0>`.
 
 | Actions | ABI output schema | Attested bytes |
 | --- | --- | --- |
-| Deposit, withdraw, approve | `[{"name":"success","type":"bool"}]` | 1: the bool |
-| Replace nonce | `[]` | 0: a plain transfer returns nothing |
-| Swap | `[{"name":"amountIn","type":"uint256"}]` | 32: the `uint256` whole, little-endian |
-| Supply | `[{"name":"shares","type":"uint256"}]` | 32: the `uint256` whole, little-endian |
-| Redeem | `[{"name":"assets","type":"uint256"}]` | 32: the `uint256` whole, little-endian |
+| Deposit, withdraw, approve | `[{"name":"success","type":"bool"}]` | 3: the version bytes, then the bool |
+| Replace nonce | `[]` | 2: the version bytes alone, since a plain transfer returns nothing |
+| Swap | `[{"name":"amountIn","type":"uint256"}]` | 34: the version bytes, then the `uint256` whole, little-endian |
+| Supply | `[{"name":"shares","type":"uint256"}]` | 34: the version bytes, then the `uint256` whole, little-endian |
+| Redeem | `[{"name":"assets","type":"uint256"}]` | 34: the version bytes, then the `uint256` whole, little-endian |
 
-Nothing is narrowed off chain. A `uint256` reaches the circuit as `Bytes<32>`,
-and the vault's readers (`swapAmountIn`, `supplyShares`, `redeemAssets`) narrow
-it in-circuit: the SDK's `checkedTruncationU128` to `Uint<128>`, then a checked
-cast to the `Uint<64>` the mint API takes, so an attested value at or above
-`2^64` fails the settle circuit under a valid signature (see
-[Supported tokens](#supported-tokens)). The simulator tests
-exercise those bounds and decode SDK-produced bytes with the compiled circuits.
-Failed and unviable outcomes carry an empty output, and so does an executed
-nonce replacement: its settle verifies at width 0 and closes the request on
-every verdict.
+Nothing is narrowed off chain. The vault's readers (`swapAmountIn`,
+`supplyShares`, `redeemAssets`) take the attested `Bytes<34>`, read the
+`uint256` out of it as `Bytes<32>` and narrow it in-circuit: the SDK's
+`checkedTruncationU128` to `Uint<128>`, then a checked cast to the `Uint<64>`
+the mint API takes, so an attested value at or above `2^64` fails the settle
+circuit under a valid signature (see [Supported tokens](#supported-tokens)).
+The simulator tests exercise those bounds and decode SDK-produced bytes with
+the compiled circuits. Failed and unviable outcomes carry an empty output. A
+nonce replacement's settle closes the request on every verdict, and verifies
+its attestation at width 2 on an executed verdict and at width 0 on the others.
 
 The mapping from ABI types to Compact types is documented in the protocol
 repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.27.0/README.md#output-recovery-and-serialisation).
@@ -1141,7 +1143,7 @@ The vault then cannot mint or refund, and the funds stay locked.
 
 To support a token with no return value, a vault can mark the token in its
 `allowedTokens` entry and declare an empty output schema for its requests. The
-MPC then attests `executed` with an empty output, or `failed` if the call
+MPC then attests `executed` over the two version bytes alone, or `failed` if the call
 reverted, and the vault settles on the attested kind.
 
 ## Choosing the Supply and Redeem Pair

@@ -89,7 +89,8 @@ As illustrated, the flow comprises 9 steps:
     minted shares land in the vault's own account and nowhere else, and a
     client cannot point the pooled funds at a contract of their own.
   - A wrapper deposit returns a `uint256` share count, which the MPC attests
-    whole as 32 little-endian bytes, so the request carries its own output
+    whole as 32 little-endian bytes after the two version bytes, so the
+    request carries its own output
     schema ([`supplyOutputSchema`](../../contract/src/erc20-vault.compact)),
     whose width is part of the supply map's ledger type.
   - The record goes into `bidirectionalSupplyMap` under its request id, signed
@@ -114,7 +115,8 @@ As illustrated, the flow comprises 9 steps:
     resolves the MPC's attestation as it does for a
     [deposit](../deposit/deposit.md). A post declaring **`executed`** is
     checked over the wrapper's return decoded per the `uint256` output schema
-    and Borsh-serialised as the MPC does, the 32 little-endian bytes that carry
+    and serialised as the MPC does: the two version bytes, then the 32
+    little-endian bytes that carry
     the shares minted. The exchange rate is live, so the shares come from the
     attestation and are never computed in advance. A post declaring
     **`failed`** or **`unviable`** is checked over the EMPTY output. Under

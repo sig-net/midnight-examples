@@ -94,7 +94,8 @@ As illustrated, the flow comprises 9 steps:
   - The request carries the swap's own ABI output schema,
     [`swapOutputSchema`](../../contract/src/erc20-vault.compact), which tells
     the MPC how to decode the router's `uint256` return. The MPC attests the
-    decoded value whole, as 32 little-endian bytes, which step 9 narrows
+    decoded value whole, as 32 little-endian bytes after the two version
+    bytes, which step 9 narrows
     in-circuit.
   - The record goes into `bidirectionalSwapMap` under its request id, signed
     for the vault's own account (path `pad(32, "vault")`) at the assigned
@@ -124,7 +125,8 @@ As illustrated, the flow comprises 9 steps:
     resolves the MPC's attestation as it does for a
     [deposit](../deposit/deposit.md). A post declaring **`executed`** is
     checked over the router's return decoded per the `uint256` output schema
-    and Borsh-serialised as the MPC does, the 32 little-endian bytes that carry
+    and serialised as the MPC does: the two version bytes, then the 32
+    little-endian bytes that carry
     the `amountIn` the router really spent. A post declaring **`failed`** or
     **`unviable`** is checked over the EMPTY output. Under `mpc-cache` every
     post is checked over the cached object instead.

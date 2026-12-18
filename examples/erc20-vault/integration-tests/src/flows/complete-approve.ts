@@ -2,8 +2,11 @@
 // approve, flush it, then close the request through `completeApprove` with the
 // request id and the output bytes the attestation commits to. An approval
 // surrendered nothing, so no verdict mints.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
-import { VAULT_APPROVE_REQUESTS_PATH } from "@sig-net/midnight-examples-erc20-vault-contract";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
+import {
+  pureCircuits,
+  VAULT_APPROVE_REQUESTS_PATH,
+} from "@sig-net/midnight-examples-erc20-vault-contract";
 
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
@@ -34,7 +37,9 @@ export async function settleApprove(context: VaultContext, outcome: RespondOutco
 
   await queueAndFlushAttestation(context, outcome);
   const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed ? outcome.serializedOutput : new Uint8Array(1);
+    outcome.event.outputKind === OutputKind.executed
+      ? outcome.serializedOutput
+      : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,

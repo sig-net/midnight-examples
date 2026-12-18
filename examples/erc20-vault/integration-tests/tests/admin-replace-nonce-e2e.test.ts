@@ -407,8 +407,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         expect(replacementAttestation.event.outputKind).toBe(OutputKind.executed);
         expect(
           replacementAttestation.serializedOutput,
-          "a plain transfer under the empty output schema attests the empty output",
-        ).toHaveLength(0);
+          "a plain transfer under the empty output schema attests the two version bytes",
+        ).toEqual(Uint8Array.of(0, 0));
         expect(replacementAttestation.succeeded).toBe(true);
       },
       POLL_TIMEOUT_MS + 5 * MINUTE,

@@ -50,12 +50,15 @@ const SWAP_OUTPUT_SCHEMA = schemaJson(SWAP_MPC_ROUTING.outputDeserializationSche
 // This suite plays the MPC, so the attested target-chain height is whatever
 // it claims: the check is that the height is signed, not that it is real.
 const BLOCK_HEIGHT = 77n;
-const TRANSFER_TRUE = new Uint8Array([0x01]);
-const TRANSFER_FALSE = new Uint8Array([0x00]);
-// An attested swap amountIn of 1: the uint256 whole, little-endian. Its first
-// byte is the bool schema's success byte, so it pins that an attested value
+// Each attested output opens with the two version bytes.
+const TRANSFER_TRUE = Uint8Array.of(0, 0, 0x01);
+const TRANSFER_FALSE = Uint8Array.of(0, 0, 0x00);
+// An executed nonce replacement's output: its schema is empty.
+const REPLACE_NONCE_EXECUTED = Uint8Array.of(0, 0);
+// An attested swap amountIn of 1: the uint256 whole, little-endian. It opens
+// with the bool schema's success bytes, so it pins that an attested value
 // never reads as a verdict.
-const SWAP_AMOUNT_IN_ONE = Uint8Array.from([0x01, ...new Uint8Array(31)]);
+const SWAP_AMOUNT_IN_ONE = Uint8Array.of(0, 0, 0x01, ...new Uint8Array(31));
 
 /** An MPC post attesting `serializedOutput` under `outputKind` for {@link REQUEST_ID}. */
 function attest(outputKind: OutputKind, serializedOutput: Uint8Array): RespondBidirectionalEvent {
@@ -181,10 +184,10 @@ describe("fetchAttestedRespondOutcome under OutputSource.MPCCache", () => {
       succeeded: false,
     },
     {
-      name: "an executed nonce replacement (empty schema, empty output)",
+      name: "an executed nonce replacement (empty schema, the two version bytes)",
       outputSchema: REPLACE_NONCE_OUTPUT_SCHEMA,
       outputKind: OutputKind.executed,
-      cached: EMPTY_OUTPUT,
+      cached: REPLACE_NONCE_EXECUTED,
       succeeded: true,
     },
     {
@@ -377,11 +380,11 @@ describe("fetchAttestedRespondOutcome under OutputSource.EVMNode", () => {
     expect(outcome).toEqual({ event, serializedOutput: TRANSFER_TRUE, succeeded: true });
   });
 
-  it("recomputes an executed nonce replacement's empty output from a plain transfer's trace", async () => {
+  it("recomputes an executed nonce replacement's two version bytes from a plain transfer's trace", async () => {
     vi.spyOn(observedModule, "observeExecution").mockResolvedValue(
       observation(true, false, PLAIN_TRANSFER_TRACE),
     );
-    const event = attest(OutputKind.executed, EMPTY_OUTPUT);
+    const event = attest(OutputKind.executed, REPLACE_NONCE_EXECUTED);
     stubChainReads([event]);
 
     const outcome = await fetchAttestedRespondOutcome(
@@ -391,7 +394,7 @@ describe("fetchAttestedRespondOutcome under OutputSource.EVMNode", () => {
       REPLACE_NONCE_OUTPUT_SCHEMA,
     );
 
-    expect(outcome).toEqual({ event, serializedOutput: EMPTY_OUTPUT, succeeded: true });
+    expect(outcome).toEqual({ event, serializedOutput: REPLACE_NONCE_EXECUTED, succeeded: true });
   });
 
   it("yields no executed candidate when a plain transfer's trace meets the bool schema", async () => {
