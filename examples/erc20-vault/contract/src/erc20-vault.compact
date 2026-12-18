@@ -92,7 +92,7 @@ circuit requireInitialised(): [] {
 }
 
 circuit requireDeployer(): [] {
-  assert(userCommitment(callerSecretKey()) == deployer, "Not the deployer");
+  assert(deployerCommitment(callerSecretKey()) == deployer, "Not the deployer");
 }
 
 circuit requireTokenAllowed(erc20Address: Bytes<20>): [] {
@@ -155,22 +155,30 @@ export pure circuit vaultTokenDomainSeparator(erc20Address: Bytes<20>): Bytes<32
 
 witness callerSecretKey(): Bytes<32>;
 
-// Identity commitment, doubling as the MPC key-derivation path of deposit requests. A
-// transientHash change at a fork re-indexes derived accounts and orphans pinned commitments.
-export pure circuit userCommitment(sk: Bytes<32>): Bytes<32> {
+export pure circuit deployerCommitment(sk: Bytes<32>): Bytes<32> {
   return upgradeFromTransient(transientHash<Vector<2, Bytes<32>>>([
     sk,
-    pad(32, "vault:user:")
+    pad(32, "erc20-vault:deployer:")
+  ]));
+}
+
+// Identity commitment, doubling as the MPC key-derivation path of deposit requests. A
+// transientHash change at a fork re-indexes derived accounts and orphans pinned commitments.
+export pure circuit userCommitment(sk: Bytes<32>, vault: ContractAddress): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<3, Bytes<32>>>([
+    sk,
+    vault.bytes,
+    pad(32, "erc20-vault:user:")
   ]));
 }
 
 // Pins WHO may configure. Everything needing the contract's own address waits for
 // initialise().
 constructor(
-  deployerCommitment: Bytes<32>,
+  sealedDeployer: Bytes<32>,
   initialSignetSigner: SignetSigner,
 ) {
-  deployer = disclose(deployerCommitment);
+  deployer = disclose(sealedDeployer);
   signetSigner = disclose(initialSignetSigner);
 }
 
@@ -892,7 +900,7 @@ export circuit startDeposit(
 
   const args = disclose(DepositArgs {
     request: depositRequest,
-    path: userCommitment(callerSecretKey()),
+    path: userCommitment(callerSecretKey(), kernel.self()),
     gas: gas,
   });
   depositArgsMap.insert(disclosedIndex, args);

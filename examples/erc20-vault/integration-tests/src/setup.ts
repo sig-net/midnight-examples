@@ -20,6 +20,7 @@ import {
   generateHexSeed,
   getMidnightNodeConfig,
   isLocalStandaloneNetwork,
+  parseIdentitySecretKey,
   type WalletRegistry,
 } from "@sig-net/midnight-contract-deploy";
 import {
@@ -46,6 +47,7 @@ import {
   printMpcServerConfig,
   requireEnv,
   resolveEvmChain,
+  resolveUserSeed,
   runSetupPipeline,
   type SetupStep,
   startFakenetResponder,
@@ -137,7 +139,9 @@ async function deployVaultContractStep(
   // the user's: default VAULT_DEPLOYER_SECRET_KEY to the user identity
   // secret unless the operator pinned it explicitly.
   if (!env.VAULT_DEPLOYER_SECRET_KEY) {
-    env.VAULT_DEPLOYER_SECRET_KEY = bytesToHex(resolveUserIdentity(env).secretKey);
+    env.VAULT_DEPLOYER_SECRET_KEY = bytesToHex(
+      parseIdentitySecretKey("VAULT_USER_SECRET_KEY", env, resolveUserSeed(env)),
+    );
     console.log(
       "defaulted VAULT_DEPLOYER_SECRET_KEY to the user identity secret (initialise is deployer-gated)",
     );

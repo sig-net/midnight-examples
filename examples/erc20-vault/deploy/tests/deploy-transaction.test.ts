@@ -36,7 +36,7 @@ describe.skipIf(!HAS_VERIFIER_KEYS)(
         "undeployed",
         CPK,
         createVaultPrivateState(SECRET_KEY),
-        pureCircuits.userCommitment(SECRET_KEY),
+        pureCircuits.deployerCommitment(SECRET_KEY),
         SIGNET_SIGNER_REF,
       );
 

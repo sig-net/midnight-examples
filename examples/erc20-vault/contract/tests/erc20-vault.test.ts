@@ -129,8 +129,8 @@ const SECRET_KEY = bytes(32, 7);
 const OTHER_SECRET_KEY = bytes(32, 8);
 
 // Commitments computed via the COMPILED circuit
-const DEPLOYER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY);
-const OTHER_COMMITMENT = pureCircuits.userCommitment(OTHER_SECRET_KEY);
+const DEPLOYER_COMMITMENT = pureCircuits.deployerCommitment(SECRET_KEY);
+const OTHER_COMMITMENT = pureCircuits.deployerCommitment(OTHER_SECRET_KEY);
 
 // The "MPC" of these tests: its response key (secp256k1, derived per client
 // contract from the contract address alone) is pinned by the one-shot
@@ -252,6 +252,7 @@ const CHAIN_ID = 11155111n;
 // every event the vault records (kernel.self() again).
 const VAULT_ADDRESS = sampleContractAddress();
 const VAULT_ADDRESS_BYTES = hexToBytes(VAULT_ADDRESS);
+const USER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY, { bytes: VAULT_ADDRESS_BYTES });
 
 // The vault token colour for ERC20 at the simulated contract address, computed
 // exactly as a wallet would: the compiled domain-separator circuit plus the
@@ -454,11 +455,19 @@ describe("erc20-vault ledger shape", () => {
   });
 });
 
-describe("userCommitment", () => {
+describe("identity commitments", () => {
   it("check 32-byte commitments computed off-chain via the compiled circuit", () => {
     expect(DEPLOYER_COMMITMENT).toHaveLength(32);
     expect(DEPLOYER_COMMITMENT).not.toEqual(new Uint8Array(32));
     expect(DEPLOYER_COMMITMENT).not.toEqual(OTHER_COMMITMENT);
+    expect(bytesToHex(DEPLOYER_COMMITMENT)).toBe(
+      "1b4ea38ea15ef27210d51268eec2c9fd1d76ed518479e40f3c8748326e825d00",
+    );
+    const otherVault = pureCircuits.userCommitment(SECRET_KEY, { bytes: bytes(32, 1) });
+    expect(bytesToHex(otherVault)).toBe(
+      "ce67d9753901f256fe8a2f8d502bbaa6fabff7d1142e4807ac7095747308ee00",
+    );
+    expect(USER_COMMITMENT).not.toEqual(otherVault);
   });
 });
 
@@ -751,7 +760,7 @@ describe("deposit round-trip", () => {
     // for the in-circuit constants (including the escaped JSON schema
     // literal at its exact 34-byte width).
     expect(record.sender).toEqual({ bytes: VAULT_ADDRESS_BYTES });
-    expect(record.path).toEqual(DEPLOYER_COMMITMENT);
+    expect(record.path).toEqual(USER_COMMITMENT);
     expect(record.executionDest).toEqual(EXPECTED_ROUTING.executionDest);
     expect(record.keyVersion).toBe(MPC_KEY_VERSION);
     expect(record.algo).toBe(EXPECTED_ROUTING.algo);
@@ -793,7 +802,7 @@ describe("deposit round-trip", () => {
     expect(lastSeen).toBe(EVM_START_HEIGHT);
     expect(ledger(state).depositArgsMap.lookup(VALID_DEPOSIT.inIndex)).toEqual({
       request: VALID_DEPOSIT.deposit,
-      path: DEPLOYER_COMMITMENT,
+      path: USER_COMMITMENT,
       gas: {
         gasLimit: VALID_DEPOSIT.gasLimit,
         maxFeePerGas: VALID_DEPOSIT.maxFeePerGas,
@@ -7127,7 +7136,7 @@ describe("attested block heights", () => {
     const index = evmEventIndex(ledgerOf(sent).bidirectionalDepositMap);
     expect(index.size).toBe(1);
     const record = first(index.values(), "deposit request");
-    expect(record.path).toEqual(DEPLOYER_COMMITMENT);
+    expect(record.path).toEqual(USER_COMMITMENT);
     expect(record.txParams.nonce).toBe(VALID_DEPOSIT.evmNonce);
   });
 });
