@@ -22,7 +22,13 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
-import { bytesToHex, OutputKind, requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
+import {
+  bytesToHex,
+  OutputKind,
+  requestIdBytes,
+  type RequestIdHex,
+  respondOutputWidth,
+} from "@sig-net/midnight";
 import {
   pureCircuits,
   readVaultLedger,
@@ -285,12 +291,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         });
 
         // The broadcast step saw the deposit mine, so the MPC must attest an
-        // execution whose 32-byte output carries the wrapper's share count whole.
+        // execution whose 34-byte output carries the wrapper's share count whole.
         expect(
           supplyAttestation.event.outputKind,
           "a mined wrapper deposit must be attested under OutputKind.executed",
         ).toBe(OutputKind.executed);
-        expect(supplyAttestation.serializedOutput).toHaveLength(32);
+        expect(supplyAttestation.serializedOutput).toHaveLength(
+          respondOutputWidth(pureCircuits.supplyOutputSchema()),
+        );
         supplyShares = pureCircuits.supplyShares(supplyAttestation.serializedOutput);
         expect(supplyShares).toBeGreaterThan(0n);
 
@@ -454,12 +462,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         });
 
         // The broadcast step saw the redeem mine, so the MPC must attest an
-        // execution whose 32-byte output carries the wrapper's asset amount whole.
+        // execution whose 34-byte output carries the wrapper's asset amount whole.
         expect(
           redeemAttestation.event.outputKind,
           "a mined wrapper redeem must be attested under OutputKind.executed",
         ).toBe(OutputKind.executed);
-        expect(redeemAttestation.serializedOutput).toHaveLength(32);
+        expect(redeemAttestation.serializedOutput).toHaveLength(
+          respondOutputWidth(pureCircuits.redeemOutputSchema()),
+        );
         redeemAssets = pureCircuits.redeemAssets(redeemAttestation.serializedOutput);
         expect(redeemAssets).toBeGreaterThan(0n);
 

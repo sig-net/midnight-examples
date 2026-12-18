@@ -376,7 +376,8 @@ the allowance a router approval granted:
    derivation path `"vault"` and the nonce the flush assigned, and records it
    in `bidirectionalSwapMap`.
 3. **Queue the attestation.** The MPC decodes the router's `uint256` return,
-   the input the swap spent, and attests it whole as 32 little-endian bytes,
+   the input the swap spent, and attests it whole as 32 little-endian bytes
+   after the two version bytes,
    and the swap's attestation is queued with `queueAttestation`.
 4. **Complete.** `completeSwap` settles every verdict. An executed swap mints
    exactly `amountOut` of `erc20AddressOut` and the unspent
@@ -398,7 +399,8 @@ tokenised vault) for shares, drawing on the allowance the stata approval grants:
    `stataToken` with the derivation path `"vault"` and the nonce the flush
    assigned, and records it in `bidirectionalSupplyMap`.
 3. **Queue the attestation.** The MPC decodes the wrapper's uint256 share
-   count and attests it whole as 32 little-endian bytes. Every verdict is
+   count and attests it whole as 32 little-endian bytes after the two version
+   bytes. Every verdict is
    queued with `queueAttestation`.
 4. **Complete.** `completeSupply` settles every verdict. An executed deposit
    minted shares to the vault account, so it mints the attested share count
@@ -419,7 +421,8 @@ burns, so no approval is involved:
    vaultEvmAddress)` on `stataToken` with the derivation path `"vault"` and the
    nonce the flush assigned, and records it in `bidirectionalRedeemMap`.
 3. **Queue the attestation.** The MPC decodes the wrapper's uint256 asset
-   amount and attests it whole as 32 little-endian bytes. Every verdict is
+   amount and attests it whole as 32 little-endian bytes after the two version
+   bytes. Every verdict is
    queued with `queueAttestation`.
 4. **Complete.** `completeRedeem` settles every verdict. An executed redeem
    paid the vault account the underlying, so it mints the attested asset
