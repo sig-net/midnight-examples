@@ -7,6 +7,8 @@
 // provider set (indexer / proof server / zk-config / private-state store)
 // lives with each contract package, since it depends on that package's
 // compiled assets.
+import type { ProvingProvider } from "@midnightntwrk/ledger-v9";
+import { ContractCall, Transaction } from "@midnightntwrk/ledger-v9";
 import {
   createLedger9MidnightProvider,
   createLedger9ProofProvider,
@@ -18,8 +20,6 @@ import {
   ZKConfigRegistry,
 } from "@midnightntwrk/midnight-js/types";
 import { httpClientProvingProvider } from "@midnightntwrk/midnight-js-http-client-proof-provider";
-import type { ProvingProvider } from "@midnightntwrk/ledger-v9";
-import { ContractCall, Transaction } from "@midnightntwrk/ledger-v9";
 import type { AccountKeys, NetworkId, WalletFacade } from "@sig-net/midnight-contract-deploy";
 
 import { withOperationProgress } from "./operation-progress.ts";
