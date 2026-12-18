@@ -33,8 +33,8 @@ request with `vaultNonces.insert`, a send stamps it with
 do not conflict on a counter. Each still declares its gas against the state it
 was built on, and the first of a raced pair changes that state, so whether the
 second lands within its declared gas depends on how full the vault is (see
-[Contention handling](docs/contention-handling.md) and
-[The e2e suite](#the-e2e-suite)). The
+[What two raced transactions do](docs/contention-handling.md#what-two-raced-transactions-do)
+and [The e2e suite](#the-e2e-suite)). The
 [deposit walkthrough](docs/deposit/deposit.md) runs through every step of one
 action.
 
@@ -47,11 +47,11 @@ action.
 | `recordAttestation` | Verify an MPC attestation's signature over the output width and hash it carries, whatever the output's width, record it under its request id and raise `lastSeen`'s height to its block. An attestation from a block at or below the height the request was stamped with is stale, and is recorded as an unviable outcome with the empty output. Anyone may submit one, once per request. |
 | [`startDeposit`](docs/deposit/deposit.md) → [`completeDeposit`](docs/deposit/deposit.md) | **The reference flow, documented step by step in the [deposit walkthrough](docs/deposit/deposit.md).** `startDeposit` records the request at the nonce and gas the depositor names and notifies the MPC, the depositor's derived EVM account transfers the ERC20 to the vault's account, and `completeDeposit` mints the shielded vault token when the attested transfer returned true. |
 | [`startWithdraw`](docs/withdraw/withdraw.md) → [`sendWithdraw`](docs/withdraw/withdraw.md) → [`completeWithdraw`](docs/withdraw/withdraw.md) | The other direction, plus the coin-spend-as-authorisation pattern: `startWithdraw` burns the surrendered vault coin, the vault's account transfers the ERC20, and `completeWithdraw` re-mints the burned amount when the MPC attests the transfer failed or unviable, or that it returned false. |
-| `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on. |
+| `startApproveRouter` / `startApproveStata` → `sendApprove` → `completeApprove` | Deployer-gated: the vault's account grants the pinned Uniswap router, or the pinned stataToken wrapper, an unlimited allowance the later swaps and supplies draw on (see [Vault-signed requests](docs/contention-handling.md#vault-signed-requests)). |
 | [`startSwap`](docs/swap/swap.md) → [`sendSwap`](docs/swap/swap.md) → [`completeSwap`](docs/swap/swap.md) | `exactOutputSingle` on the pinned router: `startSwap` burns the surrendered `erc20AddressIn` coin, and `completeSwap` mints the exact `amountOut` of `erc20AddressOut` plus the unspent input as change, or re-mints the surrendered coin when the MPC attests the swap failed or unviable. |
 | [`startSupply`](docs/supply/supply.md) → [`sendSupply`](docs/supply/supply.md) → [`completeSupply`](docs/supply/supply.md) | The vault lending on Aave through the stataToken wrapper: `startSupply` burns the surrendered underlying vault coin, the vault's account calls the wrapper's `deposit(amount, vaultEvmAddress)`, and `completeSupply` mints shielded stataToken vault tokens for the attested shares. |
 | [`startRedeem`](docs/redeem/redeem.md) → [`sendRedeem`](docs/redeem/redeem.md) → [`completeRedeem`](docs/redeem/redeem.md) | The return leg: `startRedeem` burns the surrendered stataToken coin, the vault's account calls the wrapper's `redeem(shares, vaultEvmAddress, vaultEvmAddress)`, and `completeRedeem` mints shielded underlying vault tokens for the attested assets (principal plus accrued interest). |
-| `startReplaceNonce` → `completeReplaceNonce` | Deployer-gated emergency recovery: replaces the transaction of a sent vault-signed request that can never be mined with a zero-value self-transfer at the same nonce, read from that request's own event. The replaced request is then attested unviable and its complete takes the failure branch. `startReplaceNonce` sends at once, and `completeReplaceNonce` closes the replacement on every verdict. |
+| `startReplaceNonce` → `completeReplaceNonce` | Deployer-gated emergency recovery: replaces the transaction of a sent vault-signed request that can never be mined with a zero-value self-transfer at the same nonce, read from that request's own event. The replaced request is then attested unviable and its complete takes the failure branch. `startReplaceNonce` sends at once, and `completeReplaceNonce` closes the replacement on every verdict (see [Nonce replacement](docs/contention-handling.md#nonce-replacement)). |
 
 Each complete circuit settles every verdict the MPC can attest: an executed
 transaction, a failed one (reverted on chain) and an unviable one (its nonce
@@ -166,13 +166,15 @@ step-by-step description linking into the contract and the flow code:
 
 Each page numbers its own steps from 1 in that flow's execution order, so a
 step number identifies a step within one flow and never across two: deposit
-opens with a fund step and runs steps 1 to 10, while withdraw has nothing to
-fund (the value to move is already pooled in the vault's account) and runs
-steps 1 to 9 starting at the request phase.
+opens with a fund step, while withdraw has nothing to fund (the value to move
+is already pooled in the vault's account) and opens at the request.
 
-The two deployer-gated admin actions, approvals and nonce replacement, run
-the same steps and are described in
-[Contention handling](docs/contention-handling.md#vault-signed-requests).
+The two deployer-gated admin actions are described in
+[Contention handling](docs/contention-handling.md): an approval runs the steps
+of any vault-signed request
+([Vault-signed requests](docs/contention-handling.md#vault-signed-requests)),
+and a nonce replacement sends at its start, as a deposit does
+([Nonce replacement](docs/contention-handling.md#nonce-replacement)).
 
 ## Derived keys and accounts
 
@@ -197,8 +199,8 @@ It uses exactly three derivations:
 | Account / key | Path | What it does |
 |---|---|---|
 | The user's deposit account (EVM) | `userCommitment(callerSecretKey)`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
-| The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. |
-| The MPC RESPONSE key (secp256k1, not an account) | None: the response key is the contract's key of the `attestation` purpose, which takes no path | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
+| The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce its start takes from `vaultNonces` (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. |
+| The MPC RESPONSE key (secp256k1, not an account) | None: the response key is the contract's key of the `attestation` purpose, which takes no path | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and `recordAttestation` verifies every attestation against it in-circuit. |
 
 The identity secret behind the first row is the user's OWN random value, held
 by the application itself and never by a wallet: a Lace wallet cannot expose
@@ -295,8 +297,8 @@ own per-request **runtime** steps, documented flow by flow in the walkthrough
 pages listed under [The flows](#the-flows). Each Compact snippet is abridged
 from [`contract/src/erc20-vault.compact`](contract/src/erc20-vault.compact),
 which is laid out in banner sections: `Configuration`, the admin sections
-that send no EVM transaction (`Initialisation`, `Gas settings`, `Allowed tokens`), the
-`Request queue` every action shares, the admin actions that do
+that send no EVM transaction (`Initialisation`, `Gas settings`, `Allowed tokens and fees`), the
+`Requests` machinery every action shares, the admin actions that do
 (`Replace nonce`, `Approve`), then the application's actions (`Deposit`,
 `Withdraw`, `Swap`, `Supply`, `Redeem`). Each snippet keeps the
 declaration and circuit names of the code it abridges, so searching one of
@@ -325,8 +327,9 @@ module the contract imports, plus the TypeScript twins, state readers and
 derivation helpers used off-chain. `@sig-net/midnight-signer` supplies the
 Signet signer's compiled artefacts, which the vault's cross-contract calls
 link against. The Midnight packages are what the generated module, the
-provider types and the vault's flush helpers
-([`contract/src/vault-queue.ts`](contract/src/vault-queue.ts)) import.
+provider types ([`contract/src/contract-surface.ts`](contract/src/contract-surface.ts)),
+the ledger reads ([`contract/src/vault-ledger.ts`](contract/src/vault-ledger.ts))
+and the `erc20-vault-zk-assets` bin import.
 
 ### Setup step 2: import the Signet module and compile
 
@@ -360,7 +363,8 @@ requests from) plus its own state:
 
 ```compact
 // ==== Configuration ====
-// The Signet signer the send circuits cross-contract call to notify the MPC.
+// The Signet signer that startDeposit, startReplaceNonce, sendApprove, sendWithdraw, sendSwap,
+// sendSupply and sendRedeem cross-contract call to notify the MPC.
 sealed ledger signetSigner: SignetSigner;
 
 // Verifies every attestation (the signet responder emits MPC posts unverified).
@@ -376,27 +380,26 @@ constructor(deployerCommitment: Bytes<32>, initialSignetSigner: SignetSigner) {
   signetSigner = disclose(initialSignetSigner);
 }
 
-// ==== Request queue ====
-// The EVM height initialise() set, raised to the highest block height of any
-// attestation the flush has folded.
-export ledger globalLastSeen: Uint<64>;
+// ==== Requests ====
+// The inIndex of every open vault-signed request, numbered with the vault EVM account
+// nonce it signs at, and the counter is that account's next nonce, from 0 for the account
+// each deployment derives from its own contract address.
+export ledger vaultNonces: NumberedSet<Uint<64>>;
 
-// The vault EVM account's next nonce. Starts at 0: each deployment derives a fresh
-// account from its own contract address.
-export ledger vaultAccountNonce: Uint<64>;
+// The id of every sent request, numbered with the highest attested EVM height when it was
+// sent, and the counter is that height.
+export ledger lastSeen: NumberedSet<RequestId>;
 
-export ledger inputRequestBuffer: Map<Uint<64>, RequestBufferEntry>;
-export ledger outputRequestBuffer: Map<Bytes<32>, OutputRequestEntry>;
-export ledger inputAttestationBuffer: Map<RequestId, AttestationRecord>;
-export ledger outputAttestationBuffer: Map<RequestId, AttestationRecord>;
-export ledger evictionMap: Map<RequestId, Bytes<32>>;
+export ledger startedRequests: Map<Uint<64>, StartedRequest>;
+export ledger sentRequests: Map<RequestId, SentRequest>;
+export ledger attestations: Map<RequestId, AttestationRecord>;
 
 // ==== Deposit ====
 // Deposit requests (2-word ERC20 transfer, 34-byte output schema).
 export ledger bidirectionalDepositMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 34>;
 
-// inIndex -> the arguments of the deposit queued under it, from start to complete.
-export ledger depositArgsMap: Map<Uint<64>, DepositArgs>;
+// Request id -> the arguments of the deposit sent under it, from start to complete.
+export ledger depositArgsMap: Map<RequestId, DepositArgs>;
 
 // ... then every other action's section: its own event map, typed for its
 //     calldata width and output schema width, and its own args map ...
@@ -440,18 +443,22 @@ Three vault-specific points:
 - Each event map's ledger type fixes the calldata width and the output schema
   width of the requests it holds, so every action owns its own map, and the
   arguments a request's transaction is built from live in that action's args
-  map. The queue buffers hold one small entry type for every action, which is
-  what keeps the flush's cost independent of the actions the vault supports
-  (see [Contention handling](docs/contention-handling.md#buffers)).
+  map, keyed by the request's input index for a vault-signed action and by its
+  request id for a deposit or a nonce replacement. The request maps every
+  action shares (`startedRequests`, `sentRequests`, `attestations`) hold one
+  small entry type tagged with the action, so the shared circuits
+  (`recordAttestation` and the settle every complete runs) cost the same
+  whichever action a request belongs to (see
+  [The request maps](docs/contention-handling.md#the-request-maps)).
 - The contract package exports each event map's resolved ledger-tree path
   (`VAULT_DEPOSIT_REQUESTS_PATH`, `VAULT_WITHDRAW_REQUESTS_PATH`,
   `VAULT_APPROVE_REQUESTS_PATH`, `VAULT_REPLACE_NONCE_REQUESTS_PATH`,
   `VAULT_SWAP_REQUESTS_PATH`, `VAULT_SUPPLY_REQUESTS_PATH`,
   `VAULT_REDEEM_REQUESTS_PATH`) so off-chain readers cannot drift from them.
-  The vault has 37 ledger fields, past the 15-field flat limit, so the
-  compiler chunks the state tree: chunk 0 holds fields 0–6, chunk 1 holds
-  fields 7–21, chunk 2 holds fields 22–36, and every path is depth 2. The
-  deposit map has the path `[2, 5]`, and `sendDeposit` packs
+  The vault has 35 ledger fields, past the 15-field flat limit, so the
+  compiler chunks the state tree: chunk 0 holds fields 0–4, chunk 1 holds
+  fields 5–19, chunk 2 holds fields 20–34, and every path is depth 2. The
+  deposit map has the path `[2, 5]`, and `startDeposit` packs
   `requestsPathDepth` 2 + `requestsPath` [2, 5, 0, 0] into its notification.
   The compiler records the same paths as each field's "index" in the compiled
   `contract-info.json`, and a ledger declaration change re-chunks the tree, so
@@ -509,7 +516,7 @@ export circuit initialise(
   vaultEvmAddress = disclose(vaultEvm);
   // ... the router, the stataToken pair (allowing both in allowedTokens with
   //     their fees), the fee recipient's keys, the chain id and the MPC key ...
-  globalLastSeen = disclose(evmHeight);
+  lastSeen.raiseTo(disclose(evmHeight));
   // ... then the default gas settings of the vault account's transactions ...
 }
 ```
@@ -519,9 +526,14 @@ signed transaction to one Ethereum network (mainnet, Sepolia or a local anvil),
 and it must name the network the MPC watches. Every request's `executionDest` is the
 SDK's fixed `ethereumCaip2Id()`, whichever Ethereum network that is.
 
-`evmHeight` seeds `globalLastSeen`. Each request records `globalLastSeen` when
-the flush moves it, and every attestation for that request must exceed that
-recorded height (see [The last seen height](docs/contention-handling.md#the-last-seen-height)).
+`evmHeight` raises the counter of `lastSeen`, the highest attested EVM height.
+Each request is stamped with that counter when it is sent, and
+`recordAttestation` records an attestation from a block at or below the stamp
+as unviable, which closes the request (see
+[The last seen height](docs/contention-handling.md#the-last-seen-height)).
+Funds depend on this value: never pass a height above the EVM chain's latest
+block, or the first requests' attestations are stale, so an executed deposit
+mints nothing and an executed withdrawal is refunded on top of its transfer.
 The deploy tooling passes `EVM_START_HEIGHT` when set, otherwise the latest
 block `EVM_RPC_URL` reports, and zero when neither is set.
 
@@ -552,18 +564,32 @@ const vault = await findDeployedContract(providers, {
 });
 ```
 
-### Runtime: flushing the queue
+### Runtime: one request, transaction by transaction
 
-A start circuit only queues its request, and a queue circuit only queues its
-attestation: neither moves until a `flushQueue` carries it. The contract
-package publishes the client side of the flush in
-[`contract/src/vault-queue.ts`](contract/src/vault-queue.ts): `flushPending`
-fills one flush from the ledger, the items its caller names first, and
-`flushUntil` flushes until a ledger predicate holds, retrying a flush that
-loses its race to another. `queuedRequestIndex` and `flushedRequestIndex` return
-the output buffer index a send circuit takes. See
-[The flush](docs/contention-handling.md#the-flush) for what a flush carries
-and when two flushes conflict.
+A vault-signed action starts under an input index the client chooses:
+`newInputIndex` of the contract package
+([`contract/src/request-index.ts`](contract/src/request-index.ts)) draws 64
+random bits, so the index links no two requests of one caller, and the start
+refuses an index already in use. The start takes the next nonce of the vault's
+account, which `vaultNonces.lookup(inIndex)` reads back. Any wallet may then
+submit the action's send circuit under the same index:
+[`send-started-request.ts`](integration-tests/src/flows/send-started-request.ts)
+recomputes the request id off chain and finds it in the action's event map. A
+deposit or a nonce replacement has no send: its start returns the request id.
+
+Once the MPC attests the outcome, any wallet records it with
+`recordAttestation`
+([`record-attestation.ts`](integration-tests/src/flows/record-attestation.ts)),
+and the requester settles with the action's complete circuit, proving the
+same secret key the start pinned. `vaultNonces.read()` gives the vault
+account's next nonce and `lastSeen.read()` the highest attested EVM height,
+and `printVaultState` of the contract package prints both.
+
+No flow submits a transaction the node refused again: the flow throws, and
+running it again builds the transaction anew against the current ledger
+state. See
+[What two raced transactions do](docs/contention-handling.md#what-two-raced-transactions-do)
+for which of two transactions built against one state land.
 
 From here, each flow's per-request steps live on its own walkthrough page:
 the deposit round trip, from funding the deposit account through
@@ -574,7 +600,7 @@ the deposit round trip, from funding the deposit account through
 
 | Package | What it is |
 |---|---|
-| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the vault's flush helpers and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-signer`) plus the three Midnight packages the generated module, the provider types and the flush helpers import (`@midnightntwrk/compact-runtime-v1`, `@midnightntwrk/midnight-js`, `@midnightntwrk/midnight-js-protocol`). |
+| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the input-index helper and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-signer`) plus the three Midnight packages the generated module, the provider types, the ledger reads and the zk-assets bin import (`@midnightntwrk/compact-runtime-v1`, `@midnightntwrk/midnight-js`, `@midnightntwrk/midnight-js-protocol`). |
 | [`deploy/`](deploy/) | Deploying and post-deploy initialisation: the split base-deploy-plus-maintenance-adds, the deployer-gated `initialise`, and the configuration those resolve, as typed functions taking an environment map plus thin CLI entrypoints over them, so a hand-run deploy and the e2e setup execute identical code. Also the Node half of the vault's client surface those flows and the integration tests share: the compiled-contract binding over the contract package's compiler output, and the midnight-js provider set built around a wallet. Everything here needs Node, which is why it is not in the contract package. |
 | [`integration-tests/`](integration-tests/) | The executable documentation: typed in-process flow functions (`src/flows/`) driving every runtime step above, the setup pipeline that deploys the whole stack, and the e2e specs. The EVM leg runs against a Sepolia fork, so the flows use real USDC (and Aave's USDC for the lending flows) dealt to the derived accounts with anvil cheatcodes, and swaps buy real EURC. |
 
@@ -606,7 +632,15 @@ docker compose --profile evm up -d  # node, indexer, proof server, anvil forking
                                     # Sepolia (NOT the fakenet responder: it is
                                     # behind the `fakenet` profile, the test setup
                                     # starts it mid-run)
-yarn test:erc20-vault:e2e           # the full e2e suite, serially, bail on first failure
+yarn test:erc20-vault:e2e           # every e2e spec but the race spec, serially, bail on first failure
+```
+
+The race spec runs only by hand. Its script runs `happy-day-e2e` first, which
+initialises the vault, and takes about 50 minutes (see
+[The e2e suite](#the-e2e-suite)):
+
+```sh
+yarn test:erc20-vault:e2e:race      # happy-day-e2e, then race-e2e
 ```
 
 To bring the same stack up WITHOUT running the suite (a local development
@@ -738,14 +772,19 @@ What does NOT happen automatically on a real chain, by design:
 Point the Midnight side at a deployed network the SDK publishes values for
 (Preview) and drop the fakenet: the real Signature Network MPC
 listens to the signet signer the SDK publishes for that network, and signs
-and attests the requests it admits from any vault sealed to it. The minimal
-`.env`, with Preview as the example network, is:
+and attests the requests it admits from any vault sealed to it. The vault settles
+an attestation only over the whole Midnight-serialised output, two version
+bytes included, which the fakenet (the image pinned in
+[Docker Compose](../../docker-compose.yaml)) attests and the MPC on Preview and
+Preprod does not yet, so this path ends at the first settle until that MPC
+attests the same bytes. No vault address is recorded for either network. The
+minimal `.env`, with Preview as the example network, is:
 
 ```sh
 NETWORK_ID=preview         # any deployed network the SDK publishes values for
 ROOT_SEED=                 # funded via the network's faucet (the first run prints the address and URL)
 MAINTENANCE_SIGNING_KEY=   # 32 bytes of hex, required on any deployed network
-EVM_RPC_URL=               # a REAL Sepolia RPC; must serve debug_traceTransaction unless mpc-cache below
+EVM_RPC_URL=               # a REAL Sepolia RPC, serving debug_traceTransaction unless mpc-cache below
 # Optional: read every attestation's output bytes from the MPC's output cache
 # (the one the SDK publishes for the network) instead of recomputing them
 # from the trace.
@@ -835,7 +874,7 @@ an unattended/backgrounded run.
 
 ## Deploying
 
-The contract has 29 circuits and their verifier keys do not fit in one block, so
+The contract has 26 circuits and their verifier keys do not fit in one block, so
 a deploy is two phases:
 
 1. The base transaction registers the whole ledger state and ONE small circuit.
@@ -972,8 +1011,11 @@ Fourteen e2e specs run serially in a pinned order (`FILE_ORDER` in
 [`integration-tests/vitest.config.ts`](integration-tests/vitest.config.ts)).
 `happy-day-e2e` runs first because it initialises the vault, and allows the
 ERC20s, that the later flows build on, and `approve-e2e` runs before the swap and lending specs
-because it grants the allowances they draw on.
-Each spec is rerun-tolerant against kept contract addresses and prints resume
+because it grants the allowances they draw on. `yarn test:erc20-vault:e2e`
+runs the first thirteen and leaves out `race-e2e`, which is in no CI job and
+runs only by hand through `yarn test:erc20-vault:e2e:race` (`happy-day-e2e`,
+then the race, about 50 minutes).
+Each spec but the race is rerun-tolerant against kept contract addresses and prints resume
 ids in banners as it goes, for recovering a run that died mid-flow.
 
 | Spec | Tests | What it proves | Resume var(s) |
@@ -991,10 +1033,18 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `swap-refund-e2e` | 8 | A swap that reverts on its input cap re-mints the burned `amountInMaximum` | `SWAP_REFUND_DEPOSIT_REQUEST_ID` / `SWAP_REFUND_SWAP_REQUEST_ID` |
 | `redeem-refund-e2e` | 10 | A redeem whose wrapper redeem reverts re-mints the burned shares | `REDEEM_REFUND_DEPOSIT_REQUEST_ID` / `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID` |
 | `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
-| `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
+| `race-e2e` | 10 | With 40 other withdrawals of the user's left open, the user and bearer wallets each withdraw, and at the start, the send and the attestation they build their transactions side by side against one ledger state. The spec requires both of each pair to land. On a live local node both raced starts and both raced sends land, and the node refuses the second raced `recordAttestation` at pre-dispatch (`ran out of gas budget`), so the spec fails at its attestation race. Pinned last, as its concurrent load is the most likely to strain the local stack. By hand only | none |
 
-134 tests total across these specs. The seven offline specs (56 tests, no stack
-needed) are not pinned and run after them, so a full run reports 193. The
+`yarn test:erc20-vault:e2e` runs 127 tests across its thirteen specs. The
+eight offline specs (61 tests, no stack needed) are not pinned and run after
+them, so a full run reports 188. The race script runs the 25 tests of
+`happy-day-e2e` and `race-e2e`. The contract package's simulator tests measure
+the same races without a node:
+[`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays raced
+pairs on an empty vault, where the second of every pair runs out of its
+declared gas, and with 40 other withdrawals open, where the second start,
+send, attestation and complete land and a second deposit start does not. What
+a node accepts can differ from the simulator, as `race-e2e` shows. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
@@ -1036,6 +1086,8 @@ the spec died on the proving call itself and printed no request-id banner
 then there is nothing to resume. Rerun the spec plain and it spends a fresh
 deposit. On the rerun the interrupted proof is the first one served by a
 fresh proof server, so the rest of the file fits in the remaining headroom.
+
+`race-e2e` reads no resume variable: a race that died is run again whole with `yarn test:erc20-vault:e2e:race`.
 
 One corner case: if the proof server died while the fakenet responder was
 posting a response, that request strands unresponded (its signature or
@@ -1219,7 +1271,7 @@ prefix. The tag carries the example name, the npm version does not:
 
 ## A note on package size
 
-The package ships the verifier keys of the vault's 29 circuits, which also go
+The package ships the verifier keys of the vault's 26 circuits, which also go
 on-chain, and publishes their prover keys nowhere: the package packs to well
 under a megabyte, and the workflow logs the packed and unpacked size before it
 publishes anything.
@@ -1252,7 +1304,7 @@ It compiles the shipped `src/erc20-vault.compact` with the pinned compiler
 manifest, and writes:
 
 ```
-public/keys/<circuit>.prover, <circuit>.verifier    the vault's 29 circuits
+public/keys/<circuit>.prover, <circuit>.verifier    the vault's 26 circuits
 public/zkir/<circuit>.bzkir
 public/compiler/contract-manifest.json, contract-info.json
 public/signet/{keys,zkir,compiler}/...              the signet callee, copied from @sig-net/midnight-signer
