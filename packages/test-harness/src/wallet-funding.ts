@@ -4,12 +4,12 @@ import {
   type FacadeState,
   formatDust,
   type RegisteredWallet,
+  transferNightOutputs,
   type WalletRegistry,
   walletRegistryKey,
 } from "@sig-net/midnight-contract-deploy";
 import { isAwaiting, waitForFacadeState } from "@sig-net/midnight-examples-lib";
 
-import { transferNightOutputs } from "./night-transfer.ts";
 import { explainDustSpendRejection } from "./steps.ts";
 
 // Every funding wait's deadline. A transfer is proven, balanced, finalised and

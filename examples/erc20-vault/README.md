@@ -304,8 +304,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnight-ntwrk/compact-runtime": "0.21.0",
   "@midnight-ntwrk/midnight-js": "5.0.0",
   "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.27.0",
-  "@sig-net/midnight-signer": "0.27.0"
+  "@sig-net/midnight": "0.27.1-rc.0",
+  "@sig-net/midnight-signer": "0.27.1-rc.0"
 }
 ```
 
