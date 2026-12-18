@@ -287,7 +287,7 @@ const arrangeVault = async (arrangement: VaultArrangement) => {
           requestId,
           blockHeight: ATTESTED_HEIGHT,
           outputKind: OutputKind.executed,
-          serializedOutput: new Uint8Array([1]),
+          serializedOutput: Uint8Array.of(0, 0, 1),
         },
         MPC_RESPONSE_SECRET,
       ),
