@@ -140,8 +140,9 @@ exception for that specific case.
   (`-rc`/`-beta`/`-alpha`/`-next`/`-canary`), STOP and ask the user before
   adopting it. Before you install, confirm the release is not deprecated and
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
-  pinned: install it with `compact update 0.36.0` (the exact version named
-  in the README's prerequisites), and CI installs exactly that version. The
+  pinned: install it as the README's "Installing the Compact compiler"
+  shows (0.38.0-rc.1, the exact version named in the README's
+  prerequisites), and CI installs exactly that version. The
   toolchain pin lives in several places that move TOGETHER, in EVERY workflow
   or composite action that installs the toolchain (the `example-setup` action
   under `.github/actions/`, and each example's `<example-dir>-publish.yml` and
@@ -159,7 +160,7 @@ exception for that specific case.
   Corollary: a dependency shared by two members MUST resolve to the same
   version in every member. Bump it everywhere in the same change and
   `yarn install` from the root: a single shared version is what keeps the
-  WASM-backed `@midnight-ntwrk/*` packages resolving to one instance, and
+  WASM-backed `@midnightntwrk/*` packages resolving to one instance, and
   divergence causes dual-instance "expected instance of…" bugs.
 - **NEVER emit JavaScript.** Packages export TypeScript source
   (`"." : "./src/index.ts"`); `build` means `tsc` under the base config's `noEmit`.
@@ -227,7 +228,7 @@ exception for that specific case.
   `compile:zk` only when proving keys are actually needed (real deploys,
   integration tests).
 - **Unit tests are offline and in-process.** A contract package's `tests/` are
-  simulator tests via `@midnight-ntwrk/compact-runtime` plus pure tests of the
+  simulator tests via `@midnightntwrk/compact-runtime-v1` plus pure tests of the
   package's own tooling (the zk-assets logic over in-memory manifests) — no
   network, no docker, no proof server, no compact toolchain. Anything that
   needs a running stack belongs in that example's `integration-tests` package,

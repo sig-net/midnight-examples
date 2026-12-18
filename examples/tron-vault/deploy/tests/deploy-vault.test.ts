@@ -7,8 +7,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
-import type { IndexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { computeSha256Hex } from "@midnightntwrk/midnight-js/utils";
+import type { IndexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
 import type { SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
@@ -43,7 +43,7 @@ vi.mock(import("@sig-net/midnight-examples-tron-vault-contract"), async (importO
 const indexer = vi.hoisted(() => ({ provider: vi.fn<() => IndexerPublicDataProvider>() }));
 
 vi.mock(
-  import("@midnight-ntwrk/midnight-js-indexer-public-data-provider"),
+  import("@midnightntwrk/midnight-js-indexer-public-data-provider"),
   async (importOriginal) => ({
     ...(await importOriginal()),
     indexerPublicDataProvider: indexer.provider,

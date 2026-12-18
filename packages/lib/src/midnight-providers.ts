@@ -16,8 +16,8 @@ import {
   type WalletProvider,
   type ZKConfigProvider,
   ZKConfigRegistry,
-} from "@midnight-ntwrk/midnight-js/types";
-import { httpClientProvingProvider } from "@midnight-ntwrk/midnight-js-http-client-proof-provider";
+} from "@midnightntwrk/midnight-js/types";
+import { httpClientProvingProvider } from "@midnightntwrk/midnight-js-http-client-proof-provider";
 import type { ProvingProvider } from "@midnightntwrk/ledger-v9";
 import { ContractCall, Transaction } from "@midnightntwrk/ledger-v9";
 import type { AccountKeys, NetworkId, WalletFacade } from "@sig-net/midnight-contract-deploy";

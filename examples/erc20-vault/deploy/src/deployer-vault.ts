@@ -5,8 +5,8 @@
 // (`VAULT_DEPLOYER_SECRET_KEY`, falling back to the `DEPLOYER_SEED` bytes), so
 // the caller and the commitment sealed at deploy agree by construction.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import { findDeployedContract } from "@midnightntwrk/midnight-js/contracts";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   ensureFeeReady,
   envOrUndefined,

@@ -27,7 +27,7 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
-import { ProviderFailedError } from "@midnight-ntwrk/midnight-js/contracts";
+import { ProviderFailedError } from "@midnightntwrk/midnight-js/contracts";
 import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
 import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import {

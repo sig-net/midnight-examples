@@ -1,5 +1,5 @@
-import { encodeCoinPublicKey } from "@midnight-ntwrk/compact-runtime";
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+import { encodeCoinPublicKey } from "@midnightntwrk/compact-runtime-v1";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import { OutputKind, requestIdHex } from "@sig-net/midnight";
 import type { AccountKeys } from "@sig-net/midnight-contract-deploy";
 import { VAULT_PRIVATE_STATE_ID } from "@sig-net/midnight-examples-tron-vault-contract";

@@ -4,7 +4,7 @@ import {
   keccak256,
   transientHash,
   upgradeFromTransient,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { evmAddressAbiWord, hexToBytes } from "@sig-net/midnight";
 import { describe, expect, it } from "vitest";
 

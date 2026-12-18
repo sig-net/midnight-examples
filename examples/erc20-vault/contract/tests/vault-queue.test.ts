@@ -17,9 +17,9 @@ import {
   createConstructorContext,
   rawTokenType,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
-import { ProviderFailedError, TxFailedError } from "@midnight-ntwrk/midnight-js/contracts";
-import { CompiledContract } from "@midnight-ntwrk/midnight-js/protocol/v9";
+} from "@midnightntwrk/compact-runtime-v1";
+import { ProviderFailedError, TxFailedError } from "@midnightntwrk/midnight-js/contracts";
+import { CompiledContract } from "@midnightntwrk/midnight-js/protocol/v9";
 import {
   createLedger9MidnightProvider,
   createLedger9WalletProvider,
@@ -34,7 +34,7 @@ import {
   SerializedZswapChainState,
   SucceedEntirely,
   type TxStatus,
-} from "@midnight-ntwrk/midnight-js/types";
+} from "@midnightntwrk/midnight-js/types";
 import {
   ContractCall,
   ContractState as LedgerContractState,
@@ -45,7 +45,7 @@ import {
   Transaction,
   type UnprovenTransaction,
   ZswapChainState,
-} from "@midnight-ntwrk/midnight-js-protocol/v9";
+} from "@midnightntwrk/midnight-js-protocol/v9";
 import {
   bytesToHex,
   hexToBytes,

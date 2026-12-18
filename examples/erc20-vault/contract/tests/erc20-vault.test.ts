@@ -1,5 +1,5 @@
 // Simulator-level unit tests: the contract runs entirely in-process via
-// @midnight-ntwrk/compact-runtime. No ledger, no network, no proving.
+// @midnightntwrk/compact-runtime-v1. No ledger, no network, no proving.
 
 import { readFileSync } from "node:fs";
 
@@ -15,7 +15,7 @@ import {
   sampleContractAddress,
   StateMap,
   StateValue,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 // This tree's wasm ContractState class: see deployedSignetState for why the
 // portal-linked signet module's state must round-trip through it.
 import {

@@ -17,7 +17,7 @@
 // the lend pair's fields sit in the Lend section, the swap router's in the Swap section, and
 // the approvals' event map, which serves both, in the Approvals sub-section.
 
-pragma language_version >= 0.25;
+pragma language_version >= 0.30;
 
 import CompactStandardLibrary;
 
@@ -396,7 +396,7 @@ export circuit sendApprove(requestId: RequestId): [] {
 // Settles an approval on any verdict: it surrendered nothing, so every verdict only closes
 // the request. Requester-gated (the deployer who started it).
 // Refuses, as the wrong action, a request id that is not a pending approve.
-export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<1>): [] {
+export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<3>): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
   assert(bidirectionalApproveMap.member(disclosedId), "Wrong action");
@@ -405,7 +405,7 @@ export circuit completeApprove(requestId: RequestId, serializedOutput: Bytes<1>)
 
   if (record.outputKind == OutputKind.executed) {
     assert(
-      verifyAttestedOutputV1<1>(
+      verifyAttestedOutputV1<3>(
         disclose(serializedOutput), record.serializedOutputLength, record.outputHash
       ),
       "Output does not match the attestation"
@@ -575,16 +575,16 @@ pure circuit outcomeRefunds(outputKind: OutputKind): Boolean {
 // matches the attestation, and it returned true or the token is usdtAddress.
 circuit transferSucceeded(
   record: AttestationRecord,
-  serializedOutput: Bytes<1>,
+  serializedOutput: Bytes<3>,
   tokenAddress: Bytes<20>,
 ): Boolean {
   const executed = record.outputKind == OutputKind.executed;
-  const returned = deserialize<VaultResponse, 1>(
-    executed ? serializedOutput : default<Bytes<1>>
+  const returned = deserialize<VaultResponse, 3>(
+    executed ? serializedOutput : default<Bytes<3>>
   ).success;
   if (executed) {
     assert(
-      verifyAttestedOutputV1<1>(
+      verifyAttestedOutputV1<3>(
         serializedOutput, record.serializedOutputLength, record.outputHash
       ),
       "Output does not match the attestation"
@@ -702,7 +702,7 @@ export circuit sendDeposit(requestId: RequestId): [] {
 // Refuses, as the wrong action, a request id that is not a pending deposit.
 export circuit completeDeposit(
   requestId: RequestId,
-  serializedOutput: Bytes<1>,
+  serializedOutput: Bytes<3>,
   mintNonce: Bytes<32>,
   recipient: Maybe<Either<ZswapCoinPublicKey, ContractAddress>>,
 ): [] {
@@ -899,7 +899,7 @@ export circuit sendWithdraw(requestId: RequestId): [] {
 // Refuses, as the wrong action, a request id that is not a pending withdraw.
 export circuit completeWithdraw(
   requestId: RequestId,
-  serializedOutput: Bytes<1>,
+  serializedOutput: Bytes<3>,
   mintNonce: Bytes<32>,
 ): [] {
   requireInitialised();
@@ -1066,7 +1066,7 @@ export circuit sendSwap(requestId: RequestId): [] {
 // Refuses, as the wrong action, a request id that is not a pending swap.
 export circuit completeSwap(
   requestId: RequestId,
-  serializedOutput: Bytes<32>,
+  serializedOutput: Bytes<34>,
   mintNonce: Bytes<32>,
   changeNonce: Bytes<32>,
 ): [] {
@@ -1083,7 +1083,7 @@ export circuit completeSwap(
   if (record.outputKind == OutputKind.executed) {
     const output = disclose(serializedOutput);
     assert(
-      verifyAttestedOutputV1<32>(output, record.serializedOutputLength, record.outputHash),
+      verifyAttestedOutputV1<34>(output, record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
     assert(disclose(changeNonce) != disclose(mintNonce), "changeNonce must differ from mintNonce");
@@ -1093,7 +1093,7 @@ export circuit completeSwap(
       disclose(mintNonce),
       caller
     );
-    const spent = checkedTruncationU128(output);
+    const spent = checkedTruncationU128(deserialize<Bytes<32>, 34>(output));
     const maximum = baseOfUnits(view.amountInMaximum as Uint<64>, configIn.factor);
     assert(spent <= maximum, "Amount spent exceeds amountInMaximum");
     const unspent = (maximum - spent) as Uint<128>;
@@ -1237,7 +1237,7 @@ export circuit sendSupply(requestId: RequestId): [] {
 // Refuses, as the wrong action, a request id that is not a pending supply.
 export circuit completeSupply(
   requestId: RequestId,
-  serializedOutput: Bytes<32>,
+  serializedOutput: Bytes<34>,
   mintNonce: Bytes<32>,
 ): [] {
   requireInitialised();
@@ -1252,11 +1252,11 @@ export circuit completeSupply(
   if (record.outputKind == OutputKind.executed) {
     const output = disclose(serializedOutput);
     assert(
-      verifyAttestedOutputV1<32>(output, record.serializedOutputLength, record.outputHash),
+      verifyAttestedOutputV1<34>(output, record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
     const share = tokenConfig(lendShareToken);
-    const shares = checkedTruncationU128(output);
+    const shares = checkedTruncationU128(deserialize<Bytes<32>, 34>(output));
     mintShieldedToken(
       share.colour,
       unitsOfBaseFloor(shares, share.factor, disclose(unitsOfBase(shares, share.factor))),
@@ -1379,7 +1379,7 @@ export circuit sendRedeem(requestId: RequestId): [] {
 // Refuses, as the wrong action, a request id that is not a pending redeem.
 export circuit completeRedeem(
   requestId: RequestId,
-  serializedOutput: Bytes<32>,
+  serializedOutput: Bytes<34>,
   mintNonce: Bytes<32>,
 ): [] {
   requireInitialised();
@@ -1394,11 +1394,11 @@ export circuit completeRedeem(
   if (record.outputKind == OutputKind.executed) {
     const output = disclose(serializedOutput);
     assert(
-      verifyAttestedOutputV1<32>(output, record.serializedOutputLength, record.outputHash),
+      verifyAttestedOutputV1<34>(output, record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
     const underlying = tokenConfig(lendUnderlying);
-    const assets = checkedTruncationU128(output);
+    const assets = checkedTruncationU128(deserialize<Bytes<32>, 34>(output));
     mintShieldedToken(
       underlying.colour,
       unitsOfBaseFloor(assets, underlying.factor, disclose(unitsOfBase(assets, underlying.factor))),

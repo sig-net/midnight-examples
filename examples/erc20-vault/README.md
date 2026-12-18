@@ -300,11 +300,11 @@ The contract package's dependency list is the minimal integration surface:
 ```jsonc
 // contract/package.json
 "dependencies": {
-  "@midnight-ntwrk/compact-runtime": "0.21.0",
-  "@midnight-ntwrk/midnight-js": "5.0.0",
-  "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-  "@sig-net/midnight": "0.27.1-rc.0",
-  "@sig-net/midnight-signer": "0.27.1-rc.0"
+  "@midnightntwrk/compact-runtime-v1": "0.23.0",
+  "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
+  "@midnightntwrk/midnight-js-protocol": "6.0.1-0-pre.51c6c647",
+  "@sig-net/midnight": "0.28.0-rc.0",
+  "@sig-net/midnight-signer": "0.28.0-rc.0"
 }
 ```
 
@@ -524,7 +524,7 @@ once with the caller's secret key as private state (the witnesses answer the
 contract's `callerSecretKey()` from it during proving):
 
 ```ts
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
+import { findDeployedContract } from "@midnightntwrk/midnight-js/contracts";
 import {
   createVaultPrivateState,
   VAULT_PRIVATE_STATE_ID,
@@ -560,7 +560,7 @@ the deposit round trip, from funding the deposit account through
 
 | Package | What it is |
 |---|---|
-| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the vault's flush helpers and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-signer`) plus the three Midnight packages the generated module, the provider types and the flush helpers import (`@midnight-ntwrk/compact-runtime`, `@midnight-ntwrk/midnight-js`, `@midnight-ntwrk/midnight-js-protocol`). |
+| [`contract/`](contract/) | The Compact contract (`src/erc20-vault.compact`), its witnesses, and the curated environment-agnostic export surface a client uses: circuit-id/private-state/provider types, ledger reads, the vault's flush helpers and the EVM constants, all browser-safe. Plus simulator unit tests. Its runtime dependencies are the SDK (`@sig-net/midnight`, `@sig-net/midnight-signer`) plus the three Midnight packages the generated module, the provider types and the flush helpers import (`@midnightntwrk/compact-runtime-v1`, `@midnightntwrk/midnight-js`, `@midnightntwrk/midnight-js-protocol`). |
 | [`deploy/`](deploy/) | Deploying and post-deploy initialisation: the split base-deploy-plus-maintenance-adds, the deployer-gated `initialise`, and the configuration those resolve, as typed functions taking an environment map plus thin CLI entrypoints over them, so a hand-run deploy and the e2e setup execute identical code. Also the Node half of the vault's client surface those flows and the integration tests share: the compiled-contract binding over the contract package's compiler output, and the midnight-js provider set built around a wallet. Everything here needs Node, which is why it is not in the contract package. |
 | [`integration-tests/`](integration-tests/) | The executable documentation: typed in-process flow functions (`src/flows/`) driving every runtime step above, the setup pipeline that deploys the whole stack, and the e2e specs. The EVM leg runs against a Sepolia fork, so the flows use real USDC (and Aave's USDC for the lending flows) dealt to the derived accounts with anvil cheatcodes, and swaps buy real EURC. |
 
@@ -585,7 +585,8 @@ contracts.
 corepack enable
 yarn install
 cp .env.example .env                # then set SEPOLIA_FORK_RPC_URL to an archive Sepolia RPC
-compact update 0.36.0               # Exact version required.
+# then install compactc 0.38.0-rc.1, the exact version required, as the root README's
+# "Installing the Compact compiler" shows
 yarn compile:erc20-vault            # no zk keys: the first e2e run generates them itself (~10 min)
 docker compose --profile evm up -d  # node, indexer, proof server, anvil forking
                                     # Sepolia (NOT the fakenet responder: it is
@@ -1259,8 +1260,8 @@ it) is refused, and `--force` is also what replaces it. `--signet-only` copies
 the callee's tree without the toolchain, `--vault-only` skips the copy. The run
 ends by printing each tree's `compiler/contract-manifest.json` sha256.
 
-Point [`@midnight-ntwrk/midnight-js-fetch-zk-config-provider`](https://www.npmjs.com/package/@midnight-ntwrk/midnight-js-fetch-zk-config-provider)
-at `5.0.0-beta.6`, the version matching the rest of this stack, at the origin
+Point [`@midnightntwrk/midnight-js-fetch-zk-config-provider`](https://www.npmjs.com/package/@midnightntwrk/midnight-js-fetch-zk-config-provider)
+at `6.0.1-0-pre.51c6c647`, the version matching the rest of this stack, at the origin
 (`/` for the vault and `/signet` for the callee in the layout above). It reads
 the same `keys/<id>.prover`, `keys/<id>.verifier`, `zkir/<id>.bzkir` and
 `compiler/contract-manifest.json` paths the Node provider does. Pass the

@@ -214,7 +214,7 @@ For more detail on each example and on running its e2e suite, see its README: th
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22 | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node. The repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.36.0 | `compact compile --version` → `0.36.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.36.0` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
+| Compact toolchain | compiler 0.38.0-rc.1 | `compact compile --version` → `0.38.0-rc.1` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop, plugin package on Linux |
 
@@ -226,3 +226,20 @@ compiled verifier keys match the keys deployed on chain.
 **NOTE:** the Midnight proof server is quite heavy. Allocate at least 16 GB of
 RAM to your docker environment, otherwise expect to restart the tests multiple
 times as the proof server hangs.
+
+## Installing the Compact compiler
+
+The `compact` launcher 0.5.3 does not list compactc 0.38.0-rc.1, so `compact update 0.38.0-rc.1` on its own fails with `Couldn't find version 0.38.0-rc.1`. Unpack the release archive where the launcher keeps its versions, and `compact update` then makes it the default. Set `COMPACTC_TARGET` to your platform's archive suffix: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-darwin` or `aarch64-darwin` (the archives are on the [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases/tag/compactc-v0.38.0-rc.1) page):
+
+```sh
+COMPACTC_TARGET=x86_64-unknown-linux-musl
+COMPACTC_DIR="${COMPACT_DIRECTORY:-$HOME/.compact}/versions/0.38.0-rc.1/$COMPACTC_TARGET"
+mkdir -p "$COMPACTC_DIR"
+curl -fsSL -o compactc.zip "https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_$COMPACTC_TARGET.zip"
+unzip -qo compactc.zip -d "$COMPACTC_DIR"
+rm compactc.zip
+compact update 0.38.0-rc.1
+compact compile --version
+```
+
+The last line prints `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default.

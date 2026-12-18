@@ -2,8 +2,8 @@
 // falling back to the `DEPLOYER_SEED` bytes), so the caller matches the commitment sealed at
 // deploy.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import { findDeployedContract } from "@midnightntwrk/midnight-js/contracts";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   ensureFeeReady,
   envOrUndefined,

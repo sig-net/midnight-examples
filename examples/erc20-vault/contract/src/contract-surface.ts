@@ -5,9 +5,9 @@
 // assets, LevelDB vs IndexedDB for private state, a wallet facade vs a
 // connector API), so this package names the types and the consumer builds them.
 
-import type { FoundContract } from "@midnight-ntwrk/midnight-js/contracts";
-import type { CompiledContract } from "@midnight-ntwrk/midnight-js/protocol/v9";
-import type { MidnightProviders } from "@midnight-ntwrk/midnight-js/types";
+import type { FoundContract } from "@midnightntwrk/midnight-js/contracts";
+import type { CompiledContract } from "@midnightntwrk/midnight-js/protocol/v9";
+import type { MidnightProviders } from "@midnightntwrk/midnight-js/types";
 
 import type { Contract } from "./managed/erc20-vault/contract/index.js";
 import type { VaultPrivateState } from "./witnesses.ts";
