@@ -13,7 +13,7 @@ import {
   type EncodedZswapLocalState,
   rawTokenType,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import {
   type ChargedState,
   ContractOperation,

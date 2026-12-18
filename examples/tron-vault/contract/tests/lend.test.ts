@@ -1,4 +1,4 @@
-import type { EncodedShieldedCoinInfo } from "@midnight-ntwrk/compact-runtime";
+import type { EncodedShieldedCoinInfo } from "@midnightntwrk/compact-runtime-v1";
 import {
   bytesToHex,
   calculateRequestId,

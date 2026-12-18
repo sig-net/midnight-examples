@@ -6,8 +6,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import * as ledger from "@midnightntwrk/ledger-v9";
+import { computeSha256Hex } from "@midnightntwrk/midnight-js/utils";
 import { expectedVk } from "@sig-net/midnight-examples-erc20-vault-contract";
 import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";

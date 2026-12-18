@@ -7,7 +7,7 @@
 // from its own package, and the provider set + compiled-contract binding from
 // the example's deploy package, which its deploy flows build on too.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
+import { findDeployedContract } from "@midnightntwrk/midnight-js/contracts";
 import { signetEventSourceFromIndexer, SignetRequestResponseReader } from "@sig-net/midnight";
 import { getMidnightNodeConfig, type MidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import type { ProofServerObserver } from "@sig-net/midnight-examples-lib";

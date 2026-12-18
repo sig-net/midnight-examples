@@ -2,9 +2,9 @@
 // with the generated `ledger()`. Takes the provider and address, so a browser
 // client, the deploy tooling and a read-only script all drive it the same way.
 
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
-import type { CoinPublicKey, EncPublicKey } from "@midnight-ntwrk/midnight-js-protocol/v9";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
+import type { CoinPublicKey, EncPublicKey } from "@midnightntwrk/midnight-js-protocol/v9";
 import { bytesToHex, hexToBytes, toSignBidirectionalEventIndex } from "@sig-net/midnight";
 
 import { ledger, type TokenFees } from "./managed/erc20-vault/contract/index.js";

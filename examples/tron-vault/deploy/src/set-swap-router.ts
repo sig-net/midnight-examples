@@ -2,7 +2,7 @@
 // approval names as spender. The circuit is one-shot, so a vault already holding the router is
 // left alone, and one holding another router fails the run.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { bytesToHex } from "@sig-net/midnight";
 import {
   envOrUndefined,
