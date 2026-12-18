@@ -2,7 +2,10 @@ import { encodeCoinPublicKey } from "@midnightntwrk/compact-runtime-v1";
 import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
 import { OutputKind, requestIdHex } from "@sig-net/midnight";
 import type { AccountKeys } from "@sig-net/midnight-contract-deploy";
-import { VAULT_PRIVATE_STATE_ID } from "@sig-net/midnight-examples-tron-vault-contract";
+import {
+  pureCircuits,
+  VAULT_PRIVATE_STATE_ID,
+} from "@sig-net/midnight-examples-tron-vault-contract";
 import { vaultCompiledContract } from "@sig-net/midnight-examples-tron-vault-deploy";
 
 import type { VaultContext } from "../vault-context.ts";
@@ -54,7 +57,7 @@ export async function completeDeposit(
         : new Map([[recipient.coinPublicKey, recipient.encryptionPublicKey]]),
       [
         outcome.event.requestId,
-        completeOutput(outcome, 1),
+        completeOutput(outcome, pureCircuits.vaultOutputSchema()),
         crypto.getRandomValues(new Uint8Array(32)),
         recipient === undefined
           ? { is_some: false, value: NO_RECIPIENT }

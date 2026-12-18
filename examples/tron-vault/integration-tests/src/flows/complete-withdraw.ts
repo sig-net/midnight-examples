@@ -1,5 +1,5 @@
 import { OutputKind, requestIdHex } from "@sig-net/midnight";
-import { readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
+import { pureCircuits, readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
@@ -33,7 +33,7 @@ export async function completeWithdraw(
   await queueAndFlushAttestation(context, outcome);
   const result = await context.vault.callTx.completeWithdraw(
     requestId,
-    completeOutput(outcome, 1),
+    completeOutput(outcome, pureCircuits.vaultOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
   );
   console.log(`completeWithdraw settled in tx ${result.public.txId}`);

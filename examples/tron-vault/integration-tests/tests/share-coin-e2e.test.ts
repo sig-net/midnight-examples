@@ -4,7 +4,6 @@
 // underlying than the supply paid in. Tests run in source order and feed each other through
 // module-scoped state.
 import {
-  bytesToBigint,
   OutputKind,
   requestIdBytes,
   tronAddressFromEvm,
@@ -30,7 +29,7 @@ import { ExpectedOutput } from "../src/flows/poll-attestation.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
-import { attestedUnits } from "../src/flows/vault-request.ts";
+import { attestedUint256, attestedUnits } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
@@ -143,7 +142,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault share coin e2e",
       });
       expect(withdrawn.succeeded).toBe(true);
       expect(withdrawn.serializedOutput, "the share token's transfer returns true").toEqual(
-        Uint8Array.of(1),
+        Uint8Array.of(0, 0, 1),
       );
       expect(await getTrc20Balance(t.tronRpcUrl, shareToken, recipient)).toBe(
         WITHDRAW_SHARES * SHARE_FACTOR,
@@ -212,7 +211,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault share coin e2e",
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(redeemed.event.outputKind).toBe(OutputKind.executed);
-      const assets = bytesToBigint(redeemed.serializedOutput);
+      const assets = attestedUint256(redeemed.serializedOutput);
       expect(await getTrc20Balance(t.tronRpcUrl, underlyingToken, t.tronVaultAddress.bytes)).toBe(
         vaultUnderlyingBefore + assets,
       );

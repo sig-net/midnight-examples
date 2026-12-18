@@ -1,4 +1,5 @@
 import { OutputKind, requestIdHex } from "@sig-net/midnight";
+import { pureCircuits } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import type { VaultContext } from "../vault-context.ts";
 import { completeOutput, type RespondOutcome } from "./poll-attestation.ts";
@@ -27,7 +28,7 @@ export async function completeApprove(
   await queueAndFlushAttestation(context, outcome);
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,
-    completeOutput(outcome, 1),
+    completeOutput(outcome, pureCircuits.vaultOutputSchema()),
   );
   console.log(`completeApprove settled in tx ${result.public.txId}`);
 }
