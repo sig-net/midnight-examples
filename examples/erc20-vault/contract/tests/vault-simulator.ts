@@ -11,7 +11,6 @@ import {
   createConstructorContext,
   type EncodedShieldedCoinInfo,
   rawTokenType,
-  sampleContractAddress,
 } from "@midnightntwrk/compact-runtime-v1";
 import * as Ledger from "@midnightntwrk/ledger-v9";
 import {
@@ -554,10 +553,13 @@ export const bytes = (length: number, fill: number): Uint8Array =>
 
 /** The coin public key of every simulated caller, where ownPublicKey() mints. */
 export const CPK = "c0".repeat(32);
-/** The simulated vault's contract address. */
-export const VAULT_ADDRESS = sampleContractAddress();
+/**
+ * The simulated vault's contract address, fixed because the request ids cover it, and
+ * whether a raced complete lands within its declared gas varies with the request ids.
+ */
+export const VAULT_ADDRESS = "5a".repeat(32);
 /** The Signet signer's contract address the vault seals in. */
-export const SIGNET_ADDRESS = sampleContractAddress();
+export const SIGNET_ADDRESS = "5e".repeat(32);
 /** The deployer's secret, which every test also calls as. */
 export const SECRET_KEY = bytes(32, 7);
 /** The test MPC's response secret. */
