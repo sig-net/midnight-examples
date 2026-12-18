@@ -83,8 +83,9 @@ jobs:
       # happy-day (deposit+withdraw), the withdraw refund, the two approvals (the
       # allowances the swap and supply specs draw on), the swap success path, the Aave
       # lending round trip (supply USDC -> stataUSDC -> redeem), the supply, swap and
-      # redeem refunds, and the nonce replacement, the only exercise of the circuit that
-      # unstalls the vault's EVM nonce sequence. One spec per refund branch, so a broken
+      # redeem refunds, the nonce replacement, the only exercise of the circuit that
+      # unstalls the vault's EVM nonce sequence, and the race of two wallets' withdrawals
+      # built against one ledger state. One spec per refund branch, so a broken
       # refund fails the gate. Every shard starts with happy-day, whose initialise the
       # other specs build on, and a shard whose specs spend the vault's allowances runs
       # approve before them, so each spec runs after the prerequisites its header declares,
@@ -96,6 +97,7 @@ jobs:
           {"name": "swap", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/swap-refund-e2e.test.ts"},
           {"name": "supply-redeem", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-redeem-e2e.test.ts"},
           {"name": "supply-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/supply-refund-e2e.test.ts"},
-          {"name": "redeem-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/redeem-refund-e2e.test.ts"}
+          {"name": "redeem-refund", "specs": "tests/happy-day-e2e.test.ts tests/approve-e2e.test.ts tests/redeem-refund-e2e.test.ts"},
+          {"name": "race", "specs": "tests/happy-day-e2e.test.ts tests/race-e2e.test.ts"}
         ]
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
