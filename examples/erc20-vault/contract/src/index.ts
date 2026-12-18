@@ -11,9 +11,9 @@ import { asciiPadded, bytesToHex, deriveEvmAddress, PATH_BYTES } from "@sig-net/
 export * from "./contract-surface.ts";
 export * from "./evm.ts";
 export * from "./managed/erc20-vault/contract/index.js";
+export * from "./request-index.ts";
 export * from "./vault-addresses.ts";
 export * from "./vault-ledger.ts";
-export * from "./vault-queue.ts";
 export * from "./witnesses.ts";
 
 /**
@@ -60,7 +60,7 @@ export function deriveVaultEvmAddress(
 /**
  * Resolved ledger-tree path of `bidirectionalDepositMap`, which holds the deposit
  * requests, as the compiled `contract-info.json` lists it. Matches the depth 2 +
- * `requestsPath` [2, 5, 0, 0] the `sendDeposit` circuit packs.
+ * `requestsPath` [2, 5, 0, 0] the `startDeposit` circuit packs.
  */
 export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 5];
 
@@ -82,7 +82,7 @@ export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [2, 3];
 /**
  * Resolved ledger-tree path of `bidirectionalReplaceNonceMap`, which holds the nonce
  * replacement requests, as the compiled `contract-info.json` lists it. Matches the
- * depth 2 + `requestsPath` [2, 1, 0, 0] the `sendReplaceNonce` circuit packs.
+ * depth 2 + `requestsPath` [2, 1, 0, 0] the `startReplaceNonce` circuit packs.
  */
 export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [2, 1];
 
