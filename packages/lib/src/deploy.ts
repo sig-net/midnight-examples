@@ -49,7 +49,10 @@ export interface DeferredCircuit {
 
 /** A base deploy plus the circuits split out for follow-up maintenance updates. */
 export interface SplitDeployTransaction extends DeployTransaction {
-  /** The deferred circuits, in deploy order, to add via {@link buildMaintenanceInsertTransaction}. */
+  /**
+   * The deferred circuits, in deploy order, to add via {@link buildMaintenanceInsertTransaction}
+   * in {@link batchDeferredCircuits} groups.
+   */
   readonly deferred: readonly DeferredCircuit[];
 }
 
@@ -84,7 +87,7 @@ export function installedCircuitIds(contractStateBytes: Uint8Array): string[] {
  * returning the REST so the caller can add them with
  * {@link buildMaintenanceInsertTransaction}. A contract whose full
  * verifier-key set overflows a block (the 27-circuit vault) deploys as a small base
- * plus per-circuit maintenance adds. Keep `baseCircuitIds` minimal (one small circuit
+ * plus a few maintenance adds, each carrying a {@link batchDeferredCircuits} group. Keep `baseCircuitIds` minimal (one small circuit
  * is enough) so the base tx is well under the block limit; every other circuit is
  * deferred. The constructor runs once over the full assets (every key must be present);
  * the split is purely which operations land in the deployed state. Requires
@@ -185,30 +188,91 @@ export async function buildDeployTransactionDeferring<C extends Contract.Contrac
   };
 }
 
+// Every network's genesis ledger parameters cap the bytes one block writes at 50,000, and a
+// verifier-key insert writes about its key's size. A third of that leaves each update room beside
+// other transactions in its block.
+const DEFAULT_MAINTENANCE_BATCH_KEY_BYTES = 16_000;
+
 /**
- * Build an unproven maintenance-update transaction that inserts `verifierKey` under `circuitId`
- * on the deployed contract at `contractAddress`, signed by the `MAINTENANCE_SIGNING_KEY` authority.
- * Ledger-level operation-version `'v4'` (which accepts the v7 verifier keys the compiler emits),
- * the path proven to be accepted on-chain. Binds to the authority counter read from
- * `currentContractStateBytes`, so re-query the live state before each add.
+ * The verifier-key bytes one maintenance update may carry: `MAINTENANCE_BATCH_KEY_BYTES` when
+ * set, else 16,000, a third of the 50,000 bytes a block may write under every network's genesis
+ * ledger parameters. Set it lower for a network whose live block limit is lower: an update over
+ * the live limit fails its fee estimate, which the deploy runs before submitting anything.
+ *
+ * @param env - The environment to read `MAINTENANCE_BATCH_KEY_BYTES` from.
+ * @returns The byte budget to pass to {@link batchDeferredCircuits}.
+ * @throws {Error} If `MAINTENANCE_BATCH_KEY_BYTES` is set to anything but a positive whole number
+ *   in plain decimal.
+ */
+export function maintenanceBatchKeyBytes(env: Record<string, string | undefined>): number {
+  const raw = envOrUndefined(env, "MAINTENANCE_BATCH_KEY_BYTES");
+  if (raw === undefined) return DEFAULT_MAINTENANCE_BATCH_KEY_BYTES;
+  const bytes = Number(raw);
+  if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(bytes)) {
+    throw new Error(
+      `MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes, got "${raw}"`,
+    );
+  }
+  return bytes;
+}
+
+/**
+ * Group deferred circuits, in their given order, into the batches one maintenance update each
+ * installs: a batch takes circuits until its verifier keys would pass `maxKeyBytes`, and a key
+ * larger than that travels alone.
+ *
+ * @param deferred - The circuits to install, in install order.
+ * @param maxKeyBytes - The verifier-key bytes one update may carry, from
+ *   {@link maintenanceBatchKeyBytes}.
+ * @returns The batches, in install order, each non-empty.
+ */
+export function batchDeferredCircuits(
+  deferred: readonly DeferredCircuit[],
+  maxKeyBytes: number,
+): DeferredCircuit[][] {
+  const batches: DeferredCircuit[][] = [];
+  let batch: DeferredCircuit[] = [];
+  let batchBytes = 0;
+  for (const circuit of deferred) {
+    const keyBytes = circuit.verifierKey.byteLength;
+    if (batch.length > 0 && batchBytes + keyBytes > maxKeyBytes) {
+      batches.push(batch);
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(circuit);
+    batchBytes += keyBytes;
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
+/**
+ * Build an unproven maintenance-update transaction that inserts every circuit's verifier key under
+ * its circuit id on the deployed contract at `contractAddress`, signed by the
+ * `MAINTENANCE_SIGNING_KEY` authority. Ledger-level operation-version `'v4'` (which accepts the v7
+ * verifier keys the compiler emits), the path proven to be accepted on-chain. Binds to the
+ * authority counter read from `currentContractStateBytes`, so re-query the live state before each
+ * add. Size the batch with {@link batchDeferredCircuits}.
  *
  * @param networkId - The network the transaction targets.
  * @param env - The environment carrying `MAINTENANCE_SIGNING_KEY` (the authority that signs the update).
  * @param contractAddress - The deployed contract's address (hex).
- * @param circuitId - The circuit id to install `verifierKey` under.
- * @param verifierKey - The new circuit's verifier key bytes.
+ * @param circuits - The circuits to install, each with its verifier key bytes.
  * @param currentContractStateBytes - Serialized live contract state (from queryContractState).
  * @returns The serialized unproven maintenance transaction.
- * @throws {Error} If `MAINTENANCE_SIGNING_KEY` is unset or malformed.
+ * @throws {Error} If `circuits` is empty, or `MAINTENANCE_SIGNING_KEY` is unset or malformed.
  */
 export function buildMaintenanceInsertTransaction(
   networkId: NetworkId,
   env: Record<string, string | undefined>,
   contractAddress: string,
-  circuitId: string,
-  verifierKey: Uint8Array,
+  circuits: readonly DeferredCircuit[],
   currentContractStateBytes: Uint8Array,
 ): { serializedTransaction: Uint8Array } {
+  if (circuits.length === 0) {
+    throw new Error("a maintenance update must install at least one circuit");
+  }
   const hex = maintenanceSigningKeyHex(env);
   if (!hex) {
     throw new Error(
@@ -219,9 +283,14 @@ export function buildMaintenanceInsertTransaction(
   const contractState = ledger.ContractState.deserialize(currentContractStateBytes);
   const counter = contractState.maintenanceAuthority.counter;
 
-  const versionedKey = new ledger.ContractOperationVersionedVerifierKey("v4", verifierKey);
-  const insert = new ledger.VerifierKeyInsert(circuitId, versionedKey);
-  let update = new ledger.MaintenanceUpdate(contractAddress, [insert], counter);
+  const inserts = circuits.map(
+    ({ circuitId, verifierKey }) =>
+      new ledger.VerifierKeyInsert(
+        circuitId,
+        new ledger.ContractOperationVersionedVerifierKey("v4", verifierKey),
+      ),
+  );
+  let update = new ledger.MaintenanceUpdate(contractAddress, inserts, counter);
   const signingKey = ledger.signingKeyFromBip340(Uint8Array.from(Buffer.from(hex, "hex")));
   update = update.addSignature(0n, ledger.signData(signingKey, update.dataToSign));
 

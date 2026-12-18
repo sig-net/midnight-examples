@@ -143,9 +143,9 @@ exception for that specific case.
   pinned: install it with `compact update 0.36.0` (the exact version named
   in the README's prerequisites), and CI installs exactly that version. The
   toolchain pin lives in several places that move TOGETHER, in EVERY workflow
-  that installs the toolchain (`example-test.yaml`, and each example's
-  `<example-dir>-publish.yml` and `<example-dir>-deploy.yml` all do): each
-  workflow's launcher URL
+  or composite action that installs the toolchain (the `example-setup` action
+  under `.github/actions/`, and each example's `<example-dir>-publish.yml` and
+  `<example-dir>-deploy.yml` all do): each one's launcher URL
   (`compact-v0.5.3`) and compiler zip
   URL, the SHA-256 checksums it verifies for those two downloads (recompute
   each from a fresh download of the new URL), the workflow cache keys, and the
@@ -154,8 +154,8 @@ exception for that specific case.
   release the shipped bin regenerates keys with). This trigger is bidirectional: a request to
   "update the compact version" AND a request to edit the version in the README's
   table both mean updating every one of these sites in the same change. Grep
-  `.github/workflows/` for the old version rather than editing the workflows you
-  happen to remember.
+  `.github/` for the old version rather than editing the files you happen to
+  remember.
   Corollary: a dependency shared by two members MUST resolve to the same
   version in every member. Bump it everywhere in the same change and
   `yarn install` from the root: a single shared version is what keeps the
@@ -309,17 +309,18 @@ exception for that specific case.
 - **Each example has its own caller workflow of
   `.github/workflows/example-test.yaml`: `erc20-vault-test.yaml` and
   `tron-vault-test.yaml`.** A caller passes its `example-dir`, its
-  `compose-profile` and its gate specs, and its `paths` filter names its own
+  `compose-profile` and its gate shards, and its `paths` filter names its own
   `examples/<example-dir>/**`, the shared paths both examples build on
   (`packages/**`, `docker-compose.yaml`, the root `package.json`, `yarn.lock`,
-  the root configuration files, `example-test.yaml` and the caller itself), and
+  the root configuration files, `example-test.yaml`, the
+  `.github/actions/example-setup/` action it runs and the caller itself), and
   NEVER the other example's folder. Both examples import `packages/lib` and
   `packages/test-harness` and share one lockfile and one compose file, so a
   change there runs both e2e suites, while a change inside one example runs only
   its own. A new example gets a new caller in the same shape and is added to
   neither existing caller's filter.
 - **CI checks format, compiles and lints one example at a time.** The reusable
-  job runs `yarn "format:check:${EXAMPLE_DIR}"`, `yarn "compile:${EXAMPLE_DIR}"`
+  workflow runs `yarn "format:check:${EXAMPLE_DIR}"`, `yarn "compile:${EXAMPLE_DIR}"`
   and `yarn "lint:${EXAMPLE_DIR}"`, never the workspace-wide `format:check`,
   `compile` or `lint`, so one example's folder never fails the other's check.
   The format and lint scripts cover everything outside the other examples'

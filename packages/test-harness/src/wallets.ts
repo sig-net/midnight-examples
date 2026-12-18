@@ -40,8 +40,8 @@ const ROOT: RoleWallet = { label: "root", envVar: "ROOT_SEED", shares: 1n };
  * `bearer` is the second SPENDING wallet of the bearer-transfer flow (it
  * pays its own withdraw fees). Receive-only test wallets (the fixed
  * `…42`/`…43` seeds) never pay anything and need no role here. The deployer
- * weighs three shares: the vault's split deploy costs it one transaction per
- * circuit (twenty-nine) where every other role pays one or two.
+ * weighs three shares: it pays the vault's split deploy (a base transaction
+ * plus batched maintenance updates) where every other role pays one or two.
  */
 const CHILDREN: readonly RoleWallet[] = [
   { label: "deployer", envVar: "DEPLOYER_SEED", shares: 3n },
@@ -187,44 +187,49 @@ export async function ensureWalletsFunded(
     return;
   }
 
-  async function* fundingPlan(): AsyncGenerator<WalletFundingRecipient> {
-    let root: AccountFunding | undefined;
-    let share = 0n;
-    for (const child of transfers) {
-      const funding: AccountFunding = await readAccountFunding(
-        wallets,
-        requireEnv(env, child.envVar),
-        child.label,
-      );
-      if (funding.night > 0n || funding.dust > 0n) {
-        logFundingBalance(child.label, funding);
-        console.log(`${child.label}: balance changed, NIGHT transfer skipped`);
-        continue;
-      }
-      if (root === undefined) {
-        root = await preflightRoot(
-          wallets,
-          requireEnv(env, ROOT.envVar),
-          getFaucetUrl(env, wallets.config.networkId),
-        );
-        share = fundingShare(root.night, transfers);
-        const total: bigint = transfers.reduce(
-          (sum: bigint, role: RoleWallet): bigint => sum + perChildAmount(env, share, role),
-          0n,
-        );
-        if (total > root.night)
-          throw new Error(
-            `NIGHT transfers require ${String(total)} base units, root holds ${String(root.night)}`,
-          );
-        console.log(
-          `root funding plan: transfers ${String(total)} NIGHT base units, reserve ${String(root.night - total)} NIGHT base units`,
-        );
-      }
-      const amount: bigint = perChildAmount(env, share, child);
-      yield { seed: requireEnv(env, child.envVar), label: child.label, amount };
+  // Read each empty child again just before opening root: one funded since the first read
+  // needs no NIGHT, and when none is left root is never opened.
+  const unfunded: RoleWallet[] = [];
+  for (const child of transfers) {
+    const funding: AccountFunding = await readAccountFunding(
+      wallets,
+      requireEnv(env, child.envVar),
+      child.label,
+    );
+    if (funding.night > 0n || funding.dust > 0n) {
+      logFundingBalance(child.label, funding);
+      console.log(`${child.label}: balance changed, NIGHT transfer skipped`);
+      continue;
     }
+    unfunded.push(child);
   }
-  await fundWalletsFromRoot(wallets, requireEnv(env, ROOT.envVar), fundingPlan());
+  if (unfunded.length === 0) return;
+
+  const root: AccountFunding = await preflightRoot(
+    wallets,
+    requireEnv(env, ROOT.envVar),
+    getFaucetUrl(env, wallets.config.networkId),
+  );
+  const share: bigint = fundingShare(root.night, transfers);
+  const total: bigint = transfers.reduce(
+    (sum: bigint, role: RoleWallet): bigint => sum + perChildAmount(env, share, role),
+    0n,
+  );
+  if (total > root.night)
+    throw new Error(
+      `NIGHT transfers require ${String(total)} base units, root holds ${String(root.night)}`,
+    );
+  console.log(
+    `root funding plan: transfers ${String(total)} NIGHT base units, reserve ${String(root.night - total)} NIGHT base units`,
+  );
+  const recipients: WalletFundingRecipient[] = unfunded.map(
+    (child: RoleWallet): WalletFundingRecipient => ({
+      seed: requireEnv(env, child.envVar),
+      label: child.label,
+      amount: perChildAmount(env, share, child),
+    }),
+  );
+  await fundWalletsFromRoot(wallets, requireEnv(env, ROOT.envVar), recipients);
 }
 
 /**

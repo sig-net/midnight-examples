@@ -11,7 +11,7 @@ const ROOT_SEED = "01".repeat(32);
 const RECIPIENTS: readonly WalletFundingRecipient[] = [2, 3, 4, 5, 6].map((value) => ({
   seed: value.toString(16).padStart(2, "0").repeat(32),
   label: `child ${String(value)}`,
-  amount: 100n,
+  amount: BigInt(value) * 100n,
 }));
 const CONFIG = funding.getMidnightNodeConfig({ NETWORK_ID: "preview" });
 const KEYS: ReadonlyMap<string, funding.AccountKeys> = new Map(
@@ -76,12 +76,14 @@ function arrange() {
     return Promise.resolve({ label, keys, facade });
   });
   const transfer = vi
-    .spyOn(funding, "transferNight")
-    .mockImplementation((_facade, _keys, _state, address) => {
-      const seed = keysByAddress.get(address);
-      const balance = seed === undefined ? undefined : balances.get(seed);
-      if (!balance) throw new Error("missing fixture recipient");
-      balance.night = 100n;
+    .spyOn(funding, "transferNightOutputs")
+    .mockImplementation((_facade, _keys, _state, outputs) => {
+      for (const { toUnshieldedAddress } of outputs) {
+        const seed = keysByAddress.get(toUnshieldedAddress);
+        const balance = seed === undefined ? undefined : balances.get(seed);
+        if (!balance) throw new Error("missing fixture recipient");
+        balance.night = 100n;
+      }
       return Promise.resolve("transaction");
     });
   const ready = vi.spyOn(funding, "ensureFeeReady").mockResolvedValue(10n);
@@ -94,7 +96,7 @@ afterEach(() => {
 });
 
 describe("pipelined wallet funding", () => {
-  it("overlaps child confirmations, bounds concurrency and waits for the final child", async () => {
+  it("pays every empty wallet in one root transfer, then bounds concurrent confirmations", async () => {
     const { registry, transfer, ready } = arrange();
     const first = deferred<bigint>();
     const second = deferred<bigint>();
@@ -109,7 +111,8 @@ describe("pipelined wallet funding", () => {
     await vi.waitFor(() => {
       expect(ready).toHaveBeenCalledTimes(2);
     });
-    expect(transfer).toHaveBeenCalledTimes(2);
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(transfer.mock.calls.at(0)?.[3].map(({ amount }) => amount)).toEqual([200n, 300n, 400n]);
     expect(settled).not.toHaveBeenCalled();
     first.resolve(10n);
     await vi.waitFor(() => {
@@ -121,54 +124,45 @@ describe("pipelined wallet funding", () => {
     await expect(result).resolves.toBe(3);
   });
 
-  it("observes an early child rejection while the next root transfer is blocked", async () => {
+  it("starts no confirmation when the root transfer fails", async () => {
     const { registry, transfer, ready } = arrange();
-    const child = deferred<bigint>();
-    const nextTransfer = deferred<string>();
-    const failure = new Error("child registration failed");
-    ready.mockReturnValueOnce(child.promise);
-    const realTransfer = transfer.getMockImplementation();
-    if (!realTransfer) throw new Error("missing fixture transfer");
-    transfer.mockImplementationOnce(realTransfer).mockImplementationOnce(async (...args) => {
-      await nextTransfer.promise;
-      return realTransfer(...args);
-    });
-    const result = fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS, 4);
-    const assertion: Promise<void> = (async () => {
-      await expect(result).rejects.toBe(failure);
-    })();
-    await vi.waitFor(() => {
-      expect(transfer).toHaveBeenCalledTimes(2);
-    });
-    child.reject(failure);
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    nextTransfer.resolve("second transfer");
-    await assertion;
-    expect(transfer).toHaveBeenCalledTimes(2);
-    expect(ready).toHaveBeenCalledTimes(2);
+    const failure = new Error("root transfer failed");
+    transfer.mockRejectedValueOnce(failure);
+    await expect(fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS)).rejects.toBe(failure);
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(ready).not.toHaveBeenCalled();
   });
 
-  it("drains a started confirmation when a later root transfer fails", async () => {
+  it("explains a dust spend rejection of the root transfer", async () => {
     const { registry, transfer, ready } = arrange();
-    const child = deferred<bigint>();
-    const failure = new Error("root transfer failed");
-    ready.mockReturnValueOnce(child.promise);
-    const realTransfer = transfer.getMockImplementation();
-    if (!realTransfer) throw new Error("missing fixture transfer");
-    transfer.mockImplementationOnce(realTransfer).mockRejectedValueOnce(failure);
-    const result = fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS);
+    transfer.mockRejectedValueOnce(new Error("1010: Invalid Transaction: Custom error: 170"));
+    await expect(fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS.slice(0, 2))).rejects.toThrow(
+      "fund child 2, child 3: node rejected the dust spend",
+    );
+    expect(ready).not.toHaveBeenCalled();
+  });
+
+  it("drains a started confirmation and starts no more after a failure", async () => {
+    const { registry, ready } = arrange();
+    const failing = deferred<bigint>();
+    const running = deferred<bigint>();
+    const failure = new Error("child registration failed");
+    ready.mockReturnValueOnce(failing.promise).mockReturnValueOnce(running.promise);
+    const result = fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS.slice(0, 3), 2);
     const settled = vi.fn();
     void result.then(settled, settled);
     const assertion: Promise<void> = (async () => {
       await expect(result).rejects.toBe(failure);
     })();
     await vi.waitFor(() => {
-      expect(transfer).toHaveBeenCalledTimes(2);
+      expect(ready).toHaveBeenCalledTimes(2);
     });
+    failing.reject(failure);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
     expect(settled).not.toHaveBeenCalled();
-    child.resolve(10n);
+    running.resolve(10n);
     await assertion;
-    expect(transfer).toHaveBeenCalledTimes(2);
+    expect(ready).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -206,7 +200,7 @@ describe("pipelined wallet funding", () => {
     expect(transfer).not.toHaveBeenCalled();
   });
 
-  it("waits for root pending inputs before building the next transfer", async () => {
+  it("waits for root pending inputs before building the transfer", async () => {
     vi.useFakeTimers();
     const { registry, facades, transfer } = arrange();
     const root = facades.get(ROOT_SEED);
@@ -217,20 +211,16 @@ describe("pipelined wallet funding", () => {
       dust: state.dust,
       lifecycle: [{ status: { _tag: "Submitted" } } as funding.FacadeState["lifecycle"][number]],
     } as Partial<funding.FacadeState> as funding.FacadeState;
-    vi.spyOn(root, "waitForSyncedState")
-      .mockResolvedValueOnce(state)
-      .mockResolvedValueOnce(pending)
-      .mockResolvedValue(state);
+    vi.spyOn(root, "waitForSyncedState").mockResolvedValueOnce(pending).mockResolvedValue(state);
     const result: Promise<number> = fundWalletsFromRoot(
       registry,
       ROOT_SEED,
       RECIPIENTS.slice(0, 2),
     );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(transfer).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(2999);
-    expect(transfer).toHaveBeenCalledTimes(1);
+    expect(transfer).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
+    expect(transfer).toHaveBeenCalledOnce();
     await expect(result).resolves.toBe(2);
   });
 
@@ -260,24 +250,14 @@ describe("pipelined wallet funding", () => {
     expect(transfer).toHaveBeenCalledOnce();
   });
 
-  it("retains both child and root failures after draining confirmations", async () => {
-    const { registry, transfer, ready } = arrange();
-    const child = deferred<bigint>();
-    const rootFailure = new Error("root transfer failed");
-    const childFailure = new Error("child registration failed");
-    ready.mockReturnValueOnce(child.promise);
-    const realTransfer = transfer.getMockImplementation();
-    if (!realTransfer) throw new Error("missing fixture transfer");
-    transfer.mockImplementationOnce(realTransfer).mockRejectedValueOnce(rootFailure);
-    const result = fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS);
-    const assertion: Promise<void> = (async () => {
-      await expect(result).rejects.toMatchObject({ errors: [rootFailure, childFailure] });
-    })();
-    await vi.waitFor(() => {
-      expect(transfer).toHaveBeenCalledTimes(2);
-    });
-    child.reject(childFailure);
-    await assertion;
+  it("aggregates every failed confirmation", async () => {
+    const { registry, ready } = arrange();
+    const first = new Error("first registration failed");
+    const second = new Error("second registration failed");
+    ready.mockRejectedValueOnce(first).mockRejectedValueOnce(second);
+    await expect(
+      fundWalletsFromRoot(registry, ROOT_SEED, RECIPIENTS.slice(0, 2), 2),
+    ).rejects.toMatchObject({ errors: [first, second] });
   });
 
   it.each([

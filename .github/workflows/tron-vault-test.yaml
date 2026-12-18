@@ -1,12 +1,14 @@
 # Thin per-example caller: paths-filter + one `uses:` of the reusable
-# example-test workflow. PRs/pushes run the gate specs listed below, and the
+# example-test workflow. PRs and main pushes run the gate specs below, and the
 # full e2e suite is opt-in via workflow_dispatch. The weekly schedule runs
 # the same gate on the default branch: a pull_request run can restore caches
 # only from its own or the DEFAULT branch's scope, and the zk-keys cache is
 # keyed per example, so this caller's run on dev is the one that fills
 # tron-vault's. Without it every fresh PR misses the zk-keys cache and pays for
-# the keygen. The weekly cadence also outlives GitHub's 7-day unused-cache
-# eviction, and workflow_dispatch on dev repopulates after a key change.
+# the keygen. A push to dev runs only the build job, which saves the keys of
+# the code just merged, so the PRs that branch from it hit the cache. The weekly
+# cadence also outlives GitHub's 7-day unused-cache eviction, and
+# workflow_dispatch on dev repopulates after a key change.
 
 name: tron-vault-test
 
@@ -16,7 +18,8 @@ on:
     # Weekly, Monday 04:17 UTC
     - cron: "17 4 * * 1"
   push:
-    branches: [main]
+    # dev only warms the zk-keys cache (warm-cache-only below); main runs the gate.
+    branches: [main, dev]
     paths:
       - "examples/tron-vault/**"
       - "packages/**"
@@ -29,6 +32,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/tron-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -47,6 +51,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/tron-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -63,7 +68,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: tron-vault-${{ github.ref }}
+  # A dev push only warms the cache: its own group keeps it from cancelling a
+  # pending scheduled or dispatched gate run on dev, and from waiting behind one.
+  group: tron-vault-${{ github.ref }}${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '-warm-cache' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -72,5 +79,6 @@ jobs:
     with:
       example-dir: tron-vault
       compose-profile: tron
-      gate-spec: "tests/happy-day-e2e.test.ts"
+      gate-shards: '[{"name": "happy-day", "specs": "tests/happy-day-e2e.test.ts"}]'
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
+      warm-cache-only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}

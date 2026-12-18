@@ -1,12 +1,14 @@
 # Thin per-example caller: paths-filter + one `uses:` of the reusable
-# example-test workflow. PRs/pushes run the gate specs listed below, and the
+# example-test workflow. PRs and main pushes run the gate specs below, and the
 # full e2e suite is opt-in via workflow_dispatch. The weekly schedule runs
 # the same gate on the default branch: a pull_request run can restore caches
 # only from its own or the DEFAULT branch's scope, and the zk-keys cache is
 # keyed per example, so this caller's run on dev is the one that fills
 # erc20-vault's. Without it every fresh PR misses the zk-keys cache and pays for
-# the keygen. The weekly cadence also outlives GitHub's 7-day unused-cache
-# eviction, and workflow_dispatch on dev repopulates after a key change.
+# the keygen. A push to dev runs only the build job, which saves the keys of
+# the code just merged, so the PRs that branch from it hit the cache. The weekly
+# cadence also outlives GitHub's 7-day unused-cache eviction, and
+# workflow_dispatch on dev repopulates after a key change.
 
 name: erc20-vault-test
 
@@ -16,7 +18,8 @@ on:
     # Weekly, Monday 04:17 UTC
     - cron: "17 4 * * 1"
   push:
-    branches: [main]
+    # dev only warms the zk-keys cache (warm-cache-only below); main runs the gate.
+    branches: [main, dev]
     paths:
       - "examples/erc20-vault/**"
       - "packages/**"
@@ -29,6 +32,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/erc20-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -47,6 +51,7 @@ on:
       - ".prettierrc.json"
       - ".prettierignore"
       - ".github/workflows/example-test.yaml"
+      - ".github/actions/example-setup/**"
       - ".github/workflows/erc20-vault-test.yaml"
       # Prose and diagrams: nothing in compile, lint, build or test reads them.
       - "!**/*.md"
@@ -63,7 +68,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: erc20-vault-${{ github.ref }}
+  # A dev push only warms the cache: its own group keeps it from cancelling a
+  # pending scheduled or dispatched gate run on dev, and from waiting behind one.
+  group: erc20-vault-${{ github.ref }}${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '-warm-cache' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -77,12 +84,29 @@ jobs:
     with:
       example-dir: erc20-vault
       compose-profile: evm
-      # PR/push gate, in FILE_ORDER: happy-day (deposit+withdraw), the withdraw refund,
-      # the two approvals (the allowances the swap and supply specs draw on), the swap
-      # success path, the Aave lending round trip (supply USDC -> stataUSDC -> redeem),
-      # the supply, swap and redeem refunds, and the nonce replacement, the only exercise
-      # of the circuit that unstalls the vault's EVM nonce sequence. One spec per refund
-      # branch, so a broken refund fails the gate. The full suite stays opt-in via
-      # workflow_dispatch.
-      gate-spec: "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts tests/approve-e2e.test.ts tests/swap-e2e.test.ts tests/supply-redeem-e2e.test.ts tests/supply-refund-e2e.test.ts tests/swap-refund-e2e.test.ts tests/redeem-refund-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts"
+      # The PR/push gate, split into shards that run in parallel, each on its own stack:
+      # happy-day (deposit+withdraw), the withdraw refund, the two approvals (the
+      # allowances the swap and supply specs draw on), the swap success path, the Aave
+      # lending round trip (supply USDC -> stataUSDC -> redeem), the supply, swap and
+      # redeem refunds, and the nonce replacement, the only exercise of the circuit that
+      # unstalls the vault's EVM nonce sequence. One spec per refund branch, so a broken
+      # refund fails the gate. happy-day and approve run in full in one shard each; every
+      # other shard arranges only what its specs' headers declare: arrange-initialise for
+      # an initialised vault, and an arrange approval for the one allowance its specs
+      # spend, through the same flow functions. The replace-nonce shard also runs the router
+      # approval first, a vault-signed transaction, so the nonce the spec replaces is not
+      # the vault account's first and the MPC's bisection searches a history, as after
+      # happy-day. Each spec runs once, in FILE_ORDER after its prerequisites. Shards are
+      # balanced on CI's per-spec times; the full suite stays opt-in via workflow_dispatch.
+      gate-shards: >-
+        [
+          {"name": "happy-day-and-withdraw-refund", "specs": "tests/happy-day-e2e.test.ts tests/deposit-withdrawal-failure-refund.test.ts"},
+          {"name": "replace-nonce", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/admin-replace-nonce-e2e.test.ts"},
+          {"name": "approve-and-supply-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/approve-e2e.test.ts tests/supply-refund-e2e.test.ts"},
+          {"name": "swap", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/swap-e2e.test.ts"},
+          {"name": "swap-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/swap-refund-e2e.test.ts"},
+          {"name": "supply-redeem", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-stata-approval-e2e.test.ts tests/supply-redeem-e2e.test.ts"},
+          {"name": "redeem-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-stata-approval-e2e.test.ts tests/redeem-refund-e2e.test.ts"}
+        ]
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
+      warm-cache-only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}

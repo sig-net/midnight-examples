@@ -42,10 +42,12 @@ import {
   pureCircuits,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import {
+  batchDeferredCircuits,
   buildDeployTransactionDeferring,
   buildMaintenanceInsertTransaction,
   type DeferredCircuit,
   installedCircuitIds,
+  maintenanceBatchKeyBytes,
   SplitDeployAfterBaseSubmitError,
   type SplitDeployTransaction,
 } from "@sig-net/midnight-examples-lib";
@@ -58,8 +60,8 @@ import {
 } from "./vault-contract-binding.ts";
 
 // Verifier keys are large, so the base registers just ONE small circuit and every other
-// circuit is added by a maintenance update right after, each a transaction carrying a
-// single key.
+// circuit is added by maintenance updates right after, each carrying a block-sized batch
+// of keys (see `batchDeferredCircuits`).
 const BASE_DEPLOY_CIRCUITS: readonly string[] = ["setGasParams"];
 
 const MINUTE_MS = 60_000;
@@ -111,9 +113,9 @@ export function orderDeferredCircuits(deferred: readonly DeferredCircuit[]): Def
 }
 
 /**
- * Install the circuits deferred from the base deploy via one maintenance update each, in
- * {@link orderDeferredCircuits} order, waiting for the authority counter to advance between them
- * so every update binds to the current counter. Each update waits for the deployer's running
+ * Install the circuits deferred from the base deploy by maintenance updates, one per
+ * `batchDeferredCircuits` batch of the {@link orderDeferredCircuits} order, waiting for the
+ * authority counter to advance between them so every update binds to the current counter. Each update waits for the deployer's running
  * facade to catch up (fresh fee coins) and to hold that update's estimated fee, and is
  * signed by the `MAINTENANCE_SIGNING_KEY` authority sealed at deploy time.
  *
@@ -123,6 +125,7 @@ export function orderDeferredCircuits(deferred: readonly DeferredCircuit[]): Def
  * @param networkId - The network the updates target.
  * @param contractAddress - The deployed base contract's address.
  * @param deferred - The circuits to add.
+ * @param maxKeyBytes - The verifier-key bytes one update carries, from `maintenanceBatchKeyBytes`.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
  * @throws {Error} If the base deploy never indexes, an update's fee does not generate in
  *   spendable DUST after registering the wallet's NIGHT, or an add's counter never advances.
@@ -134,6 +137,7 @@ async function addDeferredCircuits(
   networkId: NetworkId,
   contractAddress: string,
   deferred: readonly DeferredCircuit[],
+  maxKeyBytes: number,
 ): Promise<void> {
   if (deferred.length === 0) return;
   const pdp = indexerPublicDataProvider({
@@ -141,12 +145,24 @@ async function addDeferredCircuits(
     subscriptionURL: nodeConfig.indexerWsUrl,
   });
   try {
-    await addDeferredCircuitsThrough(pdp, env, deployer, networkId, contractAddress, deferred);
+    await addDeferredCircuitsThrough(
+      pdp,
+      env,
+      deployer,
+      networkId,
+      contractAddress,
+      deferred,
+      maxKeyBytes,
+    );
   } finally {
     // The provider holds a WebSocket that would otherwise keep the entrypoint alive.
     await pdp.dispose();
   }
 }
+
+// The submit returns once the update is finalised and the indexer follows within about a
+// second, so the counter wait checks at once and then polls at that pace.
+const COUNTER_POLL_MS = 1000;
 
 // The body of {@link addDeferredCircuits}, against a provider the caller disposes.
 async function addDeferredCircuitsThrough(
@@ -156,6 +172,7 @@ async function addDeferredCircuitsThrough(
   networkId: NetworkId,
   contractAddress: string,
   deferred: readonly DeferredCircuit[],
+  maxKeyBytes: number,
 ): Promise<void> {
   // Wait for the base deploy to be indexed before the first maintenance query.
   const indexDeadline = Date.now() + 5 * MINUTE_MS;
@@ -166,22 +183,21 @@ async function addDeferredCircuitsThrough(
     await sleep(3000);
   }
 
-  const ordered = orderDeferredCircuits(deferred);
-  for (const { circuitId, verifierKey } of ordered) {
+  for (const batch of batchDeferredCircuits(orderDeferredCircuits(deferred), maxKeyBytes)) {
+    const circuitIds = batch.map((circuit) => circuit.circuitId).join(", ");
     const current = await readContractState(pdp, contractAddress);
     if (!current) throw new Error(`contract state for ${contractAddress} vanished mid-deploy`);
-    console.log(`[${circuitId}] maintenance-add at counter ${current.counter.toString()}`);
+    console.log(`[${circuitIds}] maintenance-add at counter ${current.counter.toString()}`);
 
     const { serializedTransaction } = buildMaintenanceInsertTransaction(
       networkId,
       env,
       contractAddress,
-      circuitId,
-      verifierKey,
+      batch,
       current.serialized,
     );
     const fee = await estimateUnprovenTransactionFee(deployer.facade, serializedTransaction);
-    console.log(`[${circuitId}] estimated fee: ${formatDust(fee)} DUST`);
+    console.log(`[${circuitIds}] estimated fee: ${formatDust(fee)} DUST`);
     const state = await deployer.facade.waitForSyncedState();
     await ensureFeeReady(
       deployer.facade,
@@ -198,19 +214,19 @@ async function addDeferredCircuitsThrough(
       serializedTransaction,
     );
     const target = current.counter + 1n;
-    console.log(`[${circuitId}] maintenance tx ${txId}, waiting for counter ${target.toString()}`);
+    console.log(`[${circuitIds}] maintenance tx ${txId}, waiting for counter ${target.toString()}`);
 
     const deadline = Date.now() + 5 * MINUTE_MS;
     for (;;) {
-      await sleep(5000);
       const now = await readContractState(pdp, contractAddress);
       if (now && now.counter >= target) {
-        console.log(`[${circuitId}] confirmed at counter ${now.counter.toString()}`);
+        console.log(`[${circuitIds}] confirmed at counter ${now.counter.toString()}`);
         break;
       }
       if (Date.now() > deadline) {
-        throw new Error(`[${circuitId}] timed out waiting for counter ${target.toString()}`);
+        throw new Error(`[${circuitIds}] timed out waiting for counter ${target.toString()}`);
       }
+      await sleep(COUNTER_POLL_MS);
     }
   }
 }
@@ -254,15 +270,18 @@ function resolveMaintenanceEnv(
 }
 
 /**
- * Price the base deployment and every deferred verifier-key insertion individually.
+ * Price the base deployment and every maintenance update that installs a
+ * `batchDeferredCircuits` batch of the deferred verifier keys, each individually.
  * Balancing inputs and later price changes can increase the submitted fees.
  *
  * @param deployment - The base transaction and deferred verifier keys.
  * @param networkId - The deployment network.
- * @param env - The maintenance signing key for the deferred insertions.
+ * @param env - The maintenance signing key for the deferred insertions and the optional
+ *   `MAINTENANCE_BATCH_KEY_BYTES` that sizes their batches.
  * @param estimateFee - Price one serialized unproven transaction in SPECKs.
  * @returns The combined estimated fee in SPECKs.
- * @throws {Error} If the base transaction contains no deployment or an estimate fails.
+ * @throws {Error} If the base transaction contains no deployment, `MAINTENANCE_BATCH_KEY_BYTES`
+ *   is malformed or an estimate fails.
  */
 export async function estimateVaultDeploymentFee(
   deployment: SplitDeployTransaction,
@@ -282,13 +301,15 @@ export async function estimateVaultDeploymentFee(
   if (!base) throw new Error("fee estimation requires a base contract deployment");
   const state: ledger.ContractState = base.initialState;
   let total: bigint = await estimateFee(deployment.serializedTransaction);
-  for (const { circuitId, verifierKey } of orderDeferredCircuits(deployment.deferred)) {
+  for (const batch of batchDeferredCircuits(
+    orderDeferredCircuits(deployment.deferred),
+    maintenanceBatchKeyBytes(env),
+  )) {
     const { serializedTransaction } = buildMaintenanceInsertTransaction(
       networkId,
       env,
       deployment.contractAddress,
-      circuitId,
-      verifierKey,
+      batch,
       state.serialize(),
     );
     total += await estimateFee(serializedTransaction);
@@ -313,8 +334,8 @@ export interface VaultDeployment {
 /**
  * Deploy the vault contract: read config from `env`, derive the deployer
  * identity, build/prove the base deploy transaction, submit it through a synced
- * wallet, then install every deferred circuit by a maintenance update. Progress
- * is logged to the console.
+ * wallet, then install the deferred circuits in block-sized batches, one
+ * maintenance update per batch. Progress is logged to the console.
  *
  * The deployer identity comes from `VAULT_DEPLOYER_SECRET_KEY` (falling back
  * to the `DEPLOYER_SEED` bytes): its commitment is sealed into the contract
@@ -324,9 +345,10 @@ export interface VaultDeployment {
  * from front-running (see {@link file://./initialise-vault.ts}).
  *
  * @param env - Environment providing `DEPLOYER_SEED`, `VAULT_DEPLOYER_SECRET_KEY`,
- *   `MAINTENANCE_SIGNING_KEY` and the deploy SDK's Midnight node configuration, plus
- *   `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` where the SDK publishes no signet signer
- *   for the network (see `resolveSignerContractAddress`). Defaults to `process.env`.
+ *   `MAINTENANCE_SIGNING_KEY`, the optional `MAINTENANCE_BATCH_KEY_BYTES` and the deploy SDK's
+ *   Midnight node configuration, plus `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` where the SDK
+ *   publishes no signet signer for the network (see `resolveSignerContractAddress`). Defaults
+ *   to `process.env`.
  * @param wallets - A registry to take the deployer wallet from, when the caller keeps wallets
  *   open across steps (the e2e setup pipeline). Without one, a private registry is opened for
  *   this deploy and closed after it.
@@ -337,10 +359,11 @@ export interface VaultDeployment {
  * @returns The deployed contract address and base deploy transaction id.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor
  *   DUST: the error carries the wallet's NIGHT receive address to fund.
- * @throws {Error} If the vault's zk keys are missing (see {@link assertVaultKeysPresent}), no
- *   signet signer resolves (see `resolveSignerContractAddress`),
+ * @throws {Error} If the vault's zk keys are missing (see {@link assertVaultKeysPresent}),
+ *   `MAINTENANCE_BATCH_KEY_BYTES` is malformed, no signet signer resolves (see
+ *   `resolveSignerContractAddress`),
  *   `MAINTENANCE_SIGNING_KEY` is missing on a deployed network, the fee of the base deploy
- *   plus one add per deferred circuit does not generate in spendable DUST after registering
+ *   plus one add per batch of deferred circuits does not generate in spendable DUST after registering
  *   the wallet's NIGHT, or the base deploy submission fails.
  * @throws {SplitDeployAfterBaseSubmitError} If installing the deferred
  *   circuits fails after the base deploy was submitted: a rerun would deploy
@@ -352,6 +375,8 @@ export async function deployVault(
   onBaseDeploySubmitted?: (contractAddress: string) => void,
 ): Promise<VaultDeployment> {
   assertVaultKeysPresent();
+  // Read before any wallet sync or proving, so a malformed value fails at once.
+  const maxKeyBytes: number = maintenanceBatchKeyBytes(env);
   const deployConfig = getDeployConfig(env);
   const { networkId } = deployConfig.midnightNodeConfig;
   const deployEnv = resolveMaintenanceEnv(env, networkId);
@@ -398,7 +423,8 @@ export async function deployVault(
         `deferring ${String(deferred.length)} for maintenance adds`,
     );
 
-    const transactionCount: number = 1 + deferred.length;
+    const transactionCount: number =
+      1 + batchDeferredCircuits(orderDeferredCircuits(deferred), maxKeyBytes).length;
     const feeBudget: bigint = await estimateVaultDeploymentFee(
       deployTransaction,
       networkId,
@@ -439,6 +465,7 @@ export async function deployVault(
         networkId,
         contractAddress,
         deferred,
+        maxKeyBytes,
       );
     } catch (error) {
       throw new SplitDeployAfterBaseSubmitError(
@@ -505,8 +532,8 @@ export function readDeferredCircuits(circuitIds: readonly string[]): DeferredCir
 
 /**
  * Finish a split deploy that died after its base deploy landed: read the live contract, install
- * every provable circuit it lacks by a maintenance update each (same order, same authority and
- * same fee wallet as {@link deployVault}), and leave the contract ready for
+ * every provable circuit it lacks by maintenance updates (same order and batching, same authority
+ * and same fee wallet as {@link deployVault}), and leave the contract ready for
  * `yarn initialise:erc20-vault`. Idempotent: a contract with every circuit installed is a no-op.
  * The verifier keys come from the checkout's compiled output, checked against the generated
  * module, so the checkout must be the one the contract was deployed from (same tag, `compile:zk`
@@ -514,16 +541,16 @@ export function readDeferredCircuits(circuitIds: readonly string[]): DeferredCir
  *
  * @param env - Environment providing `DEPLOYER_SEED`, `MAINTENANCE_SIGNING_KEY` (the authority
  *   sealed at deploy, without which no circuit can be installed: a vault with every circuit
- *   already installed needs neither) and the deploy SDK's Midnight node configuration.
- *   Defaults to `process.env`.
+ *   already installed needs neither), the optional `MAINTENANCE_BATCH_KEY_BYTES` and the deploy
+ *   SDK's Midnight node configuration. Defaults to `process.env`.
  * @param contractAddress - The vault to resume. Defaults to `MIDNIGHT_VAULT_CONTRACT_ADDRESS`.
  * @param wallets - A registry to take the deployer wallet from. Without one a private registry
  *   is opened for this resume and closed after it.
  * @returns The address and the circuits this call installed.
  * @throws {WalletUnfundedError} If the deployer wallet holds neither NIGHT nor DUST before an add.
- * @throws {Error} If no address is available, no contract answers at the address, or circuits
- *   are missing and `MAINTENANCE_SIGNING_KEY` is unset, a verifier key is missing or
- *   mismatched, or an add fails.
+ * @throws {Error} If no address is available, `MAINTENANCE_BATCH_KEY_BYTES` is malformed, no
+ *   contract answers at the address, or circuits are missing and `MAINTENANCE_SIGNING_KEY` is
+ *   unset, a verifier key is missing or mismatched, or an add fails.
  */
 export async function resumeVaultDeploy(
   env: Record<string, string | undefined> = process.env,
@@ -541,6 +568,8 @@ export async function resumeVaultDeploy(
         'it as "deployed erc20-vault base at <address>"',
     );
   }
+  // Read before the chain, the keys or the wallet, so a malformed value fails at once.
+  const maxKeyBytes: number = maintenanceBatchKeyBytes(env);
   const deployConfig = getDeployConfig(env);
   const nodeConfig = deployConfig.midnightNodeConfig;
   const { networkId } = nodeConfig;
@@ -591,7 +620,15 @@ export async function resumeVaultDeploy(
   try {
     const deployer = await registry.wallet(deployConfig.deployerSeed, "deployer");
     logDeployerBalance(await deployer.facade.waitForSyncedState(), deployer.keys, networkId);
-    await addDeferredCircuits(nodeConfig, env, deployer, networkId, vaultContractAddress, deferred);
+    await addDeferredCircuits(
+      nodeConfig,
+      env,
+      deployer,
+      networkId,
+      vaultContractAddress,
+      deferred,
+      maxKeyBytes,
+    );
   } finally {
     if (wallets === undefined) await registry.close();
   }

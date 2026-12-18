@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The ERC20 vault's deploy flows (the split base deploy plus per-circuit maintenance adds, the deployer-gated initialise, the deployer's allowed-ERC20 additions, fee repricing and gas-settings resets), their entrypoint environment, and the Node pieces those flows and the integration tests share: the compiled-contract binding over the contract package's managed/ output and the midnight-js provider set. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
+  "description": "The ERC20 vault's deploy flows (the split base deploy plus batched maintenance adds, the deployer-gated initialise, the deployer's allowed-ERC20 additions, fee repricing and gas-settings resets), their entrypoint environment, and the Node pieces those flows and the integration tests share: the compiled-contract binding over the contract package's managed/ output and the midnight-js provider set. Typed functions taking an env map, so the CLI entrypoints and the e2e setup run exactly the same code.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -25,11 +25,11 @@
     "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0",
     "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0",
     "@midnightntwrk/ledger-v9": "1.0.1",
-    "@sig-net/midnight": "0.27.0",
-    "@sig-net/midnight-contract-deploy": "0.27.0",
+    "@sig-net/midnight": "0.27.1-rc.0",
+    "@sig-net/midnight-contract-deploy": "0.27.1-rc.0",
     "@sig-net/midnight-examples-erc20-vault-contract": "workspace:*",
     "@sig-net/midnight-examples-lib": "workspace:*",
-    "@sig-net/midnight-signer": "0.27.0"
+    "@sig-net/midnight-signer": "0.27.1-rc.0"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",

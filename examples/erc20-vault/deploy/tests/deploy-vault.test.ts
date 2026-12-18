@@ -17,6 +17,7 @@ import {
   estimateVaultDeploymentFee,
   orderDeferredCircuits,
   readDeferredCircuits,
+  resumeVaultDeploy,
 } from "../src/deploy-vault.ts";
 import { VAULT_MANAGED_PATH } from "../src/vault-contract-binding.ts";
 
@@ -88,10 +89,64 @@ describe.skipIf(!HAS_VERIFIER_KEYS)(
   },
 );
 
+describe.skipIf(!HAS_VERIFIER_KEYS)(
+  "maintenance batches of the real verifier keys (SKIPPED without the contract's src/managed/keys: run `yarn compile:erc20-vault:zk`)",
+  () => {
+    const ENV = { MAINTENANCE_SIGNING_KEY: "11".repeat(32) };
+
+    it("installs every deferred circuit once, in install order, each update well inside a block", () => {
+      const deferred = orderDeferredCircuits(
+        readDeferredCircuits(Object.keys(expectedVk).filter((id) => id !== "setGasParams")),
+      );
+      const state = new ledger.ContractState();
+      const address = new ledger.ContractDeploy(state).address;
+      const params = ledger.LedgerParameters.initialParameters();
+      const installed: string[] = [];
+      const bytesWritten: number[] = [];
+      for (const batch of deployBuilders.batchDeferredCircuits(
+        deferred,
+        deployBuilders.maintenanceBatchKeyBytes({}),
+      )) {
+        const { serializedTransaction } = deployBuilders.buildMaintenanceInsertTransaction(
+          "preview",
+          ENV,
+          address,
+          batch,
+          state.serialize(),
+        );
+        const transaction: ledger.UnprovenTransaction = ledger.Transaction.deserialize(
+          "signature",
+          "pre-proof",
+          "pre-binding",
+          serializedTransaction,
+        );
+        for (const action of [...(transaction.intents?.values() ?? [])].flatMap(
+          (intent) => intent.actions,
+        )) {
+          if (!(action instanceof ledger.MaintenanceUpdate)) continue;
+          for (const single of action.updates) {
+            if (single instanceof ledger.VerifierKeyInsert) {
+              installed.push(
+                typeof single.operation === "string"
+                  ? single.operation
+                  : new TextDecoder().decode(single.operation),
+              );
+            }
+          }
+        }
+        bytesWritten.push(params.normalizeFullness(transaction.cost(params)).bytesWritten);
+      }
+      expect(installed).toEqual(deferred.map((circuit) => circuit.circuitId));
+      expect(bytesWritten.length).toBeLessThan(deferred.length);
+      for (const fraction of bytesWritten) expect(fraction).toBeLessThan(0.4);
+    });
+  },
+);
+
 describe("estimateVaultDeploymentFee", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("sums unequal fees and binds each insertion to its own maintenance counter", async () => {
+  it("sums unequal fees and binds each batch to its own maintenance counter", async () => {
     const deploy = new ledger.ContractDeploy(new ledger.ContractState());
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -102,7 +157,11 @@ describe("estimateVaultDeploymentFee", () => {
     const deployment: SplitDeployTransaction = {
       contractAddress: deploy.address,
       serializedTransaction: transaction.serialize(),
-      deferred: [circuit("startSwap"), circuit("initialise")],
+      deferred: [
+        { circuitId: "startSwap", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "initialise", verifierKey: new Uint8Array(4_000) },
+      ],
     };
     const build = vi
       .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
@@ -121,16 +180,81 @@ describe("estimateVaultDeploymentFee", () => {
       Uint8Array.of(2),
     ]);
     expect(
-      build.mock.calls.map(([, , address, id, , state]) => ({
+      build.mock.calls.map(([, , address, batch, state]) => ({
         address,
-        id,
+        ids: batch.map((deferred) => deferred.circuitId),
         counter: ledger.ContractState.deserialize(state).maintenanceAuthority.counter,
       })),
     ).toEqual([
-      { address: deploy.address, id: "initialise", counter: 0n },
-      { address: deploy.address, id: "startSwap", counter: 1n },
+      { address: deploy.address, ids: ["initialise", "startSwap"], counter: 0n },
+      { address: deploy.address, ids: ["startWithdraw"], counter: 1n },
     ]);
   });
+
+  it.each([
+    { name: "unset", env: {}, expected: [["initialise", "startSwap"], ["startWithdraw"]] },
+    {
+      name: "a budget that fits every key",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "30000" },
+      expected: [["initialise", "startSwap", "startWithdraw"]],
+    },
+    {
+      name: "a budget below every pair of keys",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "8000" },
+      expected: [["initialise"], ["startSwap"], ["startWithdraw"]],
+    },
+  ])("sizes the batches by MAINTENANCE_BATCH_KEY_BYTES: $name", async ({ env, expected }) => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    const build = vi
+      .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
+      .mockReturnValue({ serializedTransaction: Uint8Array.of(1) });
+    await estimateVaultDeploymentFee(
+      {
+        contractAddress: deploy.address,
+        serializedTransaction: transaction.serialize(),
+        deferred: [
+          { circuitId: "startSwap", verifierKey: new Uint8Array(9_000) },
+          { circuitId: "initialise", verifierKey: new Uint8Array(4_000) },
+          { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+        ],
+      },
+      "preview",
+      env,
+      (): Promise<bigint> => Promise.resolve(1n),
+    );
+    expect(
+      build.mock.calls.map(([, , , batch]) => batch.map((deferred) => deferred.circuitId)),
+    ).toEqual(expected);
+  });
+
+  it("rejects a malformed MAINTENANCE_BATCH_KEY_BYTES", async () => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    await expect(
+      estimateVaultDeploymentFee(
+        {
+          contractAddress: deploy.address,
+          serializedTransaction: transaction.serialize(),
+          deferred: [{ circuitId: "startSwap", verifierKey: new Uint8Array(9_000) }],
+        },
+        "preview",
+        { MAINTENANCE_BATCH_KEY_BYTES: "16k" },
+        (): Promise<bigint> => Promise.resolve(1n),
+      ),
+    ).rejects.toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
+  });
+
   it("rejects a transaction without a deployment", async () => {
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -177,5 +301,13 @@ describe("estimateVaultDeploymentFee", () => {
       ),
     ).resolves.toBe(100n);
     expect(estimates).toBe(1);
+  });
+});
+
+describe("resumeVaultDeploy", () => {
+  it("refuses a malformed MAINTENANCE_BATCH_KEY_BYTES before it reads the chain", async () => {
+    await expect(
+      resumeVaultDeploy({ MAINTENANCE_BATCH_KEY_BYTES: "16k" }, "00".repeat(32)),
+    ).rejects.toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
   });
 });

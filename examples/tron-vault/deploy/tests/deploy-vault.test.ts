@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
 import type { IndexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import * as ledger from "@midnightntwrk/ledger-v9";
-import type { DeferredCircuit, SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
+import type { SplitDeployTransaction } from "@sig-net/midnight-examples-lib";
 import * as deployBuilders from "@sig-net/midnight-examples-lib";
 import { expectedVk } from "@sig-net/midnight-examples-tron-vault-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,15 +54,10 @@ const KEYS_DIR = join(VAULT_MANAGED_PATH, "keys");
 const HAS_VERIFIER_KEYS = existsSync(KEYS_DIR);
 const SOME_ADDRESS = "00".repeat(32);
 
-const circuit = (circuitId: string): DeferredCircuit => ({
-  circuitId,
-  verifierKey: new Uint8Array([circuitId.length]),
-});
-
 describe("estimateVaultDeploymentFee", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("sums unequal fees and binds each insertion to its own maintenance counter", async () => {
+  it("sums unequal fees and binds each batch to its own maintenance counter", async () => {
     const deploy = new ledger.ContractDeploy(new ledger.ContractState());
     const transaction = ledger.Transaction.fromPartsRandomized(
       "preview",
@@ -73,7 +68,11 @@ describe("estimateVaultDeploymentFee", () => {
     const deployment: SplitDeployTransaction = {
       contractAddress: deploy.address,
       serializedTransaction: transaction.serialize(),
-      deferred: [circuit("startDeposit"), circuit("addAllowedToken")],
+      deferred: [
+        { circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) },
+        { circuitId: "addAllowedToken", verifierKey: new Uint8Array(4_000) },
+        { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+      ],
     };
     const build = vi
       .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
@@ -92,15 +91,79 @@ describe("estimateVaultDeploymentFee", () => {
       Uint8Array.of(2),
     ]);
     expect(
-      build.mock.calls.map(([, , address, id, , state]) => ({
+      build.mock.calls.map(([, , address, batch, state]) => ({
         address,
-        id,
+        ids: batch.map((deferred) => deferred.circuitId),
         counter: ledger.ContractState.deserialize(state).maintenanceAuthority.counter,
       })),
     ).toEqual([
-      { address: deploy.address, id: "startDeposit", counter: 0n },
-      { address: deploy.address, id: "addAllowedToken", counter: 1n },
+      { address: deploy.address, ids: ["startDeposit", "addAllowedToken"], counter: 0n },
+      { address: deploy.address, ids: ["startWithdraw"], counter: 1n },
     ]);
+  });
+
+  it.each([
+    { name: "unset", env: {}, expected: [["startDeposit", "addAllowedToken"], ["startWithdraw"]] },
+    {
+      name: "a budget that fits every key",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "30000" },
+      expected: [["startDeposit", "addAllowedToken", "startWithdraw"]],
+    },
+    {
+      name: "a budget below every pair of keys",
+      env: { MAINTENANCE_BATCH_KEY_BYTES: "8000" },
+      expected: [["startDeposit"], ["addAllowedToken"], ["startWithdraw"]],
+    },
+  ])("sizes the batches by MAINTENANCE_BATCH_KEY_BYTES: $name", async ({ env, expected }) => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    const build = vi
+      .spyOn(deployBuilders, "buildMaintenanceInsertTransaction")
+      .mockReturnValue({ serializedTransaction: Uint8Array.of(1) });
+    await estimateVaultDeploymentFee(
+      {
+        contractAddress: deploy.address,
+        serializedTransaction: transaction.serialize(),
+        deferred: [
+          { circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) },
+          { circuitId: "addAllowedToken", verifierKey: new Uint8Array(4_000) },
+          { circuitId: "startWithdraw", verifierKey: new Uint8Array(9_000) },
+        ],
+      },
+      "preview",
+      env,
+      (): Promise<bigint> => Promise.resolve(1n),
+    );
+    expect(
+      build.mock.calls.map(([, , , batch]) => batch.map((deferred) => deferred.circuitId)),
+    ).toEqual(expected);
+  });
+
+  it("rejects a malformed MAINTENANCE_BATCH_KEY_BYTES", async () => {
+    const deploy = new ledger.ContractDeploy(new ledger.ContractState());
+    const transaction = ledger.Transaction.fromPartsRandomized(
+      "preview",
+      undefined,
+      undefined,
+      ledger.Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy),
+    );
+    await expect(
+      estimateVaultDeploymentFee(
+        {
+          contractAddress: deploy.address,
+          serializedTransaction: transaction.serialize(),
+          deferred: [{ circuitId: "startDeposit", verifierKey: new Uint8Array(9_000) }],
+        },
+        "preview",
+        { MAINTENANCE_BATCH_KEY_BYTES: "16k" },
+        (): Promise<bigint> => Promise.resolve(1n),
+      ),
+    ).rejects.toThrow("MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes");
   });
 
   it("rejects a transaction without a deployment", async () => {
@@ -307,6 +370,15 @@ describe("resumeVaultDeploy against a stubbed vault", () => {
       contractAddress: SOME_ADDRESS,
       installed: [],
     });
+  });
+
+  it("refuses a malformed MAINTENANCE_BATCH_KEY_BYTES before it reads the chain", async () => {
+    vi.spyOn(vaultBinding, "assertVaultKeysPresent").mockReturnValue();
+    indexer.provider.mockClear();
+    await expect(resumeVaultDeploy({ ...ENV, MAINTENANCE_BATCH_KEY_BYTES: "16k" })).rejects.toThrow(
+      "MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes",
+    );
+    expect(indexer.provider).not.toHaveBeenCalled();
   });
 
   it("refuses a module that expects no verifier keys instead of calling the vault whole", async () => {
