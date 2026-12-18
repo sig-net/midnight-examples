@@ -20,7 +20,7 @@
     "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.1-0-pre.51c6c647",
     "@midnightntwrk/platform-js": "4.0.0",
     "@midnightntwrk/wallet-sdk-facade": "5.0.1",
-    "@sig-net/midnight-contract-deploy": "0.28.0-rc.0",
+    "@sig-net/midnight-contract-deploy": "0.28.0-rc.1",
     "effect": "3.22.6",
     "ethers": "^6.17.0"
   },
