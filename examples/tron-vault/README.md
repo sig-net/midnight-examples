@@ -197,8 +197,9 @@ It works in this order:
 3. On a deployed network it prints the deployer wallet's NIGHT address to fund.
 4. It checks the zk keys and deploys the vault in two parts: a base deploy
    carrying the `initialise` circuit, then maintenance updates installing the
-   other circuits in batches sized to stay well inside one block, each signed by
-   `MAINTENANCE_SIGNING_KEY`. It prints the settings it
+   other circuits in batches sized to stay well inside one block
+   (`MAINTENANCE_BATCH_KEY_BYTES`, see [Deploying from CI](#deploying-from-ci)),
+   each signed by `MAINTENANCE_SIGNING_KEY`. It prints the settings it
    runs with, the deployer's balance and the fee budget, waits up to 20 minutes
    for the fees to be spendable, and prints
    `deployed tron-vault base at <address>` once the base deploy is submitted
@@ -335,6 +336,7 @@ network the workflow is to deploy to, carrying:
 | secret | `MAINTENANCE_SIGNING_KEY` | The maintenance authority (see [The maintenance key](#the-maintenance-key)). |
 | secret | `TRON_RPC_URL` | A Tron node's HTTP API, whose latest block is the start height and which answers the lend share token's `asset()`. On preprod and mainnet its block 0 must be the network's Tron genesis block. Required unless `TRON_START_HEIGHT` is set and no lend pair is named. |
 | secret | `BLOCKFROST_PROJECT_ID` | Preprod and mainnet only, unless both `MIDNIGHT_NODE_URL` and `MIDNIGHT_NODE_INDEXER_URL` are set. |
+| variable | `MAINTENANCE_BATCH_KEY_BYTES` | Optional: the verifier-key bytes one maintenance update carries, 16000 when unset (a third of the 50,000 bytes a block may write under every network's genesis ledger parameters). Set it lower where the network's live limit is lower: an update over the limit fails its fee estimate, before the deploy submits anything. |
 | variable | `TRON_ALLOWED_TOKENS`, `TRON_TOKEN_FACTORS`, `VAULT_TOKEN_FEES`, `VAULT_FEE_*` | The listings and their fees. A deployed network has no default fee. |
 | variable | `TRON_LEND_UNDERLYING`, `TRON_LEND_SHARE_TOKEN`, `TRON_LEND_MIN_SUPPLY` | The lend pair: all three or none. The share token's `asset()` must return the underlying. |
 | variable | `TRON_START_HEIGHT`, `TRON_USDT_ADDRESS`, `TRON_SUNSWAP_ROUTER`, `VAULT_TRON_FEE_LIMIT_*`, `VAULT_FEE_RECIPIENT_*` | Optional, each with the default the sections above give. On preprod and mainnet a `TRON_USDT_ADDRESS` or `TRON_SUNSWAP_ROUTER` other than the network's known one is refused. |

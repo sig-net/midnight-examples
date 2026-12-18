@@ -16,23 +16,21 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
-import { bytesToHex, requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
+import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
 import {
   pureCircuits,
   readVaultLedger,
   VAULT_APPROVE_REQUESTS_PATH,
   vaultGasEnvelope,
-  type VaultLedgerState,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import {
   banner,
-  type ContractReadMethod,
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
-import { ethers, formatEther, type Transaction } from "ethers";
+import { formatEther, type Transaction } from "ethers";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { fundingSummary } from "../src/evm-logging.ts";
@@ -43,10 +41,13 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
-import { sendApprove } from "../src/flows/send-approve.ts";
-import { startApproveRouter, startApproveStata } from "../src/flows/start-approve.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
-import type { VaultContext } from "../src/vault-context.ts";
+import {
+  type ApprovalStage,
+  erc20Allowance,
+  ROUTER_APPROVAL,
+  STATA_APPROVAL,
+} from "../src/vault-approvals.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 
 // ethers types `hash` nullable for the unsigned case. A transaction that came
@@ -77,59 +78,7 @@ const requireEnv = (name: string): string => requireEnvOf(env, name);
 // stopped once in afterAll.
 const session = createVaultSession(env, "user");
 
-/** The ERC20 an approval is sent to and the spender it grants, as 0x hex. */
-interface Allowance {
-  readonly token: string;
-  readonly spender: string;
-}
-
-/** One approval the spec runs through its steps. */
-interface ApprovalStage {
-  /** The approval, as the stage names read. */
-  readonly name: string;
-  /** The env variable that resumes this approval's open request. */
-  readonly resumeVariable: string;
-  /** Start the approval, returning its input index for `sendApprove`. */
-  readonly start: (context: VaultContext) => Promise<bigint>;
-  /** The allowance the approval grants, from the suite's ERC20 and the ledger's pins. */
-  readonly allowance: (context: VaultContext, state: VaultLedgerState) => Allowance;
-}
-
-const APPROVAL_STAGES: readonly ApprovalStage[] = [
-  {
-    name: "router approval",
-    resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
-    start: (context) => startApproveRouter(context, { erc20Address: context.erc20Address }),
-    allowance: (context, state) => ({
-      token: context.erc20Address,
-      spender: `0x${bytesToHex(state.uniswapRouter)}`,
-    }),
-  },
-  {
-    name: "stata approval",
-    resumeVariable: "APPROVE_STATA_REQUEST_ID",
-    start: (context) => startApproveStata(context),
-    allowance: (_context, state) => ({
-      token: `0x${bytesToHex(state.stataUnderlying)}`,
-      spender: `0x${bytesToHex(state.stataToken)}`,
-    }),
-  },
-];
-
-/**
- * Read an ERC20 allowance on the EVM side.
- *
- * @param rpcUrl - The EVM JSON-RPC endpoint.
- * @param owner - The account that granted the allowance.
- * @param allowance - The ERC20 and the spender.
- * @returns What `spender` may still spend of `owner`'s balance.
- */
-const erc20Allowance = (rpcUrl: string, owner: string, allowance: Allowance): Promise<bigint> =>
-  new ethers.Contract(
-    allowance.token,
-    ["function allowance(address,address) view returns (uint256)"],
-    new ethers.JsonRpcProvider(rpcUrl),
-  ).getFunction<ContractReadMethod<bigint>>("allowance")(owner, allowance.spender);
+const APPROVAL_STAGES: readonly ApprovalStage[] = [ROUTER_APPROVAL, STATA_APPROVAL];
 
 describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
   "erc20-vault approve e2e: the vault account approves the router and stataToken",
@@ -197,7 +146,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           }
 
           const context = await session.vaultContext();
-          requestId = await sendApprove(context, await start(context));
+          requestId = await start(context);
           expect(requestId).toMatch(/^[0-9a-f]{64}$/);
 
           banner([

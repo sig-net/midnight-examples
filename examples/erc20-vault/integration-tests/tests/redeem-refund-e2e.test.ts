@@ -18,6 +18,8 @@
 // (proof-server OOM): rerun this file with REDEEM_REFUND_DEPOSIT_REQUEST_ID /
 // REDEEM_REFUND_SUPPLY_REQUEST_ID / REDEEM_REFUND_REDEEM_REQUEST_ID set to the
 // ids the failed run printed.
+// A CI shard without happy-day and approve-e2e runs tests/arrange-initialise-e2e.test.ts and
+// tests/arrange-stata-approval-e2e.test.ts first instead: the same initialise and allowance.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.

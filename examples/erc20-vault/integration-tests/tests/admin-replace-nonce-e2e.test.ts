@@ -16,6 +16,8 @@
 // VAULT_DEPLOYER_SECRET_KEY to it). Recovery from a run that died mid-flow: rerun
 // this file with REPLACE_NONCE_DEPOSIT_REQUEST_ID, REPLACE_NONCE_WITHDRAW_REQUEST_ID
 // and REPLACE_NONCE_REPLACEMENT_REQUEST_ID set to the ids the failed run printed.
+// A CI shard without happy-day runs tests/arrange-initialise-e2e.test.ts first instead: the
+// same initialise.
 //
 // Tests drive the vault THROUGH the example's typed flow functions (src/flows/),
 // in-process, never a subprocess.

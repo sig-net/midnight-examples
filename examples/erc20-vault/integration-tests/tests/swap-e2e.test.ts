@@ -13,6 +13,8 @@
 // run that died mid-flow (proof-server OOM): rerun this file with
 // SWAP_E2E_DEPOSIT_REQUEST_ID / SWAP_E2E_SWAP_REQUEST_ID set to the ids the failed
 // run printed.
+// A CI shard without approve-e2e runs tests/arrange-initialise-e2e.test.ts and
+// tests/arrange-router-approval-e2e.test.ts first instead: the same initialise and allowance.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.

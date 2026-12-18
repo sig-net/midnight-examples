@@ -10,8 +10,10 @@
 #   static : format:check → lint → build + unit tests (the example and
 #            packages/*), on the build's keys
 #   e2e    : one job per gate shard, each on its own fresh stack and accounts:
-#            compose up (the example's profile) → the shard's specs, on the
-#            build's keys
+#            compose up (the example's profile) first, so the services boot while
+#            the setup installs and compiles → the shard's specs. A shard does
+#            not wait for the build job: it restores the cached keys, or
+#            generates them itself on a miss
 #
 # A gate run is sequential chain waits and proofs, so one runner takes the sum
 # of its specs: the caller splits the gate into shards that run in parallel.
@@ -41,6 +43,11 @@ on:
         description: "The docker compose profile that brings the example's chain: evm or tron"
         required: true
         type: string
+      warm-cache-only:
+        description: "Run only the build job, which generates and saves the zk keys on a cache miss (a push to the default branch keeps the cache scope every PR restores from current)"
+        required: false
+        type: boolean
+        default: false
     secrets:
       SEPOLIA_FORK_RPC_URL:
         description: "Sepolia RPC URL the local anvil forks from, required by the evm profile (see the fork-env comment below)"
@@ -77,6 +84,7 @@ jobs:
 
   static:
     name: ${{ inputs.example-dir }} — format + lint + build + unit
+    if: ${{ !inputs.warm-cache-only }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -121,7 +129,7 @@ jobs:
 
   e2e:
     name: ${{ inputs.example-dir }} — e2e (${{ matrix.name }})
-    needs: build
+    if: ${{ !inputs.warm-cache-only }}
     runs-on: ubuntu-latest
     # One shard's failure must not cancel the others: each reports its own specs.
     strategy:
@@ -143,10 +151,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up the example (toolchain, install, compile, the build's zk keys)
-        uses: ./.github/actions/example-setup
-        with:
-          example-dir: ${{ inputs.example-dir }}
       - name: Start the local stack (midnight node, indexer, proof server, and the profile's chain)
         # For evm, SEPOLIA_FORK_RPC_URL comes from the job-level env so this AND the setup's
         # fakenet recreate render the evm service identically forked. Without it anvil runs bare
@@ -164,6 +168,10 @@ jobs:
               || { echo "::error::compose rendered no --fork-url despite SEPOLIA_FORK_RPC_URL being set"; exit 1; }
           fi
           docker compose --profile "$COMPOSE_PROFILE" up -d
+      - name: Set up the example (toolchain, install, compile, cached or generated zk keys)
+        uses: ./.github/actions/example-setup
+        with:
+          example-dir: ${{ inputs.example-dir }}
       - name: Wait for the Midnight stack
         run: |
           timeout 180 bash -c 'until curl -fsS http://127.0.0.1:9944/health >/dev/null 2>&1; do sleep 3; done'

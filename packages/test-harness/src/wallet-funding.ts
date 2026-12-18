@@ -4,17 +4,17 @@ import {
   type FacadeState,
   formatDust,
   type RegisteredWallet,
-  transferNight,
   type WalletRegistry,
   walletRegistryKey,
 } from "@sig-net/midnight-contract-deploy";
 import { isAwaiting, waitForFacadeState } from "@sig-net/midnight-examples-lib";
 
+import { transferNightOutputs } from "./night-transfer.ts";
 import { explainDustSpendRejection } from "./steps.ts";
 
 // Every funding wait's deadline. A transfer is proven, balanced, finalised and
-// then seen by the receiving wallet's sync, which takes over two minutes on a
-// shared CI runner while the next transfers are proving.
+// then seen by the receiving wallets' sync, which takes over two minutes on a
+// shared CI runner while their registrations are proving.
 const FUNDING_WAIT_MS = 300_000;
 
 /** A wallet to make fee-ready, transferring NIGHT only when it has neither NIGHT nor DUST. */
@@ -45,88 +45,90 @@ async function confirmFeeReady(wallets: WalletRegistry, child: RegisteredWallet)
 }
 
 /**
- * Serialise root transfers while overlapping bounded child registrations and DUST waits.
- * All started confirmations settle before return, including on failure. The caller owns
- * the registry lifecycle and must give this call exclusive use of its funding wallets.
+ * Fund the plan's empty wallets with ONE root transfer, then bring every planned
+ * wallet to fee-ready with bounded concurrent registrations and DUST waits. A
+ * wallet already holding DUST is left alone and one holding NIGHT is only
+ * registered; root is opened only when some wallet needs NIGHT. All started
+ * confirmations settle before return, including on failure. The caller owns the
+ * registry lifecycle and must give this call exclusive use of its funding wallets.
  *
  * @param wallets - Registry shared by the root and recipients.
  * @param rootSeed - Fee-ready funding wallet's seed.
- * @param recipients - Funding plan, optionally produced lazily after inspecting balances.
+ * @param recipients - Funding plan.
  * @param concurrency - Maximum simultaneous child confirmations.
- * @returns Number of NIGHT transfers submitted.
- * @throws {Error} If the plan is invalid or any transfer or confirmation fails.
+ * @returns Number of wallets the root transfer paid NIGHT.
+ * @throws {Error} If the plan is invalid or the transfer or any confirmation fails.
  */
 export async function fundWalletsFromRoot(
   wallets: WalletRegistry,
   rootSeed: string,
-  recipients: Iterable<WalletFundingRecipient> | AsyncIterable<WalletFundingRecipient>,
+  recipients: readonly WalletFundingRecipient[],
   concurrency = 4,
 ): Promise<number> {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new Error("funding concurrency must be a positive integer");
   }
   const seen = new Set<string>([walletRegistryKey(rootSeed)]);
-  const pending = new Set<Promise<void>>();
-  const failures: Error[] = [];
-  let transferred = 0;
-  try {
-    for await (const recipient of recipients) {
-      if (pending.size >= concurrency) await Promise.race(pending);
-      if (failures.length > 0) break;
-      const key: string = walletRegistryKey(recipient.seed);
-      if (seen.has(key)) throw new Error(`duplicate funding wallet: ${recipient.label}`);
-      seen.add(key);
-      if (recipient.amount <= 0n)
-        throw new Error(`NIGHT amount must be positive: ${recipient.label}`);
-      const child: RegisteredWallet = await wallets.wallet(recipient.seed, recipient.label);
-      const state: FacadeState = await waitForFacadeState(
-        child.facade,
-        () => true,
-        FUNDING_WAIT_MS,
-      );
-      if (state.dust.balance(new Date()) > 0n) continue;
-      if (!Object.values(state.unshielded.balances).some((amount) => amount > 0n)) {
-        const root: RegisteredWallet = await wallets.wallet(rootSeed, "root");
-        const rootState: FacadeState = await waitForFacadeState(
-          root.facade,
-          (snapshot) => !snapshot.lifecycle.some(isAwaiting),
-          FUNDING_WAIT_MS,
-        );
-        if (failures.length > 0) break;
-        console.log(
-          `${recipient.label}: transferring ${String(recipient.amount)} NIGHT base units`,
-        );
-        await explainDustSpendRejection(`fund ${recipient.label}`, () =>
-          transferNight(
-            root.facade,
-            root.keys,
-            rootState,
-            deriveAddresses(child.keys, wallets.config.networkId).unshielded,
-            wallets.config.networkId,
-            recipient.amount,
-          ),
-        );
-        transferred += 1;
-      }
-      // Observe failures at creation and drain started work before callers close their registry.
-      const confirmation: Promise<void> = explainDustSpendRejection(`fund ${recipient.label}`, () =>
-        confirmFeeReady(wallets, child),
-      )
-        .catch((error: unknown) => {
-          failures.push(error instanceof Error ? error : new Error(String(error)));
-        })
-        .finally(() => {
-          pending.delete(confirmation);
-        });
-      pending.add(confirmation);
+  const toConfirm: RegisteredWallet[] = [];
+  const toPay: { recipient: WalletFundingRecipient; child: RegisteredWallet }[] = [];
+  for (const recipient of recipients) {
+    const key: string = walletRegistryKey(recipient.seed);
+    if (seen.has(key)) throw new Error(`duplicate funding wallet: ${recipient.label}`);
+    seen.add(key);
+    if (recipient.amount <= 0n)
+      throw new Error(`NIGHT amount must be positive: ${recipient.label}`);
+    const child: RegisteredWallet = await wallets.wallet(recipient.seed, recipient.label);
+    const state: FacadeState = await waitForFacadeState(child.facade, () => true, FUNDING_WAIT_MS);
+    if (state.dust.balance(new Date()) > 0n) continue;
+    if (!Object.values(state.unshielded.balances).some((amount) => amount > 0n)) {
+      toPay.push({ recipient, child });
     }
-  } catch (error) {
-    failures.push(error instanceof Error ? error : new Error(String(error)));
-  } finally {
-    await Promise.all(pending);
+    toConfirm.push(child);
   }
+
+  if (toPay.length > 0) {
+    const root: RegisteredWallet = await wallets.wallet(rootSeed, "root");
+    const rootState: FacadeState = await waitForFacadeState(
+      root.facade,
+      (snapshot) => !snapshot.lifecycle.some(isAwaiting),
+      FUNDING_WAIT_MS,
+    );
+    for (const { recipient } of toPay) {
+      console.log(`${recipient.label}: transferring ${String(recipient.amount)} NIGHT base units`);
+    }
+    await explainDustSpendRejection(
+      `fund ${toPay.map(({ recipient }) => recipient.label).join(", ")}`,
+      () =>
+        transferNightOutputs(
+          root.facade,
+          root.keys,
+          rootState,
+          toPay.map(({ recipient, child }) => ({
+            toUnshieldedAddress: deriveAddresses(child.keys, wallets.config.networkId).unshielded,
+            amount: recipient.amount,
+          })),
+          wallets.config.networkId,
+        ),
+    );
+  }
+
+  // Different wallets hold no shared coins, so their registrations and DUST waits overlap.
+  const failures: Error[] = [];
+  const queue: RegisteredWallet[] = [...toConfirm];
+  const worker = async (): Promise<void> => {
+    for (let child = queue.shift(); child !== undefined; child = queue.shift()) {
+      if (failures.length > 0) return;
+      const label: string = child.label;
+      await explainDustSpendRejection(`fund ${label}`, () => confirmFeeReady(wallets, child)).catch(
+        (error: unknown) => {
+          failures.push(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, toConfirm.length) }, worker));
   const failure: Error | undefined = failures[0];
   if (failures.length === 1 && failure !== undefined) throw failure;
   if (failures.length > 1) throw new AggregateError(failures, "wallet funding failed");
-  return transferred;
+  return toPay.length;
 }

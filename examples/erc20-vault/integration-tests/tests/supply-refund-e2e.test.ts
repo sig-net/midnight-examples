@@ -19,6 +19,8 @@
 // FILE_ORDER pins. Recovery from a run that died mid-flow (proof-server OOM):
 // rerun this file with SUPPLY_REFUND_DEPOSIT_REQUEST_ID /
 // SUPPLY_REFUND_SUPPLY_REQUEST_ID set to the ids the failed run printed.
+// A CI shard without happy-day runs tests/arrange-initialise-e2e.test.ts first instead: the
+// same initialise.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.

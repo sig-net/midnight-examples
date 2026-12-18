@@ -188,10 +188,33 @@ export async function buildDeployTransactionDeferring<C extends Contract.Contrac
   };
 }
 
-// Every network's ledger parameters cap the bytes one block writes at 50,000, and a verifier-key
-// insert writes about its key's size. A third of that leaves each update room beside other
-// transactions in its block.
-const MAINTENANCE_BATCH_KEY_BYTES = 16_000;
+// Every network's genesis ledger parameters cap the bytes one block writes at 50,000, and a
+// verifier-key insert writes about its key's size. A third of that leaves each update room beside
+// other transactions in its block.
+const DEFAULT_MAINTENANCE_BATCH_KEY_BYTES = 16_000;
+
+/**
+ * The verifier-key bytes one maintenance update may carry: `MAINTENANCE_BATCH_KEY_BYTES` when
+ * set, else 16,000, a third of the 50,000 bytes a block may write under every network's genesis
+ * ledger parameters. Set it lower for a network whose live block limit is lower: an update over
+ * the live limit fails its fee estimate, which the deploy runs before submitting anything.
+ *
+ * @param env - The environment to read `MAINTENANCE_BATCH_KEY_BYTES` from.
+ * @returns The byte budget to pass to {@link batchDeferredCircuits}.
+ * @throws {Error} If `MAINTENANCE_BATCH_KEY_BYTES` is set to anything but a positive whole number
+ *   in plain decimal.
+ */
+export function maintenanceBatchKeyBytes(env: Record<string, string | undefined>): number {
+  const raw = envOrUndefined(env, "MAINTENANCE_BATCH_KEY_BYTES");
+  if (raw === undefined) return DEFAULT_MAINTENANCE_BATCH_KEY_BYTES;
+  const bytes = Number(raw);
+  if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(bytes)) {
+    throw new Error(
+      `MAINTENANCE_BATCH_KEY_BYTES must be a positive whole number of bytes, got "${raw}"`,
+    );
+  }
+  return bytes;
+}
 
 /**
  * Group deferred circuits, in their given order, into the batches one maintenance update each
@@ -199,12 +222,13 @@ const MAINTENANCE_BATCH_KEY_BYTES = 16_000;
  * larger than that travels alone.
  *
  * @param deferred - The circuits to install, in install order.
- * @param maxKeyBytes - The verifier-key bytes one update may carry.
+ * @param maxKeyBytes - The verifier-key bytes one update may carry, from
+ *   {@link maintenanceBatchKeyBytes}.
  * @returns The batches, in install order, each non-empty.
  */
 export function batchDeferredCircuits(
   deferred: readonly DeferredCircuit[],
-  maxKeyBytes: number = MAINTENANCE_BATCH_KEY_BYTES,
+  maxKeyBytes: number,
 ): DeferredCircuit[][] {
   const batches: DeferredCircuit[][] = [];
   let batch: DeferredCircuit[] = [];
