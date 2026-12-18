@@ -36,6 +36,9 @@ import {
   respond,
   SECRET_KEY,
   stateOf,
+  SWAP,
+  SWAP_COIN,
+  SWAP_ROUTER,
   TRON_START_HEIGHT,
   TRON_TX,
   type VaultContext,
@@ -48,7 +51,7 @@ describe("two transactions proved against one state both land", () => {
   it.each(DIFFERENT_STARTS_CASES)(
     "$name: both land, numbered with the highest attested height, which they leave unchanged",
     async ({ first, second }) => {
-      const { contract, ctx } = await deployPairVault();
+      const { contract, ctx } = await deployRoutedPairVault();
       const firstRun = await first(contract, ctx);
       const secondRun = await second(contract, ctx);
 
@@ -119,7 +122,7 @@ describe("two transactions proved against one state both land", () => {
 
 describe("two starts of one request conflict, whichever lands first", () => {
   it.each(SAME_REQUEST_CASES)("$name", async ({ first, second }) => {
-    const { contract, ctx } = await deployPairVault();
+    const { contract, ctx } = await deployRoutedPairVault();
     const firstRun = await first(contract, ctx);
     const secondRun = await second(contract, ctx);
     expect(firstRun.result).toEqual(secondRun.result);
@@ -312,6 +315,20 @@ function completeDeposit(
   );
 }
 
+/**
+ * A pair vault with {@link SWAP_ROUTER} set, so that every start of the tables below admits it.
+ *
+ * @returns The contract and a fresh context over the routed state.
+ */
+async function deployRoutedPairVault(): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const { contract, ctx } = await deployPairVault();
+  const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
+  return { contract, ctx: vaultContext(stateOf(routed), SECRET_KEY) };
+}
+
 interface StartPairCase {
   name: string;
   first: StartCall;
@@ -326,6 +343,7 @@ type StartCall = (
 const LATER_WINDOW: TxWindow = { ...BASE_WINDOW, timestamp: BASE_WINDOW.timestamp + 1n };
 
 const WITHDRAW_COPY_COIN: EncodedShieldedCoinInfo = { ...WITHDRAW_COIN, nonce: bytes(32, 0x1c) };
+const SWAP_COPY_COIN: EncodedShieldedCoinInfo = { ...SWAP_COIN, nonce: bytes(32, 0x1f) };
 const PAIR_SUPPLY_COPY_COIN: EncodedShieldedCoinInfo = {
   ...PAIR_SUPPLY_COIN,
   nonce: bytes(32, 0x1d),
@@ -358,6 +376,17 @@ const DIFFERENT_STARTS_CASES: StartPairCase[] = [
         WITHDRAW,
         LATER_WINDOW,
         WITHDRAW_COPY_COIN,
+      ),
+  },
+  {
+    name: "startSwap, swapper and stranger",
+    first: (contract, ctx) => contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN),
+    second: (contract, ctx) =>
+      contract.circuits.startSwap(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        SWAP,
+        LATER_WINDOW,
+        SWAP_COPY_COIN,
       ),
   },
   {
@@ -416,6 +445,17 @@ const SAME_REQUEST_CASES: StartPairCase[] = [
         WITHDRAW,
         BASE_WINDOW,
         WITHDRAW_COPY_COIN,
+      ),
+  },
+  {
+    name: "startSwap, swapper and stranger",
+    first: (contract, ctx) => contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN),
+    second: (contract, ctx) =>
+      contract.circuits.startSwap(
+        asCaller(ctx, OTHER_SECRET_KEY),
+        SWAP,
+        BASE_WINDOW,
+        SWAP_COPY_COIN,
       ),
   },
   {
