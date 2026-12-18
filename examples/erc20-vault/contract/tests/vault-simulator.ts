@@ -479,7 +479,7 @@ export function landAfter(landsOn: VaultContext, run: VaultRun): VaultContext {
  * @param landsOn - The context whose state it lands on.
  * @param run - The results of the call.
  * @returns The verdict.
- * @throws When `run` made no vault call.
+ * @throws When `run` made no vault call, or the partition holds no transcript to land.
  */
 export function landsWithinDeclaredGas(
   builtOn: VaultContext,
@@ -491,9 +491,13 @@ export function landsWithinDeclaredGas(
     [new Ledger.PreTranscript(ledgerQuery(builtOn), call.publicTranscript)],
     Ledger.LedgerParameters.initialParameters(),
   );
-  let query = ledgerQuery(landsOn);
+  const transcripts: Ledger.Transcript<Ledger.AlignedValue>[] = [];
   for (const transcript of partitioned ?? []) {
-    if (!transcript) continue;
+    if (transcript) transcripts.push(transcript);
+  }
+  if (transcripts.length === 0) throw new Error("the partition holds no transcript to land");
+  let query = ledgerQuery(landsOn);
+  for (const transcript of transcripts) {
     try {
       query = query.runTranscript(transcript, Ledger.CostModel.initialCostModel());
     } catch (e) {

@@ -41,8 +41,16 @@ import {
 
 describe("a complete leaves no key of its request", () => {
   it.each(CLEAN_UP_CASES)(
-    "$action, $verdict: every set and map is empty and the counter keeps $counterAfter",
-    async ({ action, signedKind, blockHeight, signedOutput, presentedOutput, counterAfter }) => {
+    "$action, $verdict: the attestation is recorded with its kind, the complete empties every set and map, and the counter keeps $counterAfter",
+    async ({
+      action,
+      signedKind,
+      recordedKind,
+      blockHeight,
+      signedOutput,
+      presentedOutput,
+      counterAfter,
+    }) => {
       const { contract, ctx } = await deployPairVault();
       const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
       const { requestId, context: started } = await start(contract, routed, action);
@@ -51,6 +59,7 @@ describe("a complete leaves no key of its request", () => {
         started,
         respond(requestId, signedKind, signedOutput, blockHeight),
       );
+      expect(ledgerOf(attested).attestations.lookup(requestId).outputKind).toBe(recordedKind);
 
       const completed = ledgerOf(
         await complete(contract, attested, action, requestId, presentedOutput),
@@ -104,6 +113,7 @@ interface CleanUpCase {
   action: Action;
   verdict: Verdict;
   signedKind: OutputKind;
+  recordedKind: OutputKind;
   blockHeight: bigint;
   signedOutput: Uint8Array;
   presentedOutput: Uint8Array;
@@ -137,6 +147,7 @@ const CLEAN_UP_CASES: CleanUpCase[] = Object.values(Action).flatMap((action) => 
     action,
     verdict: Verdict.Executed,
     signedKind: OutputKind.executed,
+    recordedKind: OutputKind.executed,
     blockHeight: TRON_ATTESTED_HEIGHT,
     signedOutput: EXECUTED_OUTPUTS[action],
     presentedOutput: EXECUTED_OUTPUTS[action],
@@ -146,6 +157,7 @@ const CLEAN_UP_CASES: CleanUpCase[] = Object.values(Action).flatMap((action) => 
     action,
     verdict: Verdict.Failed,
     signedKind: OutputKind.failed,
+    recordedKind: OutputKind.failed,
     blockHeight: TRON_ATTESTED_HEIGHT,
     signedOutput: OUTPUT_EMPTY,
     presentedOutput: IGNORED_OUTPUTS[action],
@@ -155,6 +167,7 @@ const CLEAN_UP_CASES: CleanUpCase[] = Object.values(Action).flatMap((action) => 
     action,
     verdict: Verdict.Unviable,
     signedKind: OutputKind.unviable,
+    recordedKind: OutputKind.unviable,
     blockHeight: TRON_ATTESTED_HEIGHT,
     signedOutput: OUTPUT_EMPTY,
     presentedOutput: IGNORED_OUTPUTS[action],
@@ -164,6 +177,7 @@ const CLEAN_UP_CASES: CleanUpCase[] = Object.values(Action).flatMap((action) => 
     action,
     verdict: Verdict.Stale,
     signedKind: OutputKind.executed,
+    recordedKind: OutputKind.unviable,
     blockHeight: TRON_START_HEIGHT,
     signedOutput: EXECUTED_OUTPUTS[action],
     presentedOutput: EXECUTED_OUTPUTS[action],
