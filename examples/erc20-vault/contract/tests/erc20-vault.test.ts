@@ -942,18 +942,19 @@ const IMPOSTER_SECRET = bytes(32, 0x43);
 const MINT_NONCE = bytes(32, 0x2e);
 const VAULT_OUTPUT_SCHEMA = pureCircuits.vaultOutputSchema();
 
-// A successful remote execution: the decoded bool as the MPC attests it, Borsh-serialised
-// through the compiled output schema to one 0x01 byte (the circuits take it as Bytes<1>).
+// A successful remote execution: the decoded bool as the MPC attests it, serialised through
+// the compiled output schema to the two version bytes and a 0x01 byte (the circuits take it
+// as Bytes<3>).
 const OUTPUT_SUCCESS = serializeRespondOutput(VAULT_OUTPUT_SCHEMA, { success: true });
 
-// An EXECUTED transfer that returned false: one 0x00 byte.
+// An EXECUTED transfer that returned false: the two version bytes and a 0x00 byte.
 const OUTPUT_FALSE = serializeRespondOutput(VAULT_OUTPUT_SCHEMA, { success: false });
 
 describe("Boolean attested output bytes", () => {
   it.each([
-    { success: true, expected: Uint8Array.of(1) },
-    { success: false, expected: Uint8Array.of(0) },
-  ])("serialises success=$success as one byte", ({ success, expected }) => {
+    { success: true, expected: Uint8Array.of(0, 0, 1) },
+    { success: false, expected: Uint8Array.of(0, 0, 0) },
+  ])("serialises success=$success as two version bytes and one byte", ({ success, expected }) => {
     expect(serializeRespondOutput(VAULT_OUTPUT_SCHEMA, { success })).toEqual(expected);
   });
 });
@@ -961,8 +962,8 @@ describe("Boolean attested output bytes", () => {
 // A failed or unviable execution attests an empty output.
 const OUTPUT_EMPTY = new Uint8Array(0);
 
-// completeDeposit takes a 1-byte output on every verdict and ignores it on a failure.
-const OUTPUT_IGNORED = new Uint8Array(1);
+// completeDeposit takes a 3-byte output on every verdict and ignores it on a failure.
+const OUTPUT_IGNORED = new Uint8Array(3);
 
 /**
  * Sign a REAL RespondBidirectionalEvent for (requestId, blockHeight,
@@ -1199,8 +1200,8 @@ describe("completeDeposit settle", () => {
 
   it("completeDeposit rejects an attestation over the output with a trailing zero", async () => {
     const { contract, ctx, requestId } = await depositRequested();
-    // [1, 0] and [1] share an output hash: only the recorded width tells the
-    // 2-byte attestation apart from the 1-byte success the settle presents.
+    // [0, 0, 1, 0] and [0, 0, 1] share an output hash: only the recorded width tells the
+    // 4-byte attestation apart from the 3-byte success the settle presents.
     const attested = await attest(
       contract,
       ctx,
@@ -1208,7 +1209,7 @@ describe("completeDeposit settle", () => {
         MPC_RESPONSE_SECRET,
         requestId,
         OutputKind.executed,
-        Uint8Array.of(1, 0),
+        Uint8Array.of(...OUTPUT_SUCCESS, 0),
         ATTESTED_HEIGHT,
       ),
     );
@@ -1374,6 +1375,16 @@ const VALID_WITHDRAW: WithdrawCallArgs = {
   inIndex: 11n,
   withdraw: { erc20Address: ERC20, amount: AMOUNT, destEvmAddress: DEST_EVM },
   coin: vaultCoin(AMOUNT + TOKEN_FEES.withdraw),
+};
+
+/**
+ * VALID_WITHDRAW at the next index, surrendering a coin of its own: a threaded context
+ * claims every coin its circuits received, and claiming one coin twice aborts.
+ */
+const SECOND_WITHDRAW: WithdrawCallArgs = {
+  ...VALID_WITHDRAW,
+  inIndex: VALID_WITHDRAW.inIndex + 1n,
+  coin: { ...VALID_WITHDRAW.coin, nonce: bytes(32, 0x0d) },
 };
 
 // The vault's gas settings initialise() stores, which every withdrawal copies at start.
@@ -1566,9 +1577,9 @@ describe("vault nonces", () => {
     expect(ledgerOf(ctx).vaultAccountNonce).toBe(0n);
   });
 
-  it("one flush assigns two identical withdrawals nonces 0 and 1 in slot order, and both move", async () => {
+  it("one flush assigns two withdrawals alike but for their coins nonces 0 and 1 in slot order, and both move", async () => {
     const { contract, ctx } = await deployInitialised();
-    const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
+    const second = SECOND_WITHDRAW;
     const queuedFirst = (await queueWithdraw(contract, ctx, VALID_WITHDRAW)).context;
     const queuedBoth = (await queueWithdraw(contract, queuedFirst, second)).context;
 
@@ -1945,8 +1956,8 @@ describe("completeWithdraw settle", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero", async () => {
-    // [1, 0] and [1] share an output hash: only the recorded width tells the
-    // 2-byte attestation apart from the 1-byte success the settle presents.
+    // [0, 0, 1, 0] and [0, 0, 1] share an output hash: only the recorded width tells the
+    // 4-byte attestation apart from the 3-byte success the settle presents.
     const { contract, ctx, requestId } = await withdrawRequested();
     const attested = await attest(
       contract,
@@ -1955,7 +1966,7 @@ describe("completeWithdraw settle", () => {
         MPC_RESPONSE_SECRET,
         requestId,
         OutputKind.executed,
-        Uint8Array.of(1, 0),
+        Uint8Array.of(...OUTPUT_SUCCESS, 0),
         ATTESTED_HEIGHT,
       ),
     );
@@ -1966,7 +1977,7 @@ describe("completeWithdraw settle", () => {
 
   it.each([
     {
-      name: "queueAttestation over a 1-byte output",
+      name: "queueAttestation over a 3-byte output",
       outputKind: OutputKind.executed,
       output: OUTPUT_SUCCESS,
     },
@@ -2472,8 +2483,8 @@ describe("completeApprove settle", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero", async () => {
-    // [1, 0] and [1] share an output hash: only the recorded width tells the
-    // 2-byte attestation apart from the 1-byte success the settle presents.
+    // [0, 0, 1, 0] and [0, 0, 1] share an output hash: only the recorded width tells the
+    // 4-byte attestation apart from the 3-byte success the settle presents.
     const { contract, ctx, requestId } = await approveRequested();
     const attested = await attest(
       contract,
@@ -2482,7 +2493,7 @@ describe("completeApprove settle", () => {
         MPC_RESPONSE_SECRET,
         requestId,
         OutputKind.executed,
-        Uint8Array.of(1, 0),
+        Uint8Array.of(...OUTPUT_SUCCESS, 0),
         ATTESTED_HEIGHT,
       ),
     );
@@ -2493,7 +2504,7 @@ describe("completeApprove settle", () => {
 
   it.each([
     {
-      name: "queueAttestation over a 1-byte output",
+      name: "queueAttestation over a 3-byte output",
       outputKind: OutputKind.executed,
       output: OUTPUT_SUCCESS,
     },
@@ -2606,7 +2617,7 @@ const VALID_REPLACE_NONCE: Omit<ReplaceNonceCallArgs, "requestId"> = {
 const REPLACEMENT_GAS = { ...DEFAULT_VAULT_GAS, gasLimit: 21_000n };
 
 // The empty output schema at its contract-declared width: a plain transfer returns
-// nothing, so the MPC attests an executed replacement over the EMPTY output.
+// nothing, so the MPC attests an executed replacement over the two version bytes alone.
 const REPLACE_NONCE_OUTPUT_SCHEMA = asciiPadded("[]", 2);
 
 /** Queue a replacement: startReplaceNonce with its args in circuit order. */
@@ -2732,7 +2743,7 @@ describe("replace nonce round-trip", () => {
       ledgerOf(queuedReplacement),
       VALID_REPLACE_NONCE.inIndex,
     );
-    const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
+    const second = SECOND_WITHDRAW;
     const queuedBoth = (await queueWithdraw(contract, queuedReplacement, second)).context;
 
     const flushed = await flush(
@@ -2841,7 +2852,7 @@ describe("replace nonce validation", () => {
 
   it("rejects an index another action's queued request holds", async () => {
     const { contract, ctx, requestId: withdrawId } = await withdrawRequested();
-    const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
+    const second = SECOND_WITHDRAW;
     const queued = (await queueWithdraw(contract, ctx, second)).context;
     await expect(
       queueReplaceNonce(contract, queued, {
@@ -2924,7 +2935,7 @@ describe("sendReplaceNonce", () => {
       ledgerOf(queuedReplacement),
       VALID_REPLACE_NONCE.inIndex,
     );
-    const second = { ...VALID_WITHDRAW, inIndex: VALID_WITHDRAW.inIndex + 1n };
+    const second = SECOND_WITHDRAW;
     const queuedBoth = (await queueWithdraw(contract, queuedReplacement, second)).context;
     const flushed = await flush(
       contract,
@@ -2960,41 +2971,47 @@ const replaceNonceRequested = async () => {
   return { contract, ctx: next, requestId: requestIdBytes(idHex) };
 };
 
-/**
- * Arrange a flushed attestation of the given verdict for the requested replacement.
- * Every verdict attests the EMPTY output: the replacement's output schema is empty.
- */
+// An executed replacement's attested output: the empty output schema serialised, which is
+// the two version bytes alone.
+const OUTPUT_REPLACE_NONCE = serializeRespondOutput(pureCircuits.replaceNonceOutputSchema(), {});
+
+/** Arrange a flushed attestation of the given verdict for the requested replacement. */
 interface ReplaceNonceVerdictCase {
   /** Test name, completing the sentence "<name>: closes the request". */
   name: string;
   /** The verdict the MPC attests. */
   outputKind: OutputKind;
+  /** The output the MPC signs. */
+  signedOutput: Uint8Array;
 }
 
 const REPLACE_NONCE_VERDICT_CASES: ReplaceNonceVerdictCase[] = [
   {
-    name: "an executed self-transfer, attested over the empty output",
+    name: "an executed self-transfer, attested over the two version bytes",
     outputKind: OutputKind.executed,
+    signedOutput: OUTPUT_REPLACE_NONCE,
   },
   {
     name: "a reverted self-transfer (failed)",
     outputKind: OutputKind.failed,
+    signedOutput: OUTPUT_EMPTY,
   },
   {
     name: "a self-transfer whose nonce another transaction took (unviable)",
     outputKind: OutputKind.unviable,
+    signedOutput: OUTPUT_EMPTY,
   },
 ];
 
 describe("completeReplaceNonce settle", () => {
   it.each(REPLACE_NONCE_VERDICT_CASES)(
     "$name: closes the request and mints nothing",
-    async ({ outputKind }) => {
+    async ({ outputKind, signedOutput }) => {
       const { contract, ctx, requestId } = await replaceNonceRequested();
       const attested = await attest(
         contract,
         ctx,
-        respond(MPC_RESPONSE_SECRET, requestId, outputKind, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+        respond(MPC_RESPONSE_SECRET, requestId, outputKind, signedOutput, ATTESTED_HEIGHT),
       );
 
       const next = (await contract.circuits.completeReplaceNonce(attested, requestId)).context;
@@ -3013,12 +3030,12 @@ describe("completeReplaceNonce settle", () => {
 
   it.each(REPLACE_NONCE_VERDICT_CASES)(
     "rejects a caller other than the deployer who started it: $name",
-    async ({ outputKind }) => {
+    async ({ outputKind, signedOutput }) => {
       const { contract, ctx, requestId } = await replaceNonceRequested();
       const attested = await attest(
         contract,
         ctx,
-        respond(MPC_RESPONSE_SECRET, requestId, outputKind, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+        respond(MPC_RESPONSE_SECRET, requestId, outputKind, signedOutput, ATTESTED_HEIGHT),
       );
 
       await expect(
@@ -3030,16 +3047,35 @@ describe("completeReplaceNonce settle", () => {
     },
   );
 
-  it("rejects an executed attestation over a non-empty output", async () => {
-    // The MPC never attests a replacement over bytes (its output schema is empty), but
-    // a 1-byte attestation under a valid signature queues through queueAttestation:
-    // the settle checks the record's width and hash against the empty output and
-    // refuses it.
+  // Each attestation verifies under a valid signature and queues through queueAttestation:
+  // the settle checks the record's width and hash against the output its verdict implies.
+  it.each([
+    {
+      name: "an executed one over a 3-byte output",
+      outputKind: OutputKind.executed,
+      output: OUTPUT_SUCCESS,
+    },
+    {
+      name: "an executed one over the empty output",
+      outputKind: OutputKind.executed,
+      output: OUTPUT_EMPTY,
+    },
+    {
+      name: "a failed one over the two version bytes",
+      outputKind: OutputKind.failed,
+      output: OUTPUT_REPLACE_NONCE,
+    },
+    {
+      name: "an unviable one over the two version bytes",
+      outputKind: OutputKind.unviable,
+      output: OUTPUT_REPLACE_NONCE,
+    },
+  ])("rejects $name", async ({ outputKind, output }) => {
     const { contract, ctx, requestId } = await replaceNonceRequested();
     const attested = await attest(
       contract,
       ctx,
-      respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_SUCCESS, ATTESTED_HEIGHT),
+      respond(MPC_RESPONSE_SECRET, requestId, outputKind, output, ATTESTED_HEIGHT),
     );
     await expect(contract.circuits.completeReplaceNonce(attested, requestId)).rejects.toThrow(
       /Output does not match the attestation/,
@@ -3047,17 +3083,21 @@ describe("completeReplaceNonce settle", () => {
   });
 
   it.each([
-    { name: "an executed replacement", outputKind: OutputKind.executed },
-    { name: "an unviable replacement", outputKind: OutputKind.unviable },
+    {
+      name: "an executed replacement",
+      outputKind: OutputKind.executed,
+      output: OUTPUT_REPLACE_NONCE,
+    },
+    { name: "an unviable replacement", outputKind: OutputKind.unviable, output: OUTPUT_EMPTY },
   ])(
     "queueAttestation refuses $name attested at or below the replacement's lastSeen",
-    async ({ outputKind }) => {
+    async ({ outputKind, output }) => {
       const { contract, ctx, requestId } = await replaceNonceRequested();
       const attestation = respond(
         MPC_RESPONSE_SECRET,
         requestId,
         outputKind,
-        OUTPUT_EMPTY,
+        output,
         EVM_START_HEIGHT,
       );
       await expect(contract.circuits.queueAttestation(ctx, attestation)).rejects.toThrow(
@@ -3078,7 +3118,13 @@ describe("completeReplaceNonce settle", () => {
     const attested = await attest(
       contract,
       ctx,
-      respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      respond(
+        MPC_RESPONSE_SECRET,
+        requestId,
+        OutputKind.executed,
+        OUTPUT_REPLACE_NONCE,
+        ATTESTED_HEIGHT,
+      ),
     );
     const next = (await contract.circuits.completeReplaceNonce(attested, requestId)).context;
     await expect(contract.circuits.completeReplaceNonce(next, requestId)).rejects.toThrow(
@@ -3104,7 +3150,7 @@ describe("completeReplaceNonce settle", () => {
         MPC_RESPONSE_SECRET,
         replacementId,
         OutputKind.executed,
-        OUTPUT_EMPTY,
+        OUTPUT_REPLACE_NONCE,
         ATTESTED_HEIGHT,
       ),
     );
@@ -3167,7 +3213,7 @@ describe("completeReplaceNonce settle", () => {
           MPC_RESPONSE_SECRET,
           replacementId,
           OutputKind.executed,
-          OUTPUT_EMPTY,
+          OUTPUT_REPLACE_NONCE,
           ATTESTED_HEIGHT,
         ),
       )
@@ -3605,7 +3651,8 @@ const swapRequested = async () => {
 
 /**
  * An executed swap's attested output: the spent amountIn as the MPC attests it, the
- * uint256 whole as 32 little-endian bytes, serialised through the swap's output schema
+ * uint256 whole as two version bytes and 32 little-endian bytes, serialised through the
+ * swap's output schema
  * read from the COMPILED circuit.
  */
 const swapOutput = (amountIn: bigint): Uint8Array =>
@@ -3613,8 +3660,8 @@ const swapOutput = (amountIn: bigint): Uint8Array =>
 
 const OUTPUT_SWAP = swapOutput(SWAP_AMOUNT_IN_SPENT);
 
-// completeSwap takes a 32-byte output on every verdict and ignores it on a failure.
-const OUTPUT_SWAP_IGNORED = new Uint8Array(32);
+// completeSwap takes a 34-byte output on every verdict and ignores it on a failure.
+const OUTPUT_SWAP_IGNORED = new Uint8Array(34);
 
 // The second caller-chosen nonce completeSwap takes, for the change coin.
 const CHANGE_NONCE = bytes(32, 0x3f);
@@ -3716,9 +3763,11 @@ describe("swapAmountIn", () => {
     { name: "one base unit", amountIn: 1n },
     { name: "a typical spend", amountIn: SWAP_AMOUNT_IN_SPENT },
     { name: "the Uint<64> maximum", amountIn: UINT64_MAX },
-  ])("narrows $name from the 32 little-endian bytes the MPC attests", ({ amountIn }) => {
+  ])("narrows $name from the 32 little-endian bytes after the version bytes", ({ amountIn }) => {
     const output = swapOutput(amountIn);
-    expect(output).toEqual(Uint8Array.from(numericAbiWord(amountIn)).reverse());
+    expect(output).toEqual(
+      Uint8Array.of(0, 0, ...Uint8Array.from(numericAbiWord(amountIn)).reverse()),
+    );
     expect(pureCircuits.swapAmountIn(output)).toBe(amountIn);
   });
 
@@ -3728,6 +3777,29 @@ describe("swapAmountIn", () => {
 });
 
 describe("completeSwap settle", () => {
+  it("settles an executed swap on the attested two version bytes and the little-endian uint256", async () => {
+    // SWAP_AMOUNT_IN_SPENT is 990_000, 0x0f1b30.
+    const pinned = Uint8Array.of(0, 0, 0x30, 0x1b, 0x0f, ...new Uint8Array(29));
+    expect(OUTPUT_SWAP).toEqual(pinned);
+    const { contract, ctx, requestId } = await swapRequested();
+    const attested = await attest(
+      contract,
+      ctx,
+      respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, pinned, ATTESTED_HEIGHT),
+    );
+
+    const next = (
+      await contract.circuits.completeSwap(attested, requestId, pinned, MINT_NONCE, CHANGE_NONCE)
+    ).context;
+
+    expect(new Map(shieldedMintsSince(attested, next))).toEqual(
+      new Map([
+        [VAULT_TOKEN_OUT_MINT_KEY, SWAP_AMOUNT_OUT],
+        [VAULT_TOKEN_MINT_KEY, SWAP_AMOUNT_IN_MAX - 990_000n],
+      ]),
+    );
+  });
+
   it.each(SWAP_VERDICT_CASES)(
     "$name and consumes the request",
     async ({ outputKind, signedOutput, presentedOutput, mints, coins }) => {
@@ -3802,7 +3874,7 @@ describe("completeSwap settle", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero", async () => {
-    // A 33-byte output ending in zero shares the 32-byte output's hash: only the
+    // A 35-byte output ending in zero shares the 34-byte output's hash: only the
     // recorded width tells the attestation apart from the output the settle presents.
     const { contract, ctx, requestId } = await swapRequested();
     const attested = await attest(
@@ -3862,7 +3934,7 @@ describe("completeSwap settle", () => {
 
   it.each([
     {
-      name: "queueAttestation over a 32-byte output",
+      name: "queueAttestation over a 34-byte output",
       outputKind: OutputKind.executed,
       output: OUTPUT_SWAP,
     },
@@ -4032,15 +4104,16 @@ const STATA_UNDERLYING_MINT_KEY = bytesToHex(
   pureCircuits.vaultTokenDomainSeparator(STATA_UNDERLYING),
 );
 
-// The shares an executed supply is attested with, the uint256 whole as 32 little-endian
-// bytes, serialised through the compiled output schema the way the MPC serialises them.
+// The shares an executed supply is attested with, the uint256 whole as two version bytes
+// and 32 little-endian bytes, serialised through the compiled output schema the way the MPC
+// serialises them.
 const SUPPLY_SHARES = 360_679n;
 const supplyOutput = (shares: bigint): Uint8Array =>
   serializeRespondOutput(pureCircuits.supplyOutputSchema(), { shares });
 const OUTPUT_SUPPLY = supplyOutput(SUPPLY_SHARES);
 
-// completeSupply takes a 32-byte output on every verdict and ignores it on a failure.
-const OUTPUT_SUPPLY_IGNORED = new Uint8Array(32);
+// completeSupply takes a 34-byte output on every verdict and ignores it on a failure.
+const OUTPUT_SUPPLY_IGNORED = new Uint8Array(34);
 
 /**
  * A supply's `startSupply` arguments: the input index, the `SupplyRequest` and the
@@ -4520,9 +4593,11 @@ describe("supplyShares", () => {
     { name: "one share", shares: 1n },
     { name: "a typical share count", shares: SUPPLY_SHARES },
     { name: "the Uint<64> maximum", shares: UINT64_MAX },
-  ])("narrows $name from the 32 little-endian bytes the MPC attests", ({ shares }) => {
+  ])("narrows $name from the 32 little-endian bytes after the version bytes", ({ shares }) => {
     const output = supplyOutput(shares);
-    expect(output).toEqual(Uint8Array.from(numericAbiWord(shares)).reverse());
+    expect(output).toEqual(
+      Uint8Array.of(0, 0, ...Uint8Array.from(numericAbiWord(shares)).reverse()),
+    );
     expect(pureCircuits.supplyShares(output)).toBe(shares);
   });
 
@@ -4603,7 +4678,7 @@ describe("completeSupply settle", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero", async () => {
-    // A 33-byte output ending in zero shares the 32-byte output's hash: only the
+    // A 35-byte output ending in zero shares the 34-byte output's hash: only the
     // recorded width tells the attestation apart from the output the settle presents.
     const { contract, ctx, requestId } = await supplyRequested();
     const attested = await attest(
@@ -4624,7 +4699,7 @@ describe("completeSupply settle", () => {
 
   it.each([
     {
-      name: "queueAttestation over a 32-byte output",
+      name: "queueAttestation over a 34-byte output",
       outputKind: OutputKind.executed,
       output: OUTPUT_SUPPLY,
     },
@@ -4716,15 +4791,15 @@ const REDEEM_OUTPUT_SCHEMA = asciiPadded('[{"name":"assets","type":"uint256"}]',
 const REDEEM_SHARES = 360_679n;
 
 // The underlying assets an executed redeem is attested with (principal plus accrued
-// interest), the uint256 whole as 32 little-endian bytes, serialised through the compiled
-// output schema the way the MPC serialises them.
+// interest), the uint256 whole as two version bytes and 32 little-endian bytes, serialised
+// through the compiled output schema the way the MPC serialises them.
 const REDEEM_ASSETS = 2_780_944n;
 const redeemOutput = (assets: bigint): Uint8Array =>
   serializeRespondOutput(pureCircuits.redeemOutputSchema(), { assets });
 const OUTPUT_REDEEM = redeemOutput(REDEEM_ASSETS);
 
-// completeRedeem takes a 32-byte output on every verdict and ignores it on a failure.
-const OUTPUT_REDEEM_IGNORED = new Uint8Array(32);
+// completeRedeem takes a 34-byte output on every verdict and ignores it on a failure.
+const OUTPUT_REDEEM_IGNORED = new Uint8Array(34);
 
 /**
  * A redeem's `startRedeem` arguments: the input index, the `RedeemRequest` and the
@@ -5139,9 +5214,11 @@ describe("redeemAssets", () => {
     { name: "one base unit", assets: 1n },
     { name: "a typical asset amount", assets: REDEEM_ASSETS },
     { name: "the Uint<64> maximum", assets: UINT64_MAX },
-  ])("narrows $name from the 32 little-endian bytes the MPC attests", ({ assets }) => {
+  ])("narrows $name from the 32 little-endian bytes after the version bytes", ({ assets }) => {
     const output = redeemOutput(assets);
-    expect(output).toEqual(Uint8Array.from(numericAbiWord(assets)).reverse());
+    expect(output).toEqual(
+      Uint8Array.of(0, 0, ...Uint8Array.from(numericAbiWord(assets)).reverse()),
+    );
     expect(pureCircuits.redeemAssets(output)).toBe(assets);
   });
 
@@ -5222,7 +5299,7 @@ describe("completeRedeem settle", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero", async () => {
-    // A 33-byte output ending in zero shares the 32-byte output's hash: only the
+    // A 35-byte output ending in zero shares the 34-byte output's hash: only the
     // recorded width tells the attestation apart from the output the settle presents.
     const { contract, ctx, requestId } = await redeemRequested();
     const attested = await attest(
@@ -5243,7 +5320,7 @@ describe("completeRedeem settle", () => {
 
   it.each([
     {
-      name: "queueAttestation over a 32-byte output",
+      name: "queueAttestation over a 34-byte output",
       outputKind: OutputKind.executed,
       output: OUTPUT_REDEEM,
     },
@@ -5490,7 +5567,12 @@ const sentWithdrawId = (ctx: CircuitContext<VaultPrivateState>, nonce: bigint): 
 // nonces are clear of every action fixture's.
 const BUSY_ATTESTED_DEPOSIT: DepositCallArgs = { ...VALID_DEPOSIT, inIndex: 101n, evmNonce: 7n };
 const BUSY_QUEUED_DEPOSIT: DepositCallArgs = { ...VALID_DEPOSIT, inIndex: 102n, evmNonce: 8n };
-const BUSY_QUEUED_WITHDRAW: WithdrawCallArgs = { ...VALID_WITHDRAW, inIndex: 103n };
+// Its coin is its own, so a row may surrender VALID_WITHDRAW's on the same threaded context.
+const BUSY_QUEUED_WITHDRAW: WithdrawCallArgs = {
+  ...VALID_WITHDRAW,
+  inIndex: 103n,
+  coin: { ...VALID_WITHDRAW.coin, nonce: bytes(32, 0x0e) },
+};
 const BUSY_HEIGHT = 150n;
 
 /**
@@ -5914,7 +5996,13 @@ const USER_CIRCUIT_CASES: UserCircuitCase[] = [
       const shared = await attest(
         contract,
         sent,
-        respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+        respond(
+          MPC_RESPONSE_SECRET,
+          requestId,
+          OutputKind.executed,
+          OUTPUT_REPLACE_NONCE,
+          ATTESTED_HEIGHT,
+        ),
       );
       return {
         shared,
@@ -6156,10 +6244,7 @@ const CONCURRENT_STARTS_CASES: ConcurrentStartsCase[] = [
     name: "startReplaceNonce, twice by the deployer for two sent withdrawals",
     arrange: async (contract, ctx) => {
       const { context: one } = await withdraw(contract, ctx, VALID_WITHDRAW);
-      const { context: two } = await withdraw(contract, one, {
-        ...VALID_WITHDRAW,
-        inIndex: VALID_WITHDRAW.inIndex + 1n,
-      });
+      const { context: two } = await withdraw(contract, one, SECOND_WITHDRAW);
       return two;
     },
     first: (contract, ctx) =>
@@ -7248,7 +7333,7 @@ describe("before initialise", () => {
         ),
     },
     {
-      name: "queueAttestation over a 1-byte output",
+      name: "queueAttestation over a 3-byte output",
       call: (contract: Contract<VaultPrivateState>, ctx: CircuitContext<VaultPrivateState>) =>
         contract.circuits.queueAttestation(
           ctx,

@@ -134,7 +134,7 @@ circuit takeFee(erc20Address: Bytes<20>, coin: ShieldedCoinInfo, fee: Uint<64>):
 // circuit, never a TS re-declaration.
 
 // The ABI output schema of an ERC20 transfer or approve, its bool return. The MPC
-// attests the decoded bool Borsh-serialised: one byte, which VaultResponse mirrors.
+// attests the decoded bool serialised as VaultResponse: two version bytes, then one byte.
 export pure circuit vaultOutputSchema(): Bytes<34> {
   return "[{\"name\":\"success\",\"type\":\"bool\"}]" as Bytes<34>;
 }
@@ -352,8 +352,8 @@ export struct OutputRequestEntry {
 // A verified attestation, stored under its request id. The signature covers the output's
 // width and hash, so the record keeps those and no output: one queue circuit serves every
 // output width, and on an executed verdict the complete circuit re-supplies the serialised
-// output and checks it against them with verifyAttestedOutputV1 (a nonce replacement checks
-// the empty output on every verdict).
+// output and checks it against them with verifyAttestedOutputV1 (a nonce replacement
+// re-supplies the two version bytes of its empty output schema).
 export struct AttestationRecord {
   blockHeight: Uint<64>;
   outputKind: OutputKind;
@@ -538,8 +538,8 @@ export struct ReplaceNonceArgs {
 }
 
 // A plain transfer returns nothing, so its output schema is empty and the MPC attests an
-// executed replacement over an EMPTY output, exactly as it attests a failed or unviable
-// one: every verdict on a replacement verifies at width 0.
+// executed replacement over the two version bytes alone, and a failed or unviable one over
+// an empty output.
 export pure circuit replaceNonceOutputSchema(): Bytes<2> {
   return "[]" as Bytes<2>;
 }
@@ -663,9 +663,10 @@ export circuit sendReplaceNonce(outIndex: Bytes<32>): [] {
   );
 }
 
-// Settles a replacement on every verdict by closing it: it surrendered nothing. Every
-// verdict's attestation commits to the empty output, which is checked against the record's
-// width and hash. Deployer-gated through the ownership commitment, one settle per request.
+// Settles a replacement on every verdict by closing it: it surrendered nothing. An executed
+// verdict's attestation commits to the two version bytes of the empty output schema, and
+// every other verdict's to the empty output, each checked against the record's width and
+// hash. Deployer-gated through the ownership commitment, one settle per request.
 export circuit completeReplaceNonce(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
@@ -676,10 +677,17 @@ export circuit completeReplaceNonce(requestId: RequestId): [] {
   assert(bidirectionalReplaceNonceMap.member(disclosedId), "Request event missing");
   bidirectionalReplaceNonceMap.remove(disclosedId);
 
-  assert(
-    verifyAttestedOutputV1<0>(default<Bytes<0>>, record.serializedOutputLength, record.outputHash),
-    "Output does not match the attestation"
-  );
+  if (record.outputKind == OutputKind.executed) {
+    assert(
+      verifyAttestedOutputV1<2>(default<Bytes<2>>, record.serializedOutputLength, record.outputHash),
+      "Output does not match the attestation"
+    );
+  } else {
+    assert(
+      verifyAttestedOutputV1<0>(default<Bytes<0>>, record.serializedOutputLength, record.outputHash),
+      "Output does not match the attestation"
+    );
+  }
 }
 
 // ==== Approve ========================================================================
@@ -991,7 +999,7 @@ export circuit completeDeposit(
   const executed = record.outputKind == OutputKind.executed;
   const output = disclose(serializedOutput);
   // compactc 0.36 fails with an internal error on a deserialize under a branch, so it runs
-  // unguarded, over a zero byte unless the request executed.
+  // unguarded, over zero bytes unless the request executed.
   const transferred = deserialize<VaultResponse, 3>(executed ? output : default<Bytes<3>>).success;
   if (executed) {
     assert(
@@ -1174,7 +1182,7 @@ export circuit completeWithdraw(
     );
   }
   // compactc 0.36 fails with an internal error on a deserialize under a branch, so it runs
-  // unguarded, over a zero byte unless the request executed.
+  // unguarded, over zero bytes unless the request executed.
   const transferred = deserialize<VaultResponse, 3>(executed ? output : default<Bytes<3>>).success;
   // A refund of the fee on an unviable verdict is perhaps wanted but not yet implemented.
   if (outcomeRefunds(record.outputKind) || !transferred) {
@@ -1208,7 +1216,7 @@ export struct SwapArgs {
 }
 
 // The MPC decodes exactOutputSingle's uint256 return with the output schema and attests
-// it whole, as 32 little-endian bytes.
+// it whole: two version bytes, then 32 little-endian bytes.
 export pure circuit swapOutputSchema(): Bytes<38> {
   return "[{\"name\":\"amountIn\",\"type\":\"uint256\"}]" as Bytes<38>;
 }
@@ -1344,9 +1352,9 @@ export circuit sendSwap(outIndex: Bytes<32>): [] {
   );
 }
 
-// The attested amountIn, narrowed in-circuit: aborts at or above 2^64.
-export pure circuit swapAmountIn(output: Bytes<32>): Uint<64> {
-  return checkedTruncationU128(output) as Uint<64>;
+// The amountIn the attested bytes carry, narrowed in-circuit: aborts at or above 2^64.
+export pure circuit swapAmountIn(output: Bytes<34>): Uint<64> {
+  return checkedTruncationU128(deserialize<Bytes<32>, 34>(output)) as Uint<64>;
 }
 
 // Settles a swap on any verdict. Executed: checks the output against the
@@ -1392,7 +1400,7 @@ export circuit completeSwap(
       recipient
     );
     // The router spends at most amountInMaximum, which start capped at Uint<64> max.
-    const amountIn = swapAmountIn(deserialize<Bytes<32>, 34>(output));
+    const amountIn = swapAmountIn(output);
     mintShieldedToken(
       vaultTokenDomainSeparator(args.request.erc20AddressIn),
       (args.request.amountInMaximum - amountIn) as Uint<64>,
@@ -1418,7 +1426,7 @@ export circuit completeSwap(
 // grants, and mints the vault account shares. Exact-input, so there is no change.
 
 // The wrapper's deposit returns the shares it minted as a uint256, which the MPC attests
-// whole, as 32 little-endian bytes.
+// whole: two version bytes, then 32 little-endian bytes.
 export pure circuit supplyOutputSchema(): Bytes<36> {
   return "[{\"name\":\"shares\",\"type\":\"uint256\"}]" as Bytes<36>;
 }
@@ -1549,9 +1557,9 @@ export circuit sendSupply(outIndex: Bytes<32>): [] {
   );
 }
 
-// The attested shares, narrowed in-circuit: aborts at or above 2^64.
-export pure circuit supplyShares(output: Bytes<32>): Uint<64> {
-  return checkedTruncationU128(output) as Uint<64>;
+// The shares the attested bytes carry, narrowed in-circuit: aborts at or above 2^64.
+export pure circuit supplyShares(output: Bytes<34>): Uint<64> {
+  return checkedTruncationU128(deserialize<Bytes<32>, 34>(output)) as Uint<64>;
 }
 
 // Settles a supply on any verdict. Executed: checks the output against the
@@ -1584,7 +1592,7 @@ export circuit completeSupply(
     );
     mintShieldedToken(
       vaultTokenDomainSeparator(stataToken),
-      supplyShares(deserialize<Bytes<32>, 34>(output)),
+      supplyShares(output),
       disclose(mintNonce),
       caller
     );
@@ -1607,7 +1615,7 @@ export circuit completeSupply(
 // the vault account the underlying they are worth. Exact-input, so there is no change.
 
 // The wrapper's redeem returns the underlying assets it paid out as a uint256, which the
-// MPC attests whole, as 32 little-endian bytes.
+// MPC attests whole: two version bytes, then 32 little-endian bytes.
 export pure circuit redeemOutputSchema(): Bytes<36> {
   return "[{\"name\":\"assets\",\"type\":\"uint256\"}]" as Bytes<36>;
 }
@@ -1740,9 +1748,9 @@ export circuit sendRedeem(outIndex: Bytes<32>): [] {
   );
 }
 
-// The attested assets, narrowed in-circuit: aborts at or above 2^64.
-export pure circuit redeemAssets(output: Bytes<32>): Uint<64> {
-  return checkedTruncationU128(output) as Uint<64>;
+// The assets the attested bytes carry, narrowed in-circuit: aborts at or above 2^64.
+export pure circuit redeemAssets(output: Bytes<34>): Uint<64> {
+  return checkedTruncationU128(deserialize<Bytes<32>, 34>(output)) as Uint<64>;
 }
 
 // Settles a redeem on any verdict. Executed: checks the output against the
@@ -1775,7 +1783,7 @@ export circuit completeRedeem(
     );
     mintShieldedToken(
       vaultTokenDomainSeparator(stataUnderlying),
-      redeemAssets(deserialize<Bytes<32>, 34>(output)),
+      redeemAssets(output),
       disclose(mintNonce),
       caller
     );
