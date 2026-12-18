@@ -60,15 +60,10 @@ export async function deployInitialisedVault(): Promise<{
   contract: Contract<VaultPrivateState>;
   ctx: VaultContext;
 }> {
-  const contract = new Contract<VaultPrivateState>(witnesses);
-  const { currentContractState } = await contract.initialState(
-    createConstructorContext<VaultPrivateState>(createVaultPrivateState(SECRET_KEY), CPK),
-    pureCircuits.userCommitment(SECRET_KEY),
-    { bytes: hexToBytes(SIGNET_ADDRESS) },
-  );
+  const { contract, ctx: deployed } = await deployVault(pureCircuits.userCommitment(SECRET_KEY));
   const initialised = (
     await contract.circuits.initialise(
-      vaultContext(currentContractState, SECRET_KEY),
+      deployed,
       VAULT_EVM,
       ROUTER,
       STATA_UNDERLYING,
@@ -88,6 +83,26 @@ export async function deployInitialisedVault(): Promise<{
   const ctx = (await contract.circuits.addAllowedToken(erc20Allowed, ERC20_OUT, TOKEN_FEES))
     .context;
   return { contract, ctx };
+}
+
+/**
+ * Deploy the vault with `deployerCommitment` as its deployer, sealing in the Signet
+ * signer at {@link SIGNET_ADDRESS}, and leave it uninitialised.
+ *
+ * @param deployerCommitment - The `userCommitment` of the deployer's secret.
+ * @returns The contract and a context over its deployed state, calling as {@link SECRET_KEY}.
+ */
+export async function deployVault(deployerCommitment: Uint8Array): Promise<{
+  contract: Contract<VaultPrivateState>;
+  ctx: VaultContext;
+}> {
+  const contract = new Contract<VaultPrivateState>(witnesses);
+  const { currentContractState } = await contract.initialState(
+    createConstructorContext<VaultPrivateState>(createVaultPrivateState(SECRET_KEY), CPK),
+    deployerCommitment,
+    { bytes: hexToBytes(SIGNET_ADDRESS) },
+  );
+  return { contract, ctx: vaultContext(currentContractState, SECRET_KEY) };
 }
 
 /**
