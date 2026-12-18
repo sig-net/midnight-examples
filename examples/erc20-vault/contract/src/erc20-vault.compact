@@ -26,7 +26,8 @@ import "@sig-net/midnight/src/Signet";
 
 // ==== Configuration ==================================================================
 
-// The Signet signer the send circuits cross-contract call to notify the MPC.
+// The Signet signer that startDeposit, startReplaceNonce, sendApprove, sendWithdraw, sendSwap,
+// sendSupply and sendRedeem cross-contract call to notify the MPC.
 sealed ledger signetSigner: SignetSigner;
 
 // Verifies every attestation (the signet responder emits MPC posts unverified).

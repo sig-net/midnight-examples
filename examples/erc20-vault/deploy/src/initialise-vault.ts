@@ -59,8 +59,8 @@ export interface VaultInitialiseConfig {
   /** EIP-155 chain id of the Ethereum network the vault's transactions are signed for. */
   readonly evmChainId: bigint;
   /**
-   * The EVM block height the vault starts from: no attestation at or below it is
-   * accepted. `EVM_START_HEIGHT` when set, else the latest block `EVM_RPC_URL` reports,
+   * The EVM block height the vault starts from: an attestation at or below it is recorded
+   * unviable. `EVM_START_HEIGHT` when set, else the latest block `EVM_RPC_URL` reports,
    * else zero.
    */
   readonly evmStartHeight: bigint;
