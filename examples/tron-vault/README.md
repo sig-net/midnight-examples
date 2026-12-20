@@ -730,16 +730,22 @@ true:
 - Both accepted withdrawals execute, complete and pay the recipient twice.
 
 A spec file runs alone when its path follows the command, and the setup still
-runs first. On a fresh stack that is the happy-day spec. A later spec runs alone
-on a stack where the happy-day spec has passed:
+runs first. On a fresh stack that is the happy-day spec, or a later spec after
+the arrange specs it relies on (each gate shard in
+`.github/workflows/tron-vault-test.yaml` lists them); on a stack where the
+happy-day spec has passed, a later spec runs alone:
 
 ```sh
 yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts
-yarn test:tron-vault:e2e tests/refund-e2e.test.ts
+yarn test:tron-vault:e2e tests/arrange-initialise-e2e.test.ts tests/authorisation-e2e.test.ts
+yarn test:tron-vault:e2e tests/authorisation-e2e.test.ts   # after happy-day passed
 ```
 
-The `tron-vault-test` CI job runs the happy-day spec alone. The whole suite runs
-locally, with `yarn test:tron-vault:e2e`.
+The `tron-vault-test` CI workflow runs every spec on each pull request it
+triggers on, each spec in its own job on a fresh stack, after the arrange specs
+it relies on. The whole
+suite runs locally, with `yarn test:tron-vault:e2e`, and in CI on a manual
+dispatch with `full-suite`.
 
 ### A local vault without the suite
 
