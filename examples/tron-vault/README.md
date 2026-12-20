@@ -639,7 +639,13 @@ contracts.
 The six specs run in a fixed order, one at a time, on the one vault the setup
 deploys. The happy-day spec runs first and configures that vault. Each spec
 after it deposits the coins it spends and relies only on what the happy-day
-spec leaves on the vault. Within a spec the tests run in source order, each building on the last.
+spec leaves on the vault. Within a spec the tests run in source order, and most
+build on the test before them.
+Three arrange specs, which run right after the happy-day spec and deposit
+nothing, set up that state without the happy-day spec, through the same flows: `arrange-initialise-e2e.test.ts` (the initialise, the listings, the
+lend pair and the router), `arrange-share-approval-e2e.test.ts` and
+`arrange-router-approval-e2e.test.ts` (the vault's two approvals). After the
+happy-day spec they change nothing.
 
 `happy-day-e2e.test.ts`:
 

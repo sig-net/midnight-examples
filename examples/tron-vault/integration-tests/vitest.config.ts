@@ -10,8 +10,13 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 
 // Unknown files run last, name-ordered. happy-day runs first: it initialises the vault, lists the
 // tokens and sets the lend pair, the router and the vault's approvals every later spec relies on.
+// The arrange specs do only that, for a CI shard without happy-day, and pass through a vault
+// happy-day already configured.
 const FILE_ORDER = [
   "happy-day-e2e.test.ts",
+  "arrange-initialise-e2e.test.ts",
+  "arrange-share-approval-e2e.test.ts",
+  "arrange-router-approval-e2e.test.ts",
   "refund-e2e.test.ts",
   "authorisation-e2e.test.ts",
   "plain-token-e2e.test.ts",
