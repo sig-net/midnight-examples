@@ -18,6 +18,7 @@ const FILE_ORDER = [
   "arrange-share-approval-e2e.test.ts",
   "arrange-router-approval-e2e.test.ts",
   "refund-e2e.test.ts",
+  "deposit-refund-e2e.test.ts",
   "authorisation-e2e.test.ts",
   "plain-token-e2e.test.ts",
   "share-coin-e2e.test.ts",

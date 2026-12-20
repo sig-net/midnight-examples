@@ -636,7 +636,7 @@ deployed (`TRON_USDT_ADDRESS`, `TRON_LEND_SHARE_TOKEN`, `TRC20_ADDRESS`,
 `TRON_SUNSWAP_ROUTER`), so that a later run on the same stack reuses the same
 contracts.
 
-The six specs run in a fixed order, one at a time, on the one vault the setup
+The seven specs run in a fixed order, one at a time, on the one vault the setup
 deploys. The happy-day spec runs first and configures that vault. Each spec
 after it deposits the coins it spends and relies only on what the happy-day
 spec leaves on the vault. Within a spec the tests run in source order, and most
@@ -678,11 +678,15 @@ happy-day spec they change nothing.
   the refunds surrender.
 - A withdraw, a supply and a redeem start under a 10-minute window, burn their
   coins and fees, and the MPC signs each.
+- R4, while that window runs out: a swap whose maximum input the pool cannot
+  fill reverts on the router, is attested failed and re-mints the whole maximum,
+  fee kept.
 - R1 to R3: the withdraw, the supply and the redeem, left unbroadcast past their
   window, are each attested unviable and re-mint the amount, the underlying and
   the shares, fee kept.
-- R4: a swap whose maximum input the pool cannot fill reverts on the router, is
-  attested failed and re-mints the whole maximum, fee kept.
+
+`deposit-refund-e2e.test.ts`:
+
 - R5: a deposit of more than the Tron account holds reverts on Tron, is attested
   failed and mints nothing.
 - R6: a deposit of the plain test TRC-20 left unbroadcast past its window is
