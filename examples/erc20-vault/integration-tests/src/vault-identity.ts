@@ -35,11 +35,9 @@ export interface UserIdentity {
  * `VAULT_USER_SECRET_KEY` (falling back to the `USER_SEED` bytes) and the
  * commitment via the vault's compiled `userCommitment` circuit.
  *
- * @param env - The environment holding the identity secret (or seed) and
- *   `MIDNIGHT_VAULT_CONTRACT_ADDRESS`, the vault's contract address.
+ * @param env - The environment holding the identity secret (or seed).
  * @returns The derived identity.
  * @throws {ParseError} If the identity secret/seed is malformed.
- * @throws {Error} If `MIDNIGHT_VAULT_CONTRACT_ADDRESS` is missing or malformed.
  */
 export function resolveUserIdentity(env: NodeJS.ProcessEnv): UserIdentity {
   const secretKey = parseIdentitySecretKey("VAULT_USER_SECRET_KEY", env, resolveUserSeed(env));
