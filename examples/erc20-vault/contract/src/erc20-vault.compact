@@ -26,8 +26,7 @@ import "@sig-net/midnight/src/Signet";
 
 // ==== Configuration ==================================================================
 
-// The Signet signer that startDeposit, startReplaceNonce, sendApprove, sendWithdraw, sendSwap,
-// sendSupply and sendRedeem cross-contract call to notify the MPC.
+// The Signet signer invoked via cross-contract call to notify the MPC.
 sealed ledger signetSigner: SignetSigner;
 
 // Verifies every attestation (the signet responder emits MPC posts unverified).
@@ -384,7 +383,7 @@ export pure circuit requestOwnershipCommitment(requestId: RequestId, sk: Bytes<3
   ]));
 }
 
-// A free vaultNonces key is also a free key of the action's args map, which shares it.
+// A free vaultNonce's key is also a free key of the action's args map, which shares it.
 circuit startVaultSignedRequest(inIndex: Uint<64>, action: Action): [] {
   assert(!vaultNonces.member(inIndex), "Index already in use");
   vaultNonces.insert(inIndex);
