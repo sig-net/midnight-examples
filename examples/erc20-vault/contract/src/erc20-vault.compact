@@ -9,7 +9,8 @@
 // Contention: the two shared counters, the vault EVM account's next nonce and the highest
 // attested EVM height, are NumberedSet counters that every circuit changes without reading,
 // and every other read is of an entry keyed by the caller's own request or of configuration
-// only the deployer changes, so user calls never conflict with each other.
+// only the deployer changes, so no call reads a counter another changes. The second of two
+// transactions built against one state can still be refused for its declared gas.
 // See ../../docs/contention-handling.md.
 //
 // Layout: configuration, the admin circuits that send no EVM transaction (initialisation,
@@ -310,7 +311,7 @@ export circuit setFeeRecipient(coinPublicKey: ZswapCoinPublicKey, encryptionPubl
 
 // ==== Requests =======================================================================
 // A deposit and a nonce replacement run start (which sends), recordAttestation and
-// complete, and a vault-signed action runs start, send, recordAttestation and complete.
+// complete, and every other action runs start, send, recordAttestation and complete.
 // Each action's own section holds its start, send and complete circuits.
 
 // Keep at least two variants: a one-variant enum in a hashed struct compiles to a
@@ -336,7 +337,8 @@ export struct SentRequest {
   action: Action;
   // indexOwnershipCommitment when inIndex is some, requestOwnershipCommitment when none.
   commitment: Bytes<32>;
-  // Some for a vault-signed request, whose vaultNonces key and args are keyed by it.
+  // Set for a request whose send is separate from its start, and then the key of its
+  // vaultNonces entry and of its args.
   inIndex: Maybe<Uint<64>>;
 }
 
@@ -358,6 +360,7 @@ export ledger vaultNonces: NumberedSet<Uint<64>>;
 // sent, and the counter is that height.
 export ledger lastSeen: NumberedSet<RequestId>;
 
+// Holds a request between its start and its send.
 export ledger startedRequests: Map<Uint<64>, StartedRequest>;
 export ledger sentRequests: Map<RequestId, SentRequest>;
 export ledger attestations: Map<RequestId, AttestationRecord>;
@@ -463,6 +466,8 @@ circuit settleRequest(
   sentRequests.remove(requestId);
   attestations.remove(requestId);
   lastSeen.remove(requestId);
+  // A request with a send holds its vaultNonces entry under its inIndex until it settles,
+  // which keeps the index taken while its args are held.
   if (sent.inIndex.is_some) {
     vaultNonces.remove(sent.inIndex.value);
   }
@@ -485,10 +490,6 @@ pure circuit outcomeRefunds(outputKind: OutputKind): Boolean {
 // the vault's own account at the nonce of a sent request the deployer names, under the
 // vault's fee settings and the 21000 gas a plain transfer costs.
 
-export struct ReplaceNonceArgs {
-  gas: GasParams;
-}
-
 // A plain transfer returns nothing, so its output schema is empty and the MPC attests an
 // executed replacement over the two version bytes alone, and a failed or unviable one over
 // an empty output.
@@ -499,9 +500,6 @@ export pure circuit replaceNonceOutputSchema(): Bytes<2> {
 // Nonce replacement requests (no calldata, 2-byte output schema).
 // Compiled path for MPC notification: [2, 1] (read from managed/erc20-vault/compiler/contract-info.json).
 export ledger bidirectionalReplaceNonceMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 2>;
-
-// Request id -> the arguments of the replacement sent under it, from start to complete.
-export ledger replaceNonceArgsMap: Map<RequestId, ReplaceNonceArgs>;
 
 // The vault account nonce a sent request holds, read from its event in the action's
 // map. A deposit signs with the caller's account, so it holds no vault nonce.
@@ -543,19 +541,12 @@ export circuit startReplaceNonce(requestId: RequestId, action: Action): RequestI
   requireDeployer();
 
   const evmNonce = sentVaultNonce(disclose(requestId), disclose(action));
-  const args = ReplaceNonceArgs {
-    gas: GasParams {
-      gasLimit: 21000 as Uint<64>,
-      maxFeePerGas: vaultMaxFeePerGas,
-      maxPriorityFeePerGas: vaultMaxPriorityFeePerGas,
-    },
-  };
   const txParams = EvmType2TxParams<2, 0, 0> {
     chainId: evmChainId,
     nonce: evmNonce,
-    maxPriorityFeePerGas: args.gas.maxPriorityFeePerGas,
-    maxFeePerGas: args.gas.maxFeePerGas,
-    gasLimit: args.gas.gasLimit,
+    maxPriorityFeePerGas: vaultMaxPriorityFeePerGas,
+    maxFeePerGas: vaultMaxFeePerGas,
+    gasLimit: 21000 as Uint<64>,
     to: vaultEvmAddress,
     value: 0 as Uint<128>,
     calldata: none<EvmCalldata<2>>(),
@@ -567,23 +558,22 @@ export circuit startReplaceNonce(requestId: RequestId, action: Action): RequestI
     MPCSignatureAlgorithm.ecdsa, TxParamType.evmType2, txParams, ethereumCaip2Id(),
     MPCDestination.unused, pad(64, ""), replaceNonceOutputSchema()
   );
-  const replacementId = calculateEvmType2RequestIdV1<2, 0, 0, 2>(request);
-  recordSentRequest(replacementId, SentRequest {
+  const replacementRequestId = calculateEvmType2RequestIdV1<2, 0, 0, 2>(request);
+  recordSentRequest(replacementRequestId, SentRequest {
     action: Action.replaceNonce,
-    commitment: disclose(requestOwnershipCommitment(replacementId, callerSecretKey())),
+    commitment: disclose(requestOwnershipCommitment(replacementRequestId, callerSecretKey())),
     inIndex: none<Uint<64>>(),
   });
-  replaceNonceArgsMap.insert(replacementId, args);
-  bidirectionalReplaceNonceMap.insert(replacementId, request);
+  bidirectionalReplaceNonceMap.insert(replacementRequestId, request);
 
   // Notify the MPC (bidirectionalReplaceNonceMap's compiled ledger path, [2, 1]).
   signetSigner.signBidirectional(
-    replacementId,
+    replacementRequestId,
     constructSignBidirectionalEventNotificationV1(
       kernel.self(), 2 as Uint<8>, [2, 1, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
-  return replacementId;
+  return replacementRequestId;
 }
 
 // Settles a replacement on every verdict by closing it: it surrendered nothing. An executed
@@ -594,7 +584,6 @@ export circuit completeReplaceNonce(requestId: RequestId): [] {
   requireInitialised();
   const disclosedId = disclose(requestId);
   const record = settleRequest(disclosedId, Action.replaceNonce)[1];
-  replaceNonceArgsMap.remove(disclosedId);
   bidirectionalReplaceNonceMap.remove(disclosedId);
 
   if (record.outputKind == OutputKind.executed) {
@@ -1018,7 +1007,9 @@ export circuit completeWithdraw(
       "Output does not match the attestation"
     );
   }
-  const transferred = executed && deserialize<VaultResponse, 3>(output).success;
+  const transferred = executed && deserialize<VaultResponse, 3>(
+    executed ? output : default<Bytes<3>>
+  ).success;
   // A refund of the fee on an unviable verdict is perhaps wanted but not yet implemented.
   if (outcomeRefunds(record.outputKind) || !transferred) {
     mintShieldedToken(

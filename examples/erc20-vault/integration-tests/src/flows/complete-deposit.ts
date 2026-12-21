@@ -62,20 +62,19 @@ export async function settleDeposit(
     console.log(`recipient:       ${recipient.coinPublicKey}`);
   }
 
-  if (!outcome.succeeded) {
+  const requestIdOnLedger = outcome.event.requestId;
+  const record = await recordAttestation(context, outcome);
+  const executed = record.outputKind === OutputKind.executed;
+  if (!(executed && outcome.succeeded)) {
     console.log(
-      `the MPC attested the sweep as ` +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+      `the vault recorded the sweep as ` +
+        `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
         `completeDeposit closes the request and mints nothing`,
     );
   }
-
-  const requestIdOnLedger = outcome.event.requestId;
-  await recordAttestation(context, outcome);
-  const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed
-      ? outcome.serializedOutput
-      : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the
   // shielded mint verbatim, so randomness HERE is what keeps the minted coin

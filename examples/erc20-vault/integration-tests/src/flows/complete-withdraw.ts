@@ -33,19 +33,19 @@ export async function settleWithdraw(
 ): Promise<void> {
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const record = await recordAttestation(context, outcome);
+  const executed = record.outputKind === OutputKind.executed;
   console.log(
-    outcome.succeeded
+    executed && outcome.succeeded
       ? "EVM transfer succeeded: completeWithdraw closes the request"
-      : `the MPC attested the transfer as ` +
-          `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the transfer as ` +
+          `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
           `completeWithdraw re-mints the surrendered amount to this wallet (the withdrawer)`,
   );
-
-  await recordAttestation(context, outcome);
-  const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed
-      ? outcome.serializedOutput
-      : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the
   // re-mint verbatim, so randomness HERE is what keeps the re-minted coin

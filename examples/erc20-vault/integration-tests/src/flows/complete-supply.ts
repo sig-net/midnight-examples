@@ -28,17 +28,17 @@ import type { RespondOutcome } from "./respond-output.ts";
  * @param outcome - The attested outcome from {@link pollRespondBidirectional}.
  */
 export async function settleSupply(context: VaultContext, outcome: RespondOutcome): Promise<void> {
-  const executed = outcome.event.outputKind === OutputKind.executed;
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const record = await recordAttestation(context, outcome);
+  const executed = record.outputKind === OutputKind.executed;
   console.log(
     executed
       ? `EVM deposit executed: completeSupply mints ${String(pureCircuits.supplyShares(outcome.serializedOutput))} stataToken shares to this wallet (the supplier)`
-      : `the MPC attested the deposit as ${OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the deposit as ${OutputKind[record.outputKind]}: ` +
           `completeSupply re-mints the surrendered underlying to this wallet (the supplier)`,
   );
-
-  await recordAttestation(context, outcome);
   const serializedOutput = executed
     ? outcome.serializedOutput
     : new Uint8Array(respondOutputWidth(pureCircuits.supplyOutputSchema()));

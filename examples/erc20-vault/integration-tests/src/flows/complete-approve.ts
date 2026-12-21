@@ -27,19 +27,19 @@ import type { RespondOutcome } from "./respond-output.ts";
 export async function settleApprove(context: VaultContext, outcome: RespondOutcome): Promise<void> {
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const record = await recordAttestation(context, outcome);
+  const executed = record.outputKind === OutputKind.executed;
   console.log(
-    outcome.succeeded
+    executed && outcome.succeeded
       ? "EVM approve succeeded: completeApprove closes the request"
-      : `the MPC attested the approve as ` +
-          `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the approve as ` +
+          `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
           `completeApprove closes the request, and the allowance is unchanged`,
   );
-
-  await recordAttestation(context, outcome);
-  const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed
-      ? outcome.serializedOutput
-      : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,

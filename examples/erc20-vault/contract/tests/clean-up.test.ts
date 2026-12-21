@@ -150,7 +150,6 @@ const ALL_EMPTY = {
   bidirectionalApproveMap: 0n,
   approveArgsMap: 0n,
   bidirectionalReplaceNonceMap: 0n,
-  replaceNonceArgsMap: 0n,
 };
 
 const keyCounts = (state: VaultLedgerState): typeof ALL_EMPTY => ({
@@ -172,5 +171,4 @@ const keyCounts = (state: VaultLedgerState): typeof ALL_EMPTY => ({
   bidirectionalApproveMap: state.bidirectionalApproveMap.size(),
   approveArgsMap: state.approveArgsMap.size(),
   bidirectionalReplaceNonceMap: state.bidirectionalReplaceNonceMap.size(),
-  replaceNonceArgsMap: state.replaceNonceArgsMap.size(),
 });

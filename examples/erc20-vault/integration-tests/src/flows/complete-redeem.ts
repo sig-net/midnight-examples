@@ -28,17 +28,17 @@ import type { RespondOutcome } from "./respond-output.ts";
  * @param outcome - The attested outcome from {@link pollRespondBidirectional}.
  */
 export async function settleRedeem(context: VaultContext, outcome: RespondOutcome): Promise<void> {
-  const executed = outcome.event.outputKind === OutputKind.executed;
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const record = await recordAttestation(context, outcome);
+  const executed = record.outputKind === OutputKind.executed;
   console.log(
     executed
       ? `EVM redeem executed: completeRedeem mints ${String(pureCircuits.redeemAssets(outcome.serializedOutput))} of the underlying to this wallet (the redeemer)`
-      : `the MPC attested the redeem as ${OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the redeem as ${OutputKind[record.outputKind]}: ` +
           `completeRedeem re-mints the surrendered shares to this wallet (the redeemer)`,
   );
-
-  await recordAttestation(context, outcome);
   const serializedOutput = executed
     ? outcome.serializedOutput
     : new Uint8Array(respondOutputWidth(pureCircuits.redeemOutputSchema()));

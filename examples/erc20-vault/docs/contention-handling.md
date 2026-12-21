@@ -74,8 +74,9 @@ The event maps are `bidirectionalDepositMap`, `bidirectionalWithdrawMap`,
 `bidirectionalApproveMap`, `bidirectionalSwapMap`, `bidirectionalSupplyMap`,
 `bidirectionalRedeemMap` and `bidirectionalReplaceNonceMap`. The args maps are
 `withdrawArgsMap`, `approveArgsMap`, `swapArgsMap`, `supplyArgsMap` and
-`redeemArgsMap`, keyed by `inIndex`, and `depositArgsMap` and
-`replaceNonceArgsMap`, keyed by request id.
+`redeemArgsMap`, keyed by `inIndex`, and `depositArgsMap`, keyed by request
+id. A nonce replacement's arguments, the vault's fee settings at a
+21000 gas limit, live in its event alone.
 
 A request's ownership is pinned when it opens. A vault-signed request has no
 request id yet at its start, so it pins `indexOwnershipCommitment(inIndex,
@@ -329,9 +330,9 @@ takes three transactions:
    out and a send handed to the MPC can be replaced: a deposit is refused
    (`Deposit has no vault nonce`), as the caller's account signs it, and so is
    a request that is not sent under the named action or has already settled.
-   It copies the vault's fee settings at a 21000 gas limit into
-   `replaceNonceArgsMap`, builds the transfer of zero to `vaultEvmAddress` with
-   no calldata under the derivation path `"vault"`, stamps it, records it in
+   It builds the transfer of zero to `vaultEvmAddress` with no calldata under
+   the derivation path `"vault"`, at the vault's fee settings and a 21000 gas
+   limit, stamps it, records it in
    `bidirectionalReplaceNonceMap`, notifies the MPC and returns the
    replacement's request id. The counter of `vaultNonces` is untouched.
 2. **Record the attestation.** A plain transfer returns no data, so the

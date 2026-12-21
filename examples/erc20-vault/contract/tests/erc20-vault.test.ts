@@ -1729,6 +1729,31 @@ describe("completeWithdraw settle", () => {
     ).rejects.toThrow(/Output does not match the attestation/);
   });
 
+  it("re-mints on a failure verdict settled with an output that does not decode", async () => {
+    // A bool byte of 0xff does not decode as a VaultResponse.
+    const undecodable = Uint8Array.of(0, 0, 0xff);
+    const { contract, ctx } = await deployInitialisedVault();
+    const { context, requestId } = await openRequest(contract, ctx, Action.withdraw, 1n);
+    const attested = (
+      await contract.circuits.recordAttestation(
+        context,
+        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
+      )
+    ).context;
+
+    const next = (
+      await contract.circuits.completeWithdraw(
+        attested,
+        requestId,
+        undecodable,
+        MINT_NONCE,
+      )
+    ).context;
+
+    expect(shieldedMintsSince(attested, next)).toEqual([[VAULT_TOKEN_MINT_KEY, AMOUNT]]);
+    expect(coinsMinted(attested, next)).toEqual([WITHDRAW_REFUND]);
+  });
+
   it("rejects a complete before the attestation is recorded", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const { context, requestId } = await openRequest(contract, ctx, Action.withdraw, 1n);
@@ -2304,7 +2329,6 @@ describe("replace nonce round-trip", () => {
       inIndex: NO_INDEX,
     });
     expect(vault.lastSeen.lookup(replaced.result)).toBe(EVM_START_HEIGHT);
-    expect(vault.replaceNonceArgsMap.lookup(replaced.result)).toEqual({ gas: REPLACEMENT_GAS });
   });
 
   it("replaces a sent withdrawal's nonce without advancing the vault nonce", async () => {
@@ -2493,7 +2517,6 @@ describe("completeReplaceNonce settle", () => {
       expect(shieldedMintsSince(attested, next)).toEqual([]);
       const state = ledgerOf(next);
       expect(state.bidirectionalReplaceNonceMap.isEmpty()).toBe(true);
-      expect(state.replaceNonceArgsMap.isEmpty()).toBe(true);
       expect(state.attestations.isEmpty()).toBe(true);
       expect(state.sentRequests.member(replaced.result)).toBe(false);
       // The replaced withdrawal stays open until its own attestation settles it.
