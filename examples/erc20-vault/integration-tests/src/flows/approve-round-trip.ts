@@ -17,7 +17,7 @@ import { pollSignatureResponse } from "./poll-signature-response.ts";
 
 /**
  * Run one approval through its six steps against the live stack: the stage's
- * start (queue, flush, send), poll the MPC's signature from the vault's account,
+ * start and send, poll the MPC's signature from the vault's account,
  * broadcast the approve, poll the MPC's attestation, and {@link settleApprove}.
  *
  * Arrange-stage plumbing for specs that need the vault account's allowance but

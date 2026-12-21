@@ -12,7 +12,7 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (188 tests: thirteen e2e specs carrying 127, plus eight offline
+suite (191 tests: sixteen e2e specs carrying 130, plus eight offline
 specs carrying 61). The race spec (`race-e2e`, 10 tests) is not part of
 `yarn test:erc20-vault:e2e` and runs by hand, see the ground rules. The
 pipeline itself (globalSetup steps + flow test
@@ -134,8 +134,11 @@ vault with every circuit).
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
   `admin-replace-nonce-e2e` **12**, then the eight unpinned offline specs
-  (**61**) last. 188 total. `race-e2e` **10** runs last in its own script,
-  after `happy-day-e2e`. The setup
+  (**61**) last. 191 total. `race-e2e` **10** runs last in its own script,
+  after `happy-day-e2e`. The three
+  `arrange-*` specs are what a CI shard runs instead of happy-day or approve.
+  After those in a full run they find the vault initialised and the
+  allowances granted, and skip their round trips. The setup
   pipeline verifies Uniswap and the stataUSDC wrapper are deployed on the fork,
   so a fork missing either fails the run at setup rather than mid-spec.
 - **Wallets are role wallets funded from ROOT at setup.** The setup's

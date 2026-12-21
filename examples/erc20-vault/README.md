@@ -1014,10 +1014,13 @@ Seventeen e2e specs run serially in a pinned order (`FILE_ORDER` in
 [`integration-tests/vitest.config.ts`](integration-tests/vitest.config.ts)).
 `happy-day-e2e` runs first because it initialises the vault, and allows the
 ERC20s, that the later flows build on, and `approve-e2e` runs before the swap and lending specs
-because it grants the allowances they draw on. `yarn test:erc20-vault:e2e`
-runs the first thirteen and leaves out `race-e2e`, which is in no CI job and
-runs only by hand through `yarn test:erc20-vault:e2e:race` (`happy-day-e2e`,
-then the race, about 50 minutes).
+because it grants the allowances they draw on. The three `arrange-*` specs do
+only those prerequisites, through the same flow functions, for a CI shard that
+runs a later spec without happy-day or approve. After them in a full run they
+find the work done and skip. `yarn test:erc20-vault:e2e` runs the first
+sixteen and leaves out `race-e2e`, which is in no CI job and runs only by hand
+through `yarn test:erc20-vault:e2e:race` (`happy-day-e2e`, then the race, about
+50 minutes).
 Each spec but the race is rerun-tolerant against kept contract addresses and prints resume
 ids in banners as it goes, for recovering a run that died mid-flow.
 
@@ -1041,9 +1044,9 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
 | `race-e2e` | 10 | With 40 other withdrawals of the user's left open, the user and bearer wallets each withdraw, and at the start, the send and the attestation they build their transactions side by side against one ledger state. The spec requires both of each pair to land. On a live local node both raced starts and both raced sends land, and the node refuses the second raced `recordAttestation` at pre-dispatch (`ran out of gas budget`), so the spec fails at its attestation race. Pinned last, as its concurrent load is the most likely to strain the local stack. By hand only | none |
 
-`yarn test:erc20-vault:e2e` runs 127 tests across its thirteen specs. The
+`yarn test:erc20-vault:e2e` runs 130 tests across its sixteen specs. The
 eight offline specs (61 tests, no stack needed) are not pinned and run after
-them, so a full run reports 188. The race script runs the 25 tests of
+them, so a full run reports 191. The race script runs the 25 tests of
 `happy-day-e2e` and `race-e2e`. The contract package's simulator tests measure
 the same races without a node:
 [`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays raced
