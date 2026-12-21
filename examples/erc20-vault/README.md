@@ -246,8 +246,13 @@ key in the same vault therefore shows the same path and the same EVM account.
   public on the EVM chain, so accounts funded from one source are linked there
   whatever the keys. Keep each key until its deposit has completed: only the
   identity that started a request can complete it.
-- The vault address is part of the commitment, so the same secret key gives
-  different commitments in different vaults.
+- **One secret key can serve several vaults.** `userCommitment` hashes the
+  secret key with the vault's own contract address, so one key gives a
+  different path, and a different EVM account, in every deployed vault, and
+  an observer cannot tell that two vaults' deposits share a key. The deployer's
+  identity, `deployerCommitment(sk)`, is sealed before the vault has an address
+  and binds none, so a deployer key reused for two vaults shows the same
+  commitment in both: use a new deployer key for each deployment to avoid that.
 
 The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
 `USER_SEED` when it is unset.
