@@ -374,11 +374,13 @@ is:
   land within their gas, and a second start, send or deposit start does not.
 - **On a live local node**, the race spec
   [`race-e2e.test.ts`](../integration-tests/tests/race-e2e.test.ts), with 40
-  withdrawals open, over two runs: both raced starts land, both raced sends
-  land, and the node refuses the second of two raced `recordAttestation`
+  withdrawals open, in one run: both raced starts land, both raced sends land,
+  and the node refuses the second of two raced `recordAttestation`
   transactions at pre-dispatch with `ran out of gas budget`. The spec requires
-  both of each pair to land, so it fails at its attestation race. The
-  simulator's table is therefore no proof of what a node accepts.
+  both of each pair to land, so it fails at its attestation race. The node
+  landed the second start and send the simulator runs out of gas, and refused
+  the second attestation the simulator lands, so the simulator's table is no
+  proof of what a node accepts.
 
 A flow raises a refused transaction as an error, and the caller must build and
 submit it again against the new state.

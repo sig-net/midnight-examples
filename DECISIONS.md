@@ -154,12 +154,14 @@ kept out of CI. What was measured:
 
 - ERC20 simulator ([replay.test.ts](examples/erc20-vault/contract/tests/replay.test.ts), the
   describe `gas declared against the state a transaction was built on`): on an empty vault the
-  second of every raced pair runs out of its declared gas. With 40 other withdrawals open the
-  second start, send, attestation and complete land, and a second deposit start does not.
-- ERC20 on a live local node, with 40 withdrawals open, in two runs: both raced starts land,
+  second of every raced pair runs out of its declared gas but for an attestation above the
+  first's. With 40 other withdrawals open the second attestation, in either order, and the
+  second complete land, and a second start, send or deposit start does not.
+- ERC20 on a live local node, with 40 withdrawals open, in one run: both raced starts land,
   both raced sends land, and the node refuses the second of the two raced `recordAttestation`
-  transactions at pre-dispatch with `ran out of gas budget`. The simulator's table is therefore
-  no proof of what a node accepts. A flow raises a refused transaction as an error, and the
+  transactions at pre-dispatch with `ran out of gas budget`. The node landed the second start
+  and send the simulator runs out of gas, and refused the second attestation the simulator
+  lands, so the simulator's table is no proof of what a node accepts. A flow raises a refused transaction as an error, and the
   caller must build and submit it again against the new state.
 - Tron simulator ([replay.test.ts](examples/tron-vault/contract/tests/replay.test.ts)): every
   replayed pair lands within its declared gas, on an empty vault and with other requests open.

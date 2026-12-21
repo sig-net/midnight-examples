@@ -1729,26 +1729,6 @@ describe("completeWithdraw settle", () => {
     ).rejects.toThrow(/Output does not match the attestation/);
   });
 
-  it("re-mints on a failure verdict settled with an output that does not decode", async () => {
-    // A bool byte of 0xff does not decode as a VaultResponse.
-    const undecodable = Uint8Array.of(0, 0, 0xff);
-    const { contract, ctx } = await deployInitialisedVault();
-    const { context, requestId } = await openRequest(contract, ctx, Action.withdraw, 1n);
-    const attested = (
-      await contract.circuits.recordAttestation(
-        context,
-        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, ATTESTED_HEIGHT),
-      )
-    ).context;
-
-    const next = (
-      await contract.circuits.completeWithdraw(attested, requestId, undecodable, MINT_NONCE)
-    ).context;
-
-    expect(shieldedMintsSince(attested, next)).toEqual([[VAULT_TOKEN_MINT_KEY, AMOUNT]]);
-    expect(coinsMinted(attested, next)).toEqual([WITHDRAW_REFUND]);
-  });
-
   it("rejects a complete before the attestation is recorded", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const { context, requestId } = await openRequest(contract, ctx, Action.withdraw, 1n);

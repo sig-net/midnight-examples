@@ -1054,7 +1054,8 @@ pairs on an empty vault, where the second of every pair runs out of its
 declared gas but for an attestation above the first's, and with 40 other
 withdrawals open, where the second attestation and complete land and a second
 start, send or deposit start does not. What
-a node accepts can differ from the simulator, as `race-e2e` shows. The
+a node accepts differs from the simulator: in `race-e2e` the node landed both
+raced starts and both raced sends and refused the second raced attestation. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
