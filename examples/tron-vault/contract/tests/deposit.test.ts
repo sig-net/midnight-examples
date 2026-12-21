@@ -1,5 +1,6 @@
 import {
   bytesToHex,
+  calculateAttestedOutputHash,
   calculateRequestId,
   decodeSignBidirectionalEventNotificationPayload,
   decodeSignBidirectionalNotification,
@@ -432,7 +433,7 @@ describe("recordAttestation", () => {
         ctx,
         respond(UNKNOWN_REQUEST_ID, OutputKind.executed, OUTPUT_TRUE, TRON_ATTESTED_HEIGHT),
       ),
-    ).rejects.toThrow(/Request not sent/);
+    ).rejects.toThrow(/Request not started/);
   });
 
   it("refuses an attestation of a completed request", async () => {
@@ -454,7 +455,7 @@ describe("recordAttestation", () => {
       )
     ).context;
     await expect(contract.circuits.recordAttestation(completed, attestation)).rejects.toThrow(
-      /Request not sent/,
+      /Request not started/,
     );
   });
 
@@ -481,21 +482,24 @@ describe("recordAttestation", () => {
   // A request started at TRON_START_HEIGHT is numbered with that height.
   it.each([
     {
-      name: "below the request's number as unviable",
+      name: "below the request's number as unviable with the empty output",
       height: TRON_START_HEIGHT - 1n,
       recorded: OutputKind.unviable,
+      output: OUTPUT_EMPTY,
     },
     {
-      name: "at the request's number as unviable",
+      name: "at the request's number as unviable with the empty output",
       height: TRON_START_HEIGHT,
       recorded: OutputKind.unviable,
+      output: OUTPUT_EMPTY,
     },
     {
-      name: "above the request's number as executed",
+      name: "above the request's number as executed with its output",
       height: TRON_START_HEIGHT + 1n,
       recorded: OutputKind.executed,
+      output: OUTPUT_TRUE,
     },
-  ])("records an executed attestation $name", async ({ height, recorded }) => {
+  ])("records an executed attestation $name", async ({ height, recorded, output }) => {
     const { contract, ctx } = await deployListedVault();
     const { context: started, result: requestId } = await contract.circuits.startDeposit(
       ctx,
@@ -510,8 +514,8 @@ describe("recordAttestation", () => {
     expect(ledgerOf(attested).attestations.lookup(requestId)).toEqual({
       blockHeight: height,
       outputKind: recorded,
-      serializedOutputLength: 3n,
-      outputHash: expect.any(Uint8Array) as Uint8Array,
+      serializedOutputLength: BigInt(output.length),
+      outputHash: calculateAttestedOutputHash(output),
     });
   });
 
@@ -560,7 +564,7 @@ describe("recordAttestation", () => {
       blockHeight: TRON_START_HEIGHT,
       outputKind: OutputKind.unviable,
       serializedOutputLength: 0n,
-      outputHash: expect.any(Uint8Array) as Uint8Array,
+      outputHash: calculateAttestedOutputHash(OUTPUT_EMPTY),
     });
   });
 

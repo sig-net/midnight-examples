@@ -7,7 +7,9 @@
 //
 // Contention: every user circuit reads only entries keyed by its own request id and
 // configuration only the deployer changes, and changes lastSeen's counter only through
-// operations its proof does not commit to, so user calls never conflict with each other.
+// operations its proof does not commit to, so no call reads a counter another changes. The
+// second of two transactions built against one ledger state can still be refused for its
+// declared gas.
 //
 // Layout: configuration, the admin circuits (initialisation, fee limits, allowed tokens and
 // fees, the lend pair, the swap router and the approvals), the request machinery every action
@@ -457,18 +459,24 @@ export circuit recordAttestation(respondBidirectionalEvent: RespondBidirectional
     "Invalid attestation signature"
   );
   const requestId = attestation.requestId;
-  assert(lastSeen.member(requestId), "Request not sent");
+  assert(lastSeen.member(requestId), "Request not started");
   assert(!attestations.member(requestId), "Attestation already recorded");
   // An attestation at or below the request's number cannot be of this request's transaction,
-  // which is signed only after its start lands, so it is recorded unviable whatever its kind.
-  attestations.insert(requestId, AttestationRecord {
-    blockHeight: attestation.blockHeight,
-    outputKind: attestation.blockHeight > lastSeen.lookup(requestId)
-      ? attestation.outputKind
-      : OutputKind.unviable,
-    serializedOutputLength: attestation.serializedOutputLength,
-    outputHash: attestation.outputHash,
-  });
+  // which is signed only after its start lands, so it is recorded unviable with the empty output.
+  const stale = attestation.blockHeight <= lastSeen.lookup(requestId);
+  attestations.insert(requestId, stale
+    ? AttestationRecord {
+        blockHeight: attestation.blockHeight,
+        outputKind: OutputKind.unviable,
+        serializedOutputLength: 0,
+        outputHash: calculateAttestedOutputHashV1<0>(default<Bytes<0>>),
+      }
+    : AttestationRecord {
+        blockHeight: attestation.blockHeight,
+        outputKind: attestation.outputKind,
+        serializedOutputLength: attestation.serializedOutputLength,
+        outputHash: attestation.outputHash,
+      });
   lastSeen.raiseTo(attestation.blockHeight);
 }
 
@@ -476,7 +484,7 @@ export circuit recordAttestation(respondBidirectionalEvent: RespondBidirectional
 // ownership, and returns its attestation, for the action's complete circuit, which removes the
 // action's own event and settle view.
 circuit settleRequest(requestId: RequestId): AttestationRecord {
-  assert(requests.member(requestId), "Request not sent");
+  assert(requests.member(requestId), "Request not started");
   assert(attestations.member(requestId), "Attestation not recorded");
   const record = attestations.lookup(requestId);
   assert(
