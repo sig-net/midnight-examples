@@ -24,7 +24,8 @@ import type { VaultContext } from "../vault-context.ts";
  * Send the request started under `inIndex` and return its request id once the id recomputed
  * off chain is an index of the action's event map. The send circuits are permissionless, so
  * when another wallet has sent the request already this one finds it and returns its id
- * without a call. The caller must keep `inIndex` between the start and the send: it is the
+ * without a call, and a call the circuit rejects because another send landed first carries on
+ * in the same way. The caller must keep `inIndex` between the start and the send: it is the
  * only handle on the request until the send gives it an id.
  *
  * The recomputed record carries what the send circuit fixes besides the action's own
@@ -38,8 +39,8 @@ import type { VaultContext } from "../vault-context.ts";
  * @param inIndex - The input index the request was started under.
  * @param send - The action's side of the send.
  * @returns The request id as 64-char lowercase hex.
- * @throws {Error} If the vault holds no request under `inIndex`, the circuit rejects the call,
- *   or the recomputed id does not appear on the ledger.
+ * @throws {Error} If the vault holds no request under `inIndex`, the circuit rejects the call
+ *   while the request is still started, or the recomputed id does not appear on the ledger.
  */
 export async function sendStartedRequest(
   context: VaultContext,
@@ -87,12 +88,25 @@ export async function sendStartedRequest(
 
   let after = before;
   if (before.startedRequests.member(inIndex)) {
-    const sent = await send.call(inIndex);
-    console.log(`${send.action} sent in tx ${sent.public.txId}`);
+    let rejection: { readonly error: unknown } | undefined;
+    try {
+      const sent = await send.call(inIndex);
+      console.log(`${send.action} sent in tx ${sent.public.txId}`);
+    } catch (error) {
+      rejection = { error };
+    }
     after = await readVaultLedger(
       context.providers.publicDataProvider,
       context.vaultContractAddress,
     );
+    if (rejection !== undefined) {
+      if (after.startedRequests.member(inIndex)) {
+        throw rejection.error;
+      }
+      console.log(
+        `another wallet sent the ${send.action} under input index ${String(inIndex)} first`,
+      );
+    }
   } else {
     console.log(`${send.action} under input index ${String(inIndex)} was sent by another wallet`);
   }

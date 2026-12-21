@@ -121,6 +121,29 @@ describe("sendStartedRequest", () => {
     expect(send.call).not.toHaveBeenCalled();
   });
 
+  it("returns the id of a send that lands between the read and the call", async () => {
+    vi.spyOn(vaultContract, "readVaultLedger")
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }))
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: false, events: SENT_EVENT_MAP }));
+    const send = withdrawSend();
+    send.call.mockRejectedValueOnce(new Error("Request not started"));
+
+    await expect(sendStartedRequest(CONTEXT, IN_INDEX, send)).resolves.toBe(SENT_ID_HEX);
+    expect(send.call).toHaveBeenCalledExactlyOnceWith(IN_INDEX);
+  });
+
+  it("throws the rejection of a call while the request is still started", async () => {
+    vi.spyOn(vaultContract, "readVaultLedger")
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }))
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }));
+    const send = withdrawSend();
+    send.call.mockRejectedValueOnce(new Error("transaction refused for its declared gas"));
+
+    await expect(sendStartedRequest(CONTEXT, IN_INDEX, send)).rejects.toThrow(
+      "transaction refused for its declared gas",
+    );
+  });
+
   it("throws when the vault holds no request under the index", async () => {
     vi.spyOn(vaultContract, "readVaultLedger").mockResolvedValueOnce(
       ledgerOf({ held: false, started: false, events: [] }),
