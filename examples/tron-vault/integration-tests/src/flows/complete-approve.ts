@@ -18,17 +18,17 @@ export async function completeApprove(
   outcome: RespondOutcome,
 ): Promise<void> {
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
-  if (!outcome.succeeded) {
+  const recordedKind = await recordAttestation(context, outcome);
+  if (recordedKind !== OutputKind.executed || !outcome.succeeded) {
     console.log(
-      "the MPC attested the Tron approval " +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned an unexpected result" : OutputKind[outcome.event.outputKind]}: ` +
+      "the vault recorded the Tron approval " +
+        `${recordedKind === OutputKind.executed ? "executed, returning an unexpected result" : OutputKind[recordedKind]}: ` +
         "completeApprove closes the request, and the deployer starts another",
     );
   }
-  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,
-    completeOutput(outcome, pureCircuits.vaultOutputSchema()),
+    completeOutput(outcome, recordedKind, pureCircuits.vaultOutputSchema()),
   );
   console.log(`completeApprove settled in tx ${result.public.txId}`);
 }

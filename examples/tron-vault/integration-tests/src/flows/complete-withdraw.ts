@@ -28,40 +28,45 @@ export async function completeWithdraw(
   if (!ledger.lastSeen.member(requestId)) {
     throw new Error(`the vault holds no open request ${requestIdHex(requestId)}`);
   }
-  console.log(describeWithdrawSettlement(outcome, ledger.lastSeen.lookup(requestId)));
-  await recordAttestation(context, outcome);
+  const recordedKind = await recordAttestation(context, outcome);
+  console.log(describeWithdrawSettlement(outcome, recordedKind, ledger.lastSeen.lookup(requestId)));
   const result = await context.vault.callTx.completeWithdraw(
     requestId,
-    completeOutput(outcome, pureCircuits.vaultOutputSchema()),
+    completeOutput(outcome, recordedKind, pureCircuits.vaultOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
   );
   console.log(`completeWithdraw settled in tx ${result.public.txId}`);
 }
 
 /**
- * The line {@link completeWithdraw} logs for `outcome`: an attestation at or below `lastSeen`
- * is stale, and `recordAttestation` records it unviable whatever the MPC signed.
+ * The line {@link completeWithdraw} logs for `outcome` once the vault recorded it as
+ * `recordedKind`, which differs from the kind the MPC signed only for a stale attestation.
  *
  * @param outcome - The attested outcome from `pollAttestation`.
+ * @param recordedKind - The kind the vault recorded for the attestation.
  * @param lastSeen - The number `lastSeen` holds for the request: the highest attested Tron height
  *   when its start landed.
  * @returns The line to log.
  */
-export function describeWithdrawSettlement(outcome: RespondOutcome, lastSeen: bigint): string {
+export function describeWithdrawSettlement(
+  outcome: RespondOutcome,
+  recordedKind: OutputKind,
+  lastSeen: bigint,
+): string {
   const refund = "completeWithdraw refunds the surrendered amount to this wallet";
-  if (outcome.event.blockHeight <= lastSeen) {
+  if (recordedKind !== outcome.event.outputKind) {
     return (
       `the MPC attested at block ${String(outcome.event.blockHeight)}, at or below the ` +
-      `${String(lastSeen)} the vault saw when the request started, so the vault takes it ` +
-      `as unviable: ${refund}`
+      `${String(lastSeen)} the vault saw when the request started, so the vault recorded it ` +
+      `${OutputKind[recordedKind]}: ${refund}`
     );
   }
   if (outcome.succeeded) {
     return "the Tron transfer succeeded: completeWithdraw closes the request";
   }
   const verdict =
-    outcome.event.outputKind === OutputKind.executed
-      ? "returned false from a token other than usdtAddress"
-      : OutputKind[outcome.event.outputKind];
-  return `the MPC attested the Tron transfer ${verdict}: ${refund}`;
+    recordedKind === OutputKind.executed
+      ? "executed, returning false from a token other than usdtAddress"
+      : OutputKind[recordedKind];
+  return `the vault recorded the Tron transfer ${verdict}: ${refund}`;
 }

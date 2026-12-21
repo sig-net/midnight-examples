@@ -24,7 +24,8 @@ export async function completeSupply(
   outcome: RespondOutcome,
 ): Promise<void> {
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
-  if (outcome.event.outputKind === OutputKind.executed) {
+  const recordedKind = await recordAttestation(context, outcome);
+  if (recordedKind === OutputKind.executed) {
     const state = await readVaultLedger(
       context.providers.publicDataProvider,
       context.vaultContractAddress,
@@ -37,14 +38,13 @@ export async function completeSupply(
     );
   } else {
     console.log(
-      `the MPC attested the Tron deposit ${OutputKind[outcome.event.outputKind]}: ` +
+      `the vault recorded the Tron deposit ${OutputKind[recordedKind]}: ` +
         "completeSupply re-mints the surrendered underlying to this wallet",
     );
   }
-  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeSupply(
     outcome.event.requestId,
-    completeOutput(outcome, pureCircuits.supplyOutputSchema()),
+    completeOutput(outcome, recordedKind, pureCircuits.supplyOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
   );
   console.log(`completeSupply settled in tx ${result.public.txId}`);

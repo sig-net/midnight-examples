@@ -32,7 +32,8 @@ export async function completeSwap(context: VaultContext, outcome: RespondOutcom
     throw new Error(`the vault holds no pending swap ${requestIdHex(requestId)}`);
   }
   const view = state.swapSettleViews.lookup(requestId);
-  if (outcome.event.outputKind === OutputKind.executed) {
+  const recordedKind = await recordAttestation(context, outcome);
+  if (recordedKind === OutputKind.executed) {
     const tokenIn = vaultTokenConfig(state, view.tokenIn);
     console.log(
       `the Tron swap executed: completeSwap mints ${String(view.amountOut)} coin units of ` +
@@ -42,15 +43,14 @@ export async function completeSwap(context: VaultContext, outcome: RespondOutcom
     );
   } else {
     console.log(
-      `the MPC attested the Tron swap ${OutputKind[outcome.event.outputKind]}: completeSwap ` +
+      `the vault recorded the Tron swap ${OutputKind[recordedKind]}: completeSwap ` +
         `re-mints ${String(view.amountInMaximum)} coin units of 0x${bytesToHex(view.tokenIn)} ` +
         "to this wallet",
     );
   }
-  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeSwap(
     requestId,
-    completeOutput(outcome, pureCircuits.swapOutputSchema()),
+    completeOutput(outcome, recordedKind, pureCircuits.swapOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
     crypto.getRandomValues(new Uint8Array(32)),
   );

@@ -24,7 +24,8 @@ export async function completeRedeem(
   outcome: RespondOutcome,
 ): Promise<void> {
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
-  if (outcome.event.outputKind === OutputKind.executed) {
+  const recordedKind = await recordAttestation(context, outcome);
+  if (recordedKind === OutputKind.executed) {
     const state = await readVaultLedger(
       context.providers.publicDataProvider,
       context.vaultContractAddress,
@@ -37,14 +38,13 @@ export async function completeRedeem(
     );
   } else {
     console.log(
-      `the MPC attested the Tron redeem ${OutputKind[outcome.event.outputKind]}: ` +
+      `the vault recorded the Tron redeem ${OutputKind[recordedKind]}: ` +
         "completeRedeem re-mints the surrendered shares to this wallet",
     );
   }
-  await recordAttestation(context, outcome);
   const result = await context.vault.callTx.completeRedeem(
     outcome.event.requestId,
-    completeOutput(outcome, pureCircuits.redeemOutputSchema()),
+    completeOutput(outcome, recordedKind, pureCircuits.redeemOutputSchema()),
     crypto.getRandomValues(new Uint8Array(32)),
   );
   console.log(`completeRedeem settled in tx ${result.public.txId}`);

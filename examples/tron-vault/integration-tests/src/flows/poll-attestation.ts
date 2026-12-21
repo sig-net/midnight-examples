@@ -162,16 +162,21 @@ export interface RespondOutcome {
 }
 
 /**
- * The output a complete circuit takes: the attested bytes when the call executed, else zero
- * bytes at the width `schema` serialises to, which the circuit leaves unread under a failure
- * kind.
+ * The output a complete circuit takes: the attested bytes when the vault recorded the call
+ * executed, else zero bytes at the width `schema` serialises to, which the circuit leaves unread
+ * under any other recorded kind.
  *
  * @param outcome - The attested outcome from {@link pollAttestation}.
+ * @param recordedKind - The kind the vault recorded for the attestation.
  * @param schema - The output schema of the request the complete circuit settles.
  * @returns The bytes to pass as the complete circuit's serialized output.
  */
-export function completeOutput(outcome: RespondOutcome, schema: EvmSchemaInput): Uint8Array {
-  return outcome.event.outputKind === OutputKind.executed
+export function completeOutput(
+  outcome: RespondOutcome,
+  recordedKind: OutputKind,
+  schema: EvmSchemaInput,
+): Uint8Array {
+  return recordedKind === OutputKind.executed
     ? outcome.serializedOutput
     : new Uint8Array(respondOutputWidth(schema));
 }

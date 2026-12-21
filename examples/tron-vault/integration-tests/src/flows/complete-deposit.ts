@@ -21,8 +21,9 @@ const NO_RECIPIENT = {
 
 /**
  * Settle a deposit's attested outcome: record its attestation, then call
- * `completeDeposit` as the depositor, which closes the request and, when `outcome.succeeded`,
- * mints the vault coin to `recipient`, or to the caller's wallet when none is given.
+ * `completeDeposit` as the depositor, which closes the request and, when the vault recorded the
+ * transfer executed and `outcome.succeeded`, mints the vault coin to `recipient`, or to the
+ * caller's wallet when none is given.
  *
  * @param context - The flow context, holding the depositor's identity.
  * @param outcome - The attested outcome from `pollAttestation`.
@@ -38,14 +39,14 @@ export async function completeDeposit(
   if (recipient !== undefined) {
     console.log(`recipient:       ${recipient.coinPublicKey}`);
   }
-  if (!outcome.succeeded) {
+  const recordedKind = await recordAttestation(context, outcome);
+  if (recordedKind !== OutputKind.executed || !outcome.succeeded) {
     console.log(
-      "the MPC attested the Tron transfer " +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned false from a token other than usdtAddress" : OutputKind[outcome.event.outputKind]}: ` +
+      "the vault recorded the Tron transfer " +
+        `${recordedKind === OutputKind.executed ? "executed, returning false from a token other than usdtAddress" : OutputKind[recordedKind]}: ` +
         "completeDeposit closes the request and mints nothing",
     );
   }
-  await recordAttestation(context, outcome);
   const result = await submitCallTx(context.providers, {
     ...createCallTxOptions(
       vaultCompiledContract,
@@ -57,7 +58,7 @@ export async function completeDeposit(
         : new Map([[recipient.coinPublicKey, recipient.encryptionPublicKey]]),
       [
         outcome.event.requestId,
-        completeOutput(outcome, pureCircuits.vaultOutputSchema()),
+        completeOutput(outcome, recordedKind, pureCircuits.vaultOutputSchema()),
         crypto.getRandomValues(new Uint8Array(32)),
         recipient === undefined
           ? { is_some: false, value: NO_RECIPIENT }
