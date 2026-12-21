@@ -17,7 +17,7 @@ export interface Allowance {
   readonly spender: string;
 }
 
-/** One approval the vault account runs through the six steps. */
+/** One approval the vault account runs through the seven steps. */
 export interface ApprovalStage {
   /** The approval, as the stage names read. */
   readonly name: string;

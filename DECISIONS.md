@@ -11,9 +11,9 @@ outranks this page wherever the two differ.
 Its counter is the highest foreign block height (EVM or Tron) that `initialise` was given or any
 recorded attestation carried, and each sent request id is numbered with the counter's value
 when it was sent. Beside it, the ERC20 vault tracks its EVM account's nonce in
-`vaultNonces: NumberedSet<Uint<64>>`: each open vault-signed request's inIndex, numbered with
-the nonce it signs at, under a counter that is the account's next nonce. Nothing else is shared
-between requests.
+`vaultNonces: NumberedSet<Uint<64>>`: the inIndex of each open request whose send is apart
+from its start, numbered with the nonce it signs at, under a counter that is the account's
+next nonce. Nothing else is shared between requests.
 
 **Why.** `insert`, `insertWithoutAdvancing` and `raiseTo` change a counter without reading it
 in the circuit, so the ledger applies them to whatever state the transaction lands on. A key's
@@ -40,7 +40,7 @@ attestation is stale against it. `insertWithoutAdvancing` is the operation compa
 0.38.0-rc.1 releases for exactly this: one ledger operation, where an insert followed by a
 decrement would take two.
 
-## Start and send apart for a vault-signed ERC20 action, folded everywhere else
+## Start and send apart for an ERC20 action at a fresh vault nonce, folded everywhere else
 
 **Decision.** In the ERC20 vault a withdraw, swap, supply, redeem and approve run four
 transactions: the start (`vaultNonces.insert(inIndex)` under a caller-chosen inIndex), the
@@ -51,44 +51,43 @@ request at `vaultNonces.lookup(inIndex)`, stamps it and notifies the MPC,
 throughout. Every action of the Tron vault folds the same way, the swap included: start,
 `recordAttestation`, complete, with no send circuit.
 
-**Why.** A vault-signed action signs at a nonce that is fixed only when its start lands, and
-its request id covers that nonce, so the start cannot compute the request id without reading
-the counter. Its send is permissionless, so a started request can always be sent and no nonce
-`vaultNonces` hands out stays unsigned for want of its owner. A deposit knows its nonce when
-the start is proved (the depositor's own), a nonce replacement reads it from the replaced
-request's event, and a Tron transaction carries a reference block and a validity window where
-an EVM transaction carries an account nonce, so none of them needs a value fixed only when a
-transaction lands, and one transaction fewer per action is the gain.
+**Why.** A withdraw, swap, supply, redeem or approve signs at a vault nonce that is fixed only
+when its start lands, and its request id covers that nonce, so the start cannot compute the
+request id without reading the counter. Its send is permissionless, so a started request can
+always be sent and no nonce `vaultNonces` hands out stays unsigned for want of its owner. A
+deposit knows its nonce when the start is proved (the depositor's own), a nonce replacement
+reads it from the replaced request's event, and a Tron transaction carries a reference block
+and a validity window where an EVM transaction carries an account nonce, so none of them needs
+a value fixed only when a transaction lands, and one transaction fewer per action is the gain.
 
-The fold costs proving time. The folded Tron `startSwap` is a circuit of k=17 (69,959 rows). On the proof server `midnightntwrk/proof-server:9.0.2` on a 12-core, 16 GiB
-machine it proved in about 7.4 s, against about 3.8 s for a start of the swap at k=16 and
-1.2 s for a send at k=14 when the two are apart. That cost is accepted, and the proving time is
-open to optimisation.
+The fold costs proving time. The folded Tron `startSwap` is a circuit of k=17 (70,076 rows).
+On the proof server `midnightntwrk/proof-server:9.0.2` on a 12-core, 16 GiB machine it proved
+in about 7.4 s, against about 3.8 s for a start of the swap at k=16 and 1.2 s for a send at
+k=14 when the two are apart. That cost is accepted, and the proving time is open to
+optimisation.
 
 ## A stale attestation is recorded as unviable
 
 **Decision.** `recordAttestation` treats an attestation whose block height is at or below its
 request's number in `lastSeen` as stale, and records it with the kind `unviable`, whatever kind
-it was signed with. The ERC20 vault records it with the empty output (length 0 and the hash of
-`Bytes<0>`). The Tron vault keeps the attestation's own length and hash.
+it was signed with. Both vaults record it with the empty output (length 0 and the hash of
+`Bytes<0>`), the output a failed or unviable outcome attests.
 
 **Why.** A stale attestation cannot be the answer to this request (see the stamp above), so
 the request moved nothing on the foreign chain, and recording it closes the request: its
-complete refunds the requester and removes every key it held. In the ERC20 vault
-`completeReplaceNonce` checks the empty output on an unviable verdict, so a stale attestation
-of an executed replacement kept with its two-byte output would leave that request open for
-good. No Tron complete reads the output on an unviable verdict. One consequence follows: the
-start height given to `initialise` decides which attestations are stale, so it is a value
-funds depend on.
+complete refunds the requester and removes every key it held. The empty output is the one
+every complete accepts on an unviable verdict, whatever the attestation carried. One
+consequence follows: the start height given to `initialise` decides which attestations are
+stale, so it is a value funds depend on.
 
 ## Every key leaves with its request
 
 **Decision.** No entry that maps a request to a nonce or a height outlives its request. The
 circuit that closes a request (`settleRequest`, which every complete calls) removes its keys
 from `lastSeen`, the request map (`sentRequests` in the ERC20 vault, `requests` in the Tron
-vault), `attestations` and, for a vault-signed ERC20 request, `vaultNonces`, and the action's
-complete removes its event and its args or settle view. The two counters stay: one number each
-for the life of the contract.
+vault), `attestations` and, for an ERC20 request with an inIndex, `vaultNonces`, and the
+action's complete removes its event and its args or settle view where it has one. The two
+counters stay: one number each for the life of the contract.
 
 **Why.** Tracking that lives forever grows the ledger with every request ever made. A request
 closes only through its complete, which needs a recorded attestation, and a request whose
@@ -115,14 +114,15 @@ contract checks exactly what was signed, with no reshaping on either side.
 
 ## Two ownership commitments in the ERC20 vault
 
-**Decision.** A vault-signed request pins `indexOwnershipCommitment(inIndex, sk)` at its start,
-and a deposit or a nonce replacement pins `requestOwnershipCommitment(requestId, sk)`. The
-complete proves the first when the sent request carries an inIndex and the second when it does
-not. The Tron vault has one, `ownershipCommitment(requestId, sk)`, as every Tron request knows
-its id at start. Both are kept apart from `userCommitment`.
+**Decision.** A request whose send is apart from its start pins
+`indexOwnershipCommitment(inIndex, sk)` at its start, and a deposit or a nonce replacement pins
+`requestOwnershipCommitment(requestId, sk)`. The complete proves the first when the sent
+request carries an inIndex and the second when it does not. The Tron vault has one,
+`ownershipCommitment(requestId, sk)`, as every Tron request knows its id at start. Both are
+kept apart from `userCommitment`.
 
-**Why.** A vault-signed start cannot know its request id, and a folded request has no inIndex,
-so each kind binds its ownership to the one key it has. Keeping either apart from
+**Why.** A start apart from its send cannot know its request id, and a folded request has no
+inIndex, so each kind binds its ownership to the one key it has. Keeping either apart from
 `userCommitment` means a request's ownership never links to its depositor identity.
 
 ## A fresh deploy, and no recorded addresses
@@ -161,8 +161,9 @@ kept out of CI. What was measured:
   both raced sends land, and the node refuses the second of the two raced `recordAttestation`
   transactions at pre-dispatch with `ran out of gas budget`. The node landed the second start
   and send the simulator runs out of gas, and refused the second attestation the simulator
-  lands, so the simulator's table is no proof of what a node accepts. A flow raises a refused transaction as an error, and the
-  caller must build and submit it again against the new state.
+  lands, so the simulator's table is no proof of what a node accepts. A flow raises a transaction
+  refused for its declared gas as an error, and the caller must build and submit it again
+  against the new state.
 - Tron simulator ([replay.test.ts](examples/tron-vault/contract/tests/replay.test.ts)): every
   replayed pair lands within its declared gas, on an empty vault and with other requests open.
 
