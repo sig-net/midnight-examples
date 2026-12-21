@@ -636,10 +636,16 @@ deployed (`TRON_USDT_ADDRESS`, `TRON_LEND_SHARE_TOKEN`, `TRC20_ADDRESS`,
 `TRON_SUNSWAP_ROUTER`), so that a later run on the same stack reuses the same
 contracts.
 
-The six specs run in a fixed order, one at a time, on the one vault the setup
+The seven specs run in a fixed order, one at a time, on the one vault the setup
 deploys. The happy-day spec runs first and configures that vault. Each spec
 after it deposits the coins it spends and relies only on what the happy-day
-spec leaves on the vault. Within a spec the tests run in source order, each building on the last.
+spec leaves on the vault. Within a spec the tests run in source order, and most
+build on the test before them.
+Three arrange specs, which run right after the happy-day spec and deposit
+nothing, set up that state without the happy-day spec, through the same flows: `arrange-initialise-e2e.test.ts` (the initialise, the listings, the
+lend pair and the router), `arrange-share-approval-e2e.test.ts` and
+`arrange-router-approval-e2e.test.ts` (the vault's two approvals). After the
+happy-day spec they change nothing.
 
 `happy-day-e2e.test.ts`:
 
@@ -672,11 +678,15 @@ spec leaves on the vault. Within a spec the tests run in source order, each buil
   the refunds surrender.
 - A withdraw, a supply and a redeem start under a 10-minute window, burn their
   coins and fees, and the MPC signs each.
+- R4, while that window runs out: a swap whose maximum input the pool cannot
+  fill reverts on the router, is attested failed and re-mints the whole maximum,
+  fee kept.
 - R1 to R3: the withdraw, the supply and the redeem, left unbroadcast past their
   window, are each attested unviable and re-mint the amount, the underlying and
   the shares, fee kept.
-- R4: a swap whose maximum input the pool cannot fill reverts on the router, is
-  attested failed and re-mints the whole maximum, fee kept.
+
+`deposit-refund-e2e.test.ts`:
+
 - R5: a deposit of more than the Tron account holds reverts on Tron, is attested
   failed and mints nothing.
 - R6: a deposit of the plain test TRC-20 left unbroadcast past its window is
@@ -720,16 +730,22 @@ true:
 - Both accepted withdrawals execute, complete and pay the recipient twice.
 
 A spec file runs alone when its path follows the command, and the setup still
-runs first. On a fresh stack that is the happy-day spec. A later spec runs alone
-on a stack where the happy-day spec has passed:
+runs first. On a fresh stack that is the happy-day spec, or a later spec after
+the arrange specs it relies on (each gate shard in
+`.github/workflows/tron-vault-test.yaml` lists them); on a stack where the
+happy-day spec has passed, a later spec runs alone:
 
 ```sh
 yarn test:tron-vault:e2e tests/happy-day-e2e.test.ts
-yarn test:tron-vault:e2e tests/refund-e2e.test.ts
+yarn test:tron-vault:e2e tests/arrange-initialise-e2e.test.ts tests/authorisation-e2e.test.ts
+yarn test:tron-vault:e2e tests/authorisation-e2e.test.ts   # after happy-day passed
 ```
 
-The `tron-vault-test` CI job runs the happy-day spec alone. The whole suite runs
-locally, with `yarn test:tron-vault:e2e`.
+The `tron-vault-test` CI workflow runs every spec on each pull request it
+triggers on, each spec in its own job on a fresh stack, after the arrange specs
+it relies on. The whole
+suite runs locally, with `yarn test:tron-vault:e2e`, and in CI on a manual
+dispatch with `full-suite`.
 
 ### A local vault without the suite
 

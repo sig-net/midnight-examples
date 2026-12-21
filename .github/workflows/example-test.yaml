@@ -168,6 +168,10 @@ jobs:
               || { echo "::error::compose rendered no --fork-url despite SEPOLIA_FORK_RPC_URL being set"; exit 1; }
           fi
           docker compose --profile "$COMPOSE_PROFILE" up -d
+          # The suite's setup starts the fakenet responder, whose image is in no profile above:
+          # pull it now, beside the example setup, instead of inside the suite. A setup that gets
+          # there first pulls it itself.
+          nohup docker compose --profile fakenet pull --quiet fakenet > "$RUNNER_TEMP/fakenet-pull.log" 2>&1 &
       - name: Set up the example (toolchain, install, compile, cached or generated zk keys)
         uses: ./.github/actions/example-setup
         with:

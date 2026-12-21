@@ -79,6 +79,22 @@ jobs:
     with:
       example-dir: tron-vault
       compose-profile: tron
-      gate-shards: '[{"name": "happy-day", "specs": "tests/happy-day-e2e.test.ts"}]'
+      # The PR/push gate: every e2e spec, split into shards that run in parallel, each on its
+      # own stack. happy-day runs in full in its own shard; every other shard arranges only the
+      # part of happy-day's vault its spec relies on, through the same flow functions:
+      # arrange-initialise for the configured vault (initialised, tokens listed, lend pair, swap
+      # router), and an arrange approval for each allowance its spec spends (the share token's
+      # for a supply, the router's for a USDT-like swap). Each spec runs once, in FILE_ORDER
+      # after its prerequisites; the full suite stays opt-in via workflow_dispatch.
+      gate-shards: >-
+        [
+          {"name": "happy-day", "specs": "tests/happy-day-e2e.test.ts"},
+          {"name": "refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-share-approval-e2e.test.ts tests/arrange-router-approval-e2e.test.ts tests/refund-e2e.test.ts"},
+          {"name": "deposit-refund", "specs": "tests/arrange-initialise-e2e.test.ts tests/deposit-refund-e2e.test.ts"},
+          {"name": "authorisation", "specs": "tests/arrange-initialise-e2e.test.ts tests/authorisation-e2e.test.ts"},
+          {"name": "plain-token", "specs": "tests/arrange-initialise-e2e.test.ts tests/plain-token-e2e.test.ts"},
+          {"name": "share-coin", "specs": "tests/arrange-initialise-e2e.test.ts tests/arrange-share-approval-e2e.test.ts tests/share-coin-e2e.test.ts"},
+          {"name": "in-flight", "specs": "tests/arrange-initialise-e2e.test.ts tests/in-flight-e2e.test.ts"}
+        ]
       full-suite: ${{ github.event_name == 'workflow_dispatch' && inputs.full-suite == true }}
       warm-cache-only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
