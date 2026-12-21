@@ -34,13 +34,13 @@ export async function settleWithdraw(
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
 
-  const record = await recordAttestation(context, outcome);
-  const executed = record.outputKind === OutputKind.executed;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
     executed && outcome.succeeded
       ? "EVM transfer succeeded: completeWithdraw closes the request"
       : `the vault recorded the transfer as ` +
-          `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
+          `${executed ? "returned false" : OutputKind[recordedKind]}: ` +
           `completeWithdraw re-mints the surrendered amount to this wallet (the withdrawer)`,
   );
   const serializedOutput = executed

@@ -1742,12 +1742,7 @@ describe("completeWithdraw settle", () => {
     ).context;
 
     const next = (
-      await contract.circuits.completeWithdraw(
-        attested,
-        requestId,
-        undecodable,
-        MINT_NONCE,
-      )
+      await contract.circuits.completeWithdraw(attested, requestId, undecodable, MINT_NONCE)
     ).context;
 
     expect(shieldedMintsSince(attested, next)).toEqual([[VAULT_TOKEN_MINT_KEY, AMOUNT]]);

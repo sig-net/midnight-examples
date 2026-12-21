@@ -498,7 +498,7 @@ export pure circuit replaceNonceOutputSchema(): Bytes<2> {
 }
 
 // Nonce replacement requests (no calldata, 2-byte output schema).
-// Compiled path for MPC notification: [2, 1] (read from managed/erc20-vault/compiler/contract-info.json).
+// Compiled path for MPC notification: [2, 2] (read from managed/erc20-vault/compiler/contract-info.json).
 export ledger bidirectionalReplaceNonceMap: SignBidirectionalEventMapV1<EvmType2TxParams<2, 0, 0>, 2>;
 
 // The vault account nonce a sent request holds, read from its event in the action's
@@ -566,11 +566,11 @@ export circuit startReplaceNonce(requestId: RequestId, action: Action): RequestI
   });
   bidirectionalReplaceNonceMap.insert(replacementRequestId, request);
 
-  // Notify the MPC (bidirectionalReplaceNonceMap's compiled ledger path, [2, 1]).
+  // Notify the MPC (bidirectionalReplaceNonceMap's compiled ledger path, [2, 2]).
   signetSigner.signBidirectional(
     replacementRequestId,
     constructSignBidirectionalEventNotificationV1(
-      kernel.self(), 2 as Uint<8>, [2, 1, 0, 0] as Vector<4, Uint<8>>,
+      kernel.self(), 2 as Uint<8>, [2, 2, 0, 0] as Vector<4, Uint<8>>,
     ),
   );
   return replacementRequestId;

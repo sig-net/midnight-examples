@@ -31,12 +31,12 @@ export async function settleRedeem(context: VaultContext, outcome: RespondOutcom
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
 
-  const record = await recordAttestation(context, outcome);
-  const executed = record.outputKind === OutputKind.executed;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
     executed
       ? `EVM redeem executed: completeRedeem mints ${String(pureCircuits.redeemAssets(outcome.serializedOutput))} of the underlying to this wallet (the redeemer)`
-      : `the vault recorded the redeem as ${OutputKind[record.outputKind]}: ` +
+      : `the vault recorded the redeem as ${OutputKind[recordedKind]}: ` +
           `completeRedeem re-mints the surrendered shares to this wallet (the redeemer)`,
   );
   const serializedOutput = executed

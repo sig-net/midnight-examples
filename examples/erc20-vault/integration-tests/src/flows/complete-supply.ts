@@ -31,12 +31,12 @@ export async function settleSupply(context: VaultContext, outcome: RespondOutcom
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
 
-  const record = await recordAttestation(context, outcome);
-  const executed = record.outputKind === OutputKind.executed;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
     executed
       ? `EVM deposit executed: completeSupply mints ${String(pureCircuits.supplyShares(outcome.serializedOutput))} stataToken shares to this wallet (the supplier)`
-      : `the vault recorded the deposit as ${OutputKind[record.outputKind]}: ` +
+      : `the vault recorded the deposit as ${OutputKind[recordedKind]}: ` +
           `completeSupply re-mints the surrendered underlying to this wallet (the supplier)`,
   );
   const serializedOutput = executed

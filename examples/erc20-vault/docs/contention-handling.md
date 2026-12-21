@@ -369,9 +369,9 @@ is:
 
 - **In the simulator**, the describe "gas declared against the state a
   transaction was built on" of `replay.test.ts`: on an empty vault the second
-  of every raced pair runs out of declared gas. With 40 other withdrawals open
-  the second start, send, attestation and complete land within their gas, and a
-  second deposit start does not.
+  of every raced pair runs out of declared gas but for an attestation above the
+  first's. With 40 other withdrawals open the second attestation and complete
+  land within their gas, and a second start, send or deposit start does not.
 - **On a live local node**, the race spec
   [`race-e2e.test.ts`](../integration-tests/tests/race-e2e.test.ts), with 40
   withdrawals open, over two runs: both raced starts land, both raced sends

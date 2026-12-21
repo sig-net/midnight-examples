@@ -75,25 +75,29 @@ describe("recordAttestation", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns the record the vault already holds, without a call", async () => {
+  it("returns the kind the vault already holds, without a call", async () => {
     vi.spyOn(vaultContract, "readVaultLedger").mockResolvedValueOnce(ledgerHolding(RECORD));
     const call = vi.fn<RecordCall>();
 
-    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toEqual(RECORD);
+    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toBe(
+      OutputKind.unviable,
+    );
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("records the attestation and returns the vault's record of it", async () => {
+  it("records the attestation and returns the kind the vault recorded", async () => {
     vi.spyOn(vaultContract, "readVaultLedger")
       .mockResolvedValueOnce(ledgerHolding(undefined))
       .mockResolvedValueOnce(ledgerHolding(RECORD));
     const call = vi.fn<RecordCall>().mockResolvedValue({ public: { txId: "tx" } });
 
-    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toEqual(RECORD);
+    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toBe(
+      OutputKind.unviable,
+    );
     expect(call).toHaveBeenCalledTimes(1);
   });
 
-  it("carries on with the record when another recorder landed first", async () => {
+  it("carries on with the recorded kind when another recorder landed first", async () => {
     vi.spyOn(vaultContract, "readVaultLedger")
       .mockResolvedValueOnce(ledgerHolding(undefined))
       .mockResolvedValueOnce(ledgerHolding(RECORD));
@@ -101,7 +105,9 @@ describe("recordAttestation", () => {
       .fn<RecordCall>()
       .mockRejectedValue(new Error("failed assert: Attestation already recorded"));
 
-    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toEqual(RECORD);
+    await expect(recordAttestation(contextCalling(call), OUTCOME)).resolves.toBe(
+      OutputKind.unviable,
+    );
   });
 
   it("throws the rejection when the vault holds no attestation after it", async () => {

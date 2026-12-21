@@ -28,13 +28,13 @@ export async function settleApprove(context: VaultContext, outcome: RespondOutco
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
 
-  const record = await recordAttestation(context, outcome);
-  const executed = record.outputKind === OutputKind.executed;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
     executed && outcome.succeeded
       ? "EVM approve succeeded: completeApprove closes the request"
       : `the vault recorded the approve as ` +
-          `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
+          `${executed ? "returned false" : OutputKind[recordedKind]}: ` +
           `completeApprove closes the request, and the allowance is unchanged`,
   );
   const serializedOutput = executed

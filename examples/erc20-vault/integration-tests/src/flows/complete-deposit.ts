@@ -63,12 +63,12 @@ export async function settleDeposit(
   }
 
   const requestIdOnLedger = outcome.event.requestId;
-  const record = await recordAttestation(context, outcome);
-  const executed = record.outputKind === OutputKind.executed;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   if (!(executed && outcome.succeeded)) {
     console.log(
       `the vault recorded the sweep as ` +
-        `${executed ? "returned false" : OutputKind[record.outputKind]}: ` +
+        `${executed ? "returned false" : OutputKind[recordedKind]}: ` +
         `completeDeposit closes the request and mints nothing`,
     );
   }

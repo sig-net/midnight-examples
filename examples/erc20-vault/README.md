@@ -1051,8 +1051,9 @@ them, so a full run reports 191. The race script runs the 25 tests of
 the same races without a node:
 [`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays raced
 pairs on an empty vault, where the second of every pair runs out of its
-declared gas, and with 40 other withdrawals open, where the second start,
-send, attestation and complete land and a second deposit start does not. What
+declared gas but for an attestation above the first's, and with 40 other
+withdrawals open, where the second attestation and complete land and a second
+start, send or deposit start does not. What
 a node accepts can differ from the simulator, as `race-e2e` shows. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it

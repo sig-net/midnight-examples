@@ -82,9 +82,9 @@ export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [2, 3];
 /**
  * Resolved ledger-tree path of `bidirectionalReplaceNonceMap`, which holds the nonce
  * replacement requests, as the compiled `contract-info.json` lists it. Matches the
- * depth 2 + `requestsPath` [2, 1, 0, 0] the `startReplaceNonce` circuit packs.
+ * depth 2 + `requestsPath` [2, 2, 0, 0] the `startReplaceNonce` circuit packs.
  */
-export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [2, 1];
+export const VAULT_REPLACE_NONCE_REQUESTS_PATH: readonly number[] = [2, 2];
 
 /**
  * Resolved ledger-tree path of `bidirectionalSwapMap`, which holds the swap requests,

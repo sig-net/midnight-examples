@@ -67,14 +67,14 @@ export async function settleSwap(
   }
   const { request } = ledger.swapArgsMap.lookup(inIndex.value);
 
-  const record = await recordAttestation(context, outcome);
+  const recordedKind = await recordAttestation(context, outcome);
   const amountIn =
-    record.outputKind === OutputKind.executed
+    recordedKind === OutputKind.executed
       ? pureCircuits.swapAmountIn(outcome.serializedOutput)
       : undefined;
   console.log(
     amountIn === undefined
-      ? `the vault recorded the swap as ${OutputKind[record.outputKind]}: ` +
+      ? `the vault recorded the swap as ${OutputKind[recordedKind]}: ` +
           `completeSwap re-mints the surrendered ${String(request.amountInMaximum)} to this wallet (the swapper)`
       : `the swap spent ${String(amountIn)}: completeSwap mints ${String(request.amountOut)} ` +
           `bought and ${String(request.amountInMaximum - amountIn)} change to this wallet (the swapper)`,
