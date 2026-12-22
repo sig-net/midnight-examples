@@ -159,7 +159,7 @@ export function createResponseReader(
   return new SignetRequestResponseReader({
     requesterContractAddress: context.vaultContractAddress,
     // The requestsPath the vault's notifications pack (erc20-vault.compact).
-    // The vault's 37 ledger fields chunk the state tree, so every path is depth 2.
+    // The vault's 34 ledger fields chunk the state tree, so every path is depth 2.
     requesterRequestsPath: requestsPath,
     responderContractAddress: context.responderContractAddress,
     publicDataProvider: context.providers.publicDataProvider,

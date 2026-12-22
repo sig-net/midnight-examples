@@ -454,9 +454,9 @@ Three vault-specific points:
   `VAULT_APPROVE_REQUESTS_PATH`, `VAULT_REPLACE_NONCE_REQUESTS_PATH`,
   `VAULT_SWAP_REQUESTS_PATH`, `VAULT_SUPPLY_REQUESTS_PATH`,
   `VAULT_REDEEM_REQUESTS_PATH`) so off-chain readers cannot drift from them.
-  The vault has 35 ledger fields, past the 15-field flat limit, so the
-  compiler chunks the state tree: chunk 0 holds fields 0–4, chunk 1 holds
-  fields 5–19, chunk 2 holds fields 20–34, and every path is depth 2. The
+  The vault has 34 ledger fields, past the 15-field flat limit, so the
+  compiler chunks the state tree: chunk 0 holds fields 0–3, chunk 1 holds
+  fields 4–18, chunk 2 holds fields 19–33, and every path is depth 2. The
   deposit map has the path `[2, 5]`, and `startDeposit` packs
   `requestsPathDepth` 2 + `requestsPath` [2, 5, 0, 0] into its notification.
   The compiler records the same paths as each field's "index" in the compiled
@@ -1045,8 +1045,8 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `race-e2e` | 10 | With 40 other withdrawals of the user's left open, the user and bearer wallets each withdraw, and at the start, the send and the attestation they build their transactions side by side against one ledger state. The spec requires both of each pair to land. On a live local node both raced starts and both raced sends land, and the node refuses the second raced `recordAttestation` at pre-dispatch (`ran out of gas budget`), so the spec fails at its attestation race. Pinned last, as its concurrent load is the most likely to strain the local stack. By hand only | none |
 
 `yarn test:erc20-vault:e2e` runs 130 tests across its sixteen specs. The
-eight offline specs (61 tests, no stack needed) are not pinned and run after
-them, so a full run reports 191. The race script runs the 25 tests of
+ten offline specs (72 tests, no stack needed) are not pinned and run after
+them, so a full run reports 202. The race script runs the 25 tests of
 `happy-day-e2e` and `race-e2e`. The contract package's simulator tests measure
 the same races without a node:
 [`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays raced

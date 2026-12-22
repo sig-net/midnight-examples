@@ -39,8 +39,6 @@ export function compactDirectory(env: Record<string, string | undefined>): strin
 
 /**
  * Where the launcher keeps the pinned compiler: `<compact dir>/versions/<version>/<arch>/compactc`.
- * `compact compile --version` prints the release without its `-rc.N` suffix,
- * so this directory is the only place the exact pin is visible.
  *
  * @param env - The environment to read `COMPACT_DIRECTORY` from.
  * @returns The compiler binary's path, or `undefined` when the pinned release is not installed.
