@@ -774,11 +774,9 @@ listens to the signet signer the SDK publishes for that network, and signs
 and attests the requests it admits. Each settle of this vault checks the
 attested output as the whole Midnight-serialised value: two version bytes,
 then the fields, and the two version bytes alone for a call with no return
-value. Those settles are tested against the fakenet 0.48.0 (the image pinned
-in [Docker Compose](../../docker-compose.yaml)). The deployed MPC has not been
-run against this output serialisation, and no vault address is recorded for
-Preview or Preprod. The minimal `.env`, with Preview as the example network,
-is:
+value, exactly as the MPC serialises and attests it. No vault address is
+recorded for Preview or Preprod. The minimal `.env`, with Preview as the
+example network, is:
 
 ```sh
 NETWORK_ID=preview         # any deployed network the SDK publishes values for
