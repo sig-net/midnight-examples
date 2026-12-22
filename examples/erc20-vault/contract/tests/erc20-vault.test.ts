@@ -1531,6 +1531,21 @@ describe("withdraw validation", () => {
 });
 
 describe("sendWithdraw", () => {
+  it("signs with the started nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedFirst = (await startRequest(contract, ctx, Action.approve, 1n)).context;
+    const startedBoth = (await startRequest(contract, startedFirst, Action.withdraw, 2n)).context;
+    expect(ledgerOf(startedBoth).vaultNonces.lookup(2n)).toBe(1n);
+
+    const sent = (await contract.circuits.sendWithdraw(startedBoth, 2n)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalWithdrawMap).values(),
+      "withdraw request",
+    );
+    expect(record.txParams.nonce).toBe(1n);
+  });
+
   it("is permissionless: a stranger sends the withdrawer's request as started", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const started = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
@@ -2011,6 +2026,21 @@ describe("approve validation", () => {
 });
 
 describe("sendApprove", () => {
+  it("signs with the started nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedFirst = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    const startedBoth = (await startRequest(contract, startedFirst, Action.approve, 2n)).context;
+    expect(ledgerOf(startedBoth).vaultNonces.lookup(2n)).toBe(1n);
+
+    const sent = (await contract.circuits.sendApprove(startedBoth, 2n)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalApproveMap).values(),
+      "approve request",
+    );
+    expect(record.txParams.nonce).toBe(1n);
+  });
+
   it("is permissionless: a stranger sends the deployer's approval as started", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const started = (await ROUTER_APPROVAL.start(contract, ctx)).context;
@@ -2985,6 +3015,21 @@ describe("swap validation", () => {
 });
 
 describe("sendSwap", () => {
+  it("signs with the started nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedFirst = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    const startedBoth = (await startRequest(contract, startedFirst, Action.swap, 2n)).context;
+    expect(ledgerOf(startedBoth).vaultNonces.lookup(2n)).toBe(1n);
+
+    const sent = (await contract.circuits.sendSwap(startedBoth, 2n)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalSwapMap).values(),
+      "swap request",
+    );
+    expect(record.txParams.nonce).toBe(1n);
+  });
+
   it("is permissionless: a stranger sends the swapper's request as started", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const started = (await startRequest(contract, ctx, Action.swap, 1n)).context;
@@ -3710,6 +3755,21 @@ describe("supply validation", () => {
 });
 
 describe("sendSupply", () => {
+  it("signs with the started nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedFirst = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    const startedBoth = (await startRequest(contract, startedFirst, Action.supply, 2n)).context;
+    expect(ledgerOf(startedBoth).vaultNonces.lookup(2n)).toBe(1n);
+
+    const sent = (await contract.circuits.sendSupply(startedBoth, 2n)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalSupplyMap).values(),
+      "supply request",
+    );
+    expect(record.txParams.nonce).toBe(1n);
+  });
+
   it("is permissionless: a stranger sends the supplier's request as started", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const started = (await startRequest(contract, ctx, Action.supply, 1n)).context;
@@ -4480,6 +4540,21 @@ describe("redeem validation", () => {
 });
 
 describe("sendRedeem", () => {
+  it("signs with the started nonce", async () => {
+    const { contract, ctx } = await deployInitialisedVault();
+    const startedFirst = (await startRequest(contract, ctx, Action.withdraw, 1n)).context;
+    const startedBoth = (await startRequest(contract, startedFirst, Action.redeem, 2n)).context;
+    expect(ledgerOf(startedBoth).vaultNonces.lookup(2n)).toBe(1n);
+
+    const sent = (await contract.circuits.sendRedeem(startedBoth, 2n)).context;
+
+    const record = first(
+      evmEventIndex(ledgerOf(sent).bidirectionalRedeemMap).values(),
+      "redeem request",
+    );
+    expect(record.txParams.nonce).toBe(1n);
+  });
+
   it("is permissionless: a stranger sends the redeemer's request as started", async () => {
     const { contract, ctx } = await deployInitialisedVault();
     const started = (await startRequest(contract, ctx, Action.redeem, 1n)).context;
