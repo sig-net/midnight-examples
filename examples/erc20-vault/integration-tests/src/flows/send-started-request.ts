@@ -18,6 +18,7 @@ import {
 
 import { logEvmFeeCap } from "../evm-logging.ts";
 import type { VaultMpcRouting } from "../mpc-routing.ts";
+import { readWithinIndexerLag } from "../read-within-indexer-lag.ts";
 import type { VaultContext } from "../vault-context.ts";
 
 /**
@@ -25,8 +26,8 @@ import type { VaultContext } from "../vault-context.ts";
  * off chain is an index of the action's event map. The send circuits are permissionless, so
  * when another wallet has sent the request already this one finds it and returns its id
  * without a call, and a call the circuit rejects because another send landed first carries on
- * in the same way. The caller must keep `inIndex` between the start and the send: it is the
- * only handle on the request until the send gives it an id.
+ * in the same way once the indexer shows that send. The caller must keep `inIndex` between the
+ * start and the send: it is the only handle on the request until the send gives it an id.
  *
  * The recomputed record carries what the send circuit fixes besides the action's own
  * transaction: the vault contract as sender (`kernel.self()` in-circuit), the vault's own
@@ -40,7 +41,8 @@ import type { VaultContext } from "../vault-context.ts";
  * @param send - The action's side of the send.
  * @returns The request id as 64-char lowercase hex.
  * @throws {Error} If the vault holds no request under `inIndex`, the circuit rejects the call
- *   while the request is still started, or the recomputed id does not appear on the ledger.
+ *   and the request is still started after the indexer's lag, or the recomputed id does not
+ *   appear on the ledger.
  */
 export async function sendStartedRequest(
   context: VaultContext,
@@ -95,14 +97,23 @@ export async function sendStartedRequest(
     } catch (error) {
       rejection = { error };
     }
-    after = await readVaultLedger(
-      context.providers.publicDataProvider,
-      context.vaultContractAddress,
-    );
-    if (rejection !== undefined) {
-      if (after.startedRequests.member(inIndex)) {
+    if (rejection === undefined) {
+      after = await readVaultLedger(
+        context.providers.publicDataProvider,
+        context.vaultContractAddress,
+      );
+    } else {
+      const sentByAnother = await readWithinIndexerLag(async () => {
+        const state = await readVaultLedger(
+          context.providers.publicDataProvider,
+          context.vaultContractAddress,
+        );
+        return state.startedRequests.member(inIndex) ? undefined : state;
+      });
+      if (sentByAnother === undefined) {
         throw rejection.error;
       }
+      after = sentByAnother;
       console.log(
         `another wallet sent the ${send.action} under input index ${String(inIndex)} first`,
       );

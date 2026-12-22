@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import { sendStartedRequest, type StartedRequestSend } from "../src/flows/send-started-request.ts";
 import { TRANSFER_RESULT_MPC_ROUTING } from "../src/mpc-routing.ts";
+import { INDEXER_LAG_MS } from "../src/read-within-indexer-lag.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 
 const VAULT_ADDRESS = "ef".repeat(32);
@@ -98,6 +99,7 @@ describe("sendStartedRequest", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -132,16 +134,39 @@ describe("sendStartedRequest", () => {
     expect(send.call).toHaveBeenCalledExactlyOnceWith(IN_INDEX);
   });
 
-  it("throws the rejection of a call while the request is still started", async () => {
+  it("returns the id of a send by another wallet that is seen late by the indexer", async () => {
+    vi.useFakeTimers();
     vi.spyOn(vaultContract, "readVaultLedger")
       .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }))
-      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }));
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }))
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: true, events: [] }))
+      .mockResolvedValueOnce(ledgerOf({ held: true, started: false, events: SENT_EVENT_MAP }));
+    const send = withdrawSend();
+    send.call.mockRejectedValueOnce(new Error("Request not started"));
+
+    const sent = sendStartedRequest(CONTEXT, IN_INDEX, send);
+    await vi.runAllTimersAsync();
+
+    await expect(sent).resolves.toBe(SENT_ID_HEX);
+    expect(vaultContract.readVaultLedger).toHaveBeenCalledTimes(4);
+  });
+
+  it("throws the rejection once the indexer's lag passes with the request still started", async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    vi.spyOn(vaultContract, "readVaultLedger").mockResolvedValue(
+      ledgerOf({ held: true, started: true, events: [] }),
+    );
     const send = withdrawSend();
     send.call.mockRejectedValueOnce(new Error("transaction refused for its declared gas"));
 
-    await expect(sendStartedRequest(CONTEXT, IN_INDEX, send)).rejects.toThrow(
+    const sent = expect(sendStartedRequest(CONTEXT, IN_INDEX, send)).rejects.toThrow(
       "transaction refused for its declared gas",
     );
+    await vi.runAllTimersAsync();
+
+    await sent;
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
 
   it("throws when the vault holds no request under the index", async () => {

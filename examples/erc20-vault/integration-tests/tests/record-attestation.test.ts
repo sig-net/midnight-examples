@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import { recordAttestation } from "../src/flows/record-attestation.ts";
 import type { RespondOutcome } from "../src/flows/respond-output.ts";
+import { INDEXER_LAG_MS } from "../src/read-within-indexer-lag.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 
 const REQUEST_ID = parseRequestIdHex("ab".repeat(32));
@@ -72,6 +73,7 @@ describe("recordAttestation", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -110,16 +112,38 @@ describe("recordAttestation", () => {
     );
   });
 
-  it("throws the rejection when the vault holds no attestation after it", async () => {
+  it("carries on with the recorded kind when another recorder's attestation is seen late by the indexer", async () => {
+    vi.useFakeTimers();
     vi.spyOn(vaultContract, "readVaultLedger")
       .mockResolvedValueOnce(ledgerHolding(undefined))
-      .mockResolvedValueOnce(ledgerHolding(undefined));
+      .mockResolvedValueOnce(ledgerHolding(undefined))
+      .mockResolvedValueOnce(ledgerHolding(undefined))
+      .mockResolvedValueOnce(ledgerHolding(RECORD));
+    const call = vi
+      .fn<RecordCall>()
+      .mockRejectedValue(new Error("failed assert: Attestation already recorded"));
+
+    const recorded = recordAttestation(contextCalling(call), OUTCOME);
+    await vi.runAllTimersAsync();
+
+    await expect(recorded).resolves.toBe(OutputKind.unviable);
+    expect(vaultContract.readVaultLedger).toHaveBeenCalledTimes(4);
+  });
+
+  it("throws the rejection once the indexer's lag passes with no attestation on the vault", async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    vi.spyOn(vaultContract, "readVaultLedger").mockResolvedValue(ledgerHolding(undefined));
     const call = vi
       .fn<RecordCall>()
       .mockRejectedValue(new Error("transaction refused for its declared gas"));
 
-    await expect(recordAttestation(contextCalling(call), OUTCOME)).rejects.toThrow(
+    const recorded = expect(recordAttestation(contextCalling(call), OUTCOME)).rejects.toThrow(
       /transaction refused for its declared gas/,
     );
+    await vi.runAllTimersAsync();
+
+    await recorded;
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
 });

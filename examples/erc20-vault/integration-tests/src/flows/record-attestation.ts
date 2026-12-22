@@ -4,6 +4,7 @@ import {
   readVaultLedger,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 
+import { readWithinIndexerLag } from "../read-within-indexer-lag.ts";
 import type { VaultContext } from "../vault-context.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
@@ -12,7 +13,7 @@ import type { RespondOutcome } from "./respond-output.ts";
  * may call and the caller's wallet pays for, and return the verdict the vault holds. An
  * attestation the vault already holds under the request id is left as it is, so a rerun
  * carries on to the complete, and a call the circuit rejects because another recorder landed
- * first carries on in the same way.
+ * first carries on in the same way once the indexer shows that recorder's attestation.
  *
  * A settle decides from this verdict: the vault records a stale attestation as unviable
  * whatever kind the MPC signed.
@@ -21,7 +22,7 @@ import type { RespondOutcome } from "./respond-output.ts";
  * @param outcome - The attested outcome from `pollRespondBidirectional`.
  * @returns The output kind the vault recorded for the request.
  * @throws {Error} If the circuit rejects the call and the vault holds no attestation for the
- *   request, the vault holds none after the call, or it holds a kind the SDK does not know.
+ *   request within the indexer's lag, the vault holds none after the call, or it holds a kind the SDK does not know.
  */
 export async function recordAttestation(
   context: VaultContext,
@@ -38,7 +39,7 @@ export async function recordAttestation(
     );
     console.log(`attestation recorded in tx ${recorded.public.txId}`);
   } catch (error) {
-    const landed = await heldAttestation(context, outcome);
+    const landed = await readWithinIndexerLag(() => heldAttestation(context, outcome));
     if (landed === undefined) {
       throw error;
     }

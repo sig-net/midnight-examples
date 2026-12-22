@@ -7,10 +7,11 @@ import {
   readVaultLedger,
   type VaultLedgerState,
 } from "@sig-net/midnight-examples-tron-vault-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RespondOutcome } from "../src/flows/poll-attestation.ts";
 import { recordAttestation } from "../src/flows/record-attestation.ts";
+import { INDEXER_LAG_MS } from "../src/read-within-indexer-lag.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 
 vi.mock(import("@sig-net/midnight-examples-tron-vault-contract"), async (importOriginal) => ({
@@ -78,32 +79,66 @@ const CASES: readonly Case[] = [
 ];
 
 describe("recordAttestation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it.each(CASES)("$name", async ({ reads, submitError, submits, returned }) => {
     const { context, submit } = stubbedVault(reads, submitError);
     await expect(recordAttestation(context, OUTCOME)).resolves.toBe(returned);
     expect(submit).toHaveBeenCalledTimes(submits);
   });
 
-  it("throws the refusal when the ledger holds no attestation after it", async () => {
-    const { context, submit } = stubbedVault([undefined, undefined], DECLARED_GAS);
-    await expect(recordAttestation(context, OUTCOME)).rejects.toThrow(DECLARED_GAS);
+  it("returns the kind another recorder landed that is seen late by the indexer", async () => {
+    vi.useFakeTimers();
+    const { context, submit } = stubbedVault(
+      [undefined, undefined, undefined, OutputKind.executed],
+      ALREADY_RECORDED,
+    );
+
+    const recorded = recordAttestation(context, OUTCOME);
+    await vi.runAllTimersAsync();
+
+    await expect(recorded).resolves.toBe(OutputKind.executed);
     expect(submit).toHaveBeenCalledTimes(1);
+    expect(readVaultLedger).toHaveBeenCalledTimes(4);
+  });
+
+  it("throws the refusal once the indexer's lag passes with no attestation on the ledger", async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const { context, submit } = stubbedVault([undefined], DECLARED_GAS);
+
+    const recorded = expect(recordAttestation(context, OUTCOME)).rejects.toThrow(DECLARED_GAS);
+    await vi.runAllTimersAsync();
+
+    await recorded;
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
 });
 
-/** A vault whose ledger reads find `reads` in turn and whose call rejects with `submitError`. */
+/**
+ * A vault whose ledger reads find `reads` in turn, the last of them from then on, and whose
+ * call rejects with `submitError`.
+ */
 function stubbedVault(
   reads: readonly (OutputKind | undefined)[],
   submitError: Error | undefined,
 ): { context: VaultContext; submit: ReturnType<typeof vi.fn> } {
   vi.mocked(readVaultLedger).mockReset();
-  for (const kind of reads) {
-    vi.mocked(readVaultLedger).mockResolvedValueOnce({
+  for (const [position, kind] of reads.entries()) {
+    const ledger = {
       attestations: {
         member: () => kind !== undefined,
         lookup: () => ({ outputKind: kind }),
       },
-    } as unknown as VaultLedgerState);
+    } as unknown as VaultLedgerState;
+    if (position === reads.length - 1) {
+      vi.mocked(readVaultLedger).mockResolvedValue(ledger);
+    } else {
+      vi.mocked(readVaultLedger).mockResolvedValueOnce(ledger);
+    }
   }
   vi.spyOn(console, "log").mockReturnValue(undefined);
   const submit = vi.fn(() =>
