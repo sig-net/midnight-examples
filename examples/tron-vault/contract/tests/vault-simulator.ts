@@ -13,7 +13,6 @@ import {
   type EncodedShieldedCoinInfo,
   type EncodedZswapLocalState,
   rawTokenType,
-  sampleContractAddress,
 } from "@midnightntwrk/compact-runtime-v1";
 import * as ledgerV9 from "@midnightntwrk/ledger-v9";
 import {
@@ -471,12 +470,15 @@ export const bytes = (length: number, fill: number): Uint8Array =>
 
 /** The coin public key every context runs as. */
 export const CPK = "c0".repeat(32);
-/** The address the vault runs at. */
-export const VAULT_ADDRESS = sampleContractAddress();
+/**
+ * The address the vault runs at, fixed because whether a raced call lands within its declared
+ * gas varies with it.
+ */
+export const VAULT_ADDRESS = "5a".repeat(32);
 /** The SunSwap V3 router `setSwapRouter` pins. */
 export const SWAP_ROUTER = bytes(20, 0x5e);
 /** The address the Signet signer runs at. */
-export const SIGNET_ADDRESS = sampleContractAddress();
+export const SIGNET_ADDRESS = "5e".repeat(32);
 
 /** The deployer's secret, which every test calls as unless it names another. */
 export const SECRET_KEY = bytes(32, 7);
