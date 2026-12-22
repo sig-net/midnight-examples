@@ -138,12 +138,12 @@ describe("recordAttestation", () => {
       .fn<RecordCall>()
       .mockRejectedValue(new Error("transaction refused for its declared gas"));
 
-    const recorded = expect(recordAttestation(contextCalling(call), OUTCOME)).rejects.toThrow(
-      /transaction refused for its declared gas/,
-    );
+    const recorded = recordAttestation(contextCalling(call), OUTCOME);
+    const settled = Promise.allSettled([recorded]);
     await vi.runAllTimersAsync();
+    await settled;
 
-    await recorded;
+    await expect(recorded).rejects.toThrow(/transaction refused for its declared gas/);
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
 });

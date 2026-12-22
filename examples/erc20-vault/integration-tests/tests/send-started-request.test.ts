@@ -160,12 +160,12 @@ describe("sendStartedRequest", () => {
     const send = withdrawSend();
     send.call.mockRejectedValueOnce(new Error("transaction refused for its declared gas"));
 
-    const sent = expect(sendStartedRequest(CONTEXT, IN_INDEX, send)).rejects.toThrow(
-      "transaction refused for its declared gas",
-    );
+    const sent = sendStartedRequest(CONTEXT, IN_INDEX, send);
+    const settled = Promise.allSettled([sent]);
     await vi.runAllTimersAsync();
+    await settled;
 
-    await sent;
+    await expect(sent).rejects.toThrow("transaction refused for its declared gas");
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
 

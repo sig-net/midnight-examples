@@ -109,10 +109,12 @@ describe("recordAttestation", () => {
     const startedAt = Date.now();
     const { context, submit } = stubbedVault([undefined], DECLARED_GAS);
 
-    const recorded = expect(recordAttestation(context, OUTCOME)).rejects.toThrow(DECLARED_GAS);
+    const recorded = recordAttestation(context, OUTCOME);
+    const settled = Promise.allSettled([recorded]);
     await vi.runAllTimersAsync();
+    await settled;
 
-    await recorded;
+    await expect(recorded).rejects.toThrow(DECLARED_GAS);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INDEXER_LAG_MS);
   });
