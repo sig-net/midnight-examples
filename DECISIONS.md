@@ -132,8 +132,10 @@ preprod entries of each `vault-addresses.ts` are empty.
 
 **Why.** Both ledger layouts and circuit sets change, and with them the verifier keys, the
 ledger paths and the notification paths the contracts pass to the signer, so a client of this code cannot read a
-vault of another layout. The examples are prereleases, so a redeploy is the whole cost, and an
-address recorded for preview or preprod would name a vault these clients cannot use.
+vault of another layout. The examples are prereleases, so a redeploy is the whole cost. Only
+the fakenet (image 0.48.0) attests the whole-width serialisation: the MPC that serves preview
+and preprod does not, so these contracts run against the local stack only, and an address
+recorded for either network would name a vault these clients cannot use.
 
 ## The race spec runs by hand
 
