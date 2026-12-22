@@ -115,7 +115,7 @@ As illustrated, the flow comprises 7 steps:
     through the signet responder's `respond(...)`.
   - [`poll-signature-response.ts`](../../integration-tests/src/flows/poll-signature-response.ts)
     polls the responder's emitted signature events through the SDK's
-    [`SignetRequestResponseReader`](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.1/packages/signet-midnight/src/signet-request-response-reader.ts),
+    [`SignetRequestResponseReader`](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.2/packages/signet-midnight/src/signet-request-response-reader.ts),
     asking `getSignatureResponseVerdicts` for a post whose signature
     recovers to the expected signer: for a withdrawal, the vault's own
     account, `evmVaultAddress`.
@@ -204,7 +204,7 @@ functions behind the abstract `keyDerivation(...)` notes on the
 [actor map](../../README.md#the-actors), and the diagram above names only
 their inputs, in its footnote. The response key takes no derivation path: the
 MPC derives it for this contract under the
-[`attestation`](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.1/README.md#response-key)
+[`attestation`](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.2/README.md#response-key)
 purpose, which shares no key with a request's, and `recordAttestation`
 verifies the MPC's attestation against it.
 

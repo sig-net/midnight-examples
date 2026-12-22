@@ -44,8 +44,8 @@
     "@midnightntwrk/compact-runtime-v1": "0.23.0",
     "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
     "@midnightntwrk/midnight-js-protocol": "6.0.1-0-pre.51c6c647",
-    "@sig-net/midnight": "0.28.0-rc.1",
-    "@sig-net/midnight-signer": "0.28.0-rc.1"
+    "@sig-net/midnight": "0.28.0-rc.2",
+    "@sig-net/midnight-signer": "0.28.0-rc.2"
   },
   "devDependencies": {
     "@midnightntwrk/ledger-v9": "1.0.2",

@@ -316,8 +316,8 @@ The contract package's dependency list is the minimal integration surface:
   "@midnightntwrk/compact-runtime-v1": "0.23.0",
   "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
   "@midnightntwrk/midnight-js-protocol": "6.0.1-0-pre.51c6c647",
-  "@sig-net/midnight": "0.28.0-rc.1",
-  "@sig-net/midnight-signer": "0.28.0-rc.1"
+  "@sig-net/midnight": "0.28.0-rc.2",
+  "@sig-net/midnight-signer": "0.28.0-rc.2"
 }
 ```
 
@@ -434,7 +434,7 @@ nonce replacement's settle closes the request on every verdict, and verifies
 its attestation at width 2 on an executed verdict and at width 0 on the others.
 
 The mapping from ABI types to Compact types is documented in the protocol
-repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.1/README.md#output-recovery-and-serialisation).
+repository's [Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.2/README.md#output-recovery-and-serialisation).
 The local stack uses the fakenet image pinned in [Docker Compose](../../docker-compose.yaml).
 
 Three vault-specific points:
@@ -1201,7 +1201,7 @@ The vault calls `transfer` and `approve` on the token. Its requests declare a
 decoded value. Some tokens, such as USDT on Ethereum, declare these functions
 with no return value. The return data then does not match the declared schema,
 and the MPC attests a request only when the two match (see
-[Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.1/README.md#output-recovery-and-serialisation)).
+[Output Recovery and Serialisation](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.2/README.md#output-recovery-and-serialisation)).
 So with this vault as written, allow only tokens whose `transfer` and `approve`
 return a `bool`. If the operator allows a token with no return value without
 the handling below, its transfers run on Ethereum but never get an attestation.
