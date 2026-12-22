@@ -135,7 +135,9 @@ describe("two starts of one request conflict, whichever lands first", () => {
 // The ledger charges a write by the shape of the map it changes, so a transaction built
 // before another one changed the same map can need more gas than it declared. Each row proves
 // two deposits' calls of one step on one state and lands the second after the first.
-describe("gas declared against the state a transaction was built on", () => {
+// On a CI runner a row that opens 40 other requests takes 3 to 5 s, against vitest's default
+// timeout of 5 s.
+describe("gas declared against the state a transaction was built on", { timeout: 30_000 }, () => {
   it.each(DECLARED_GAS_CASES)(
     "$step, $vault: the second lands within its declared gas: $withinDeclaredGas",
     async ({ step, vault, withinDeclaredGas }) => {

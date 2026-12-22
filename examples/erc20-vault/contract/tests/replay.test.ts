@@ -154,7 +154,9 @@ describe("two transactions proved against one state both land", () => {
   });
 });
 
-describe("gas declared against the state a transaction was built on", () => {
+// On a CI runner a row that opens 40 other withdrawals takes 3 to 5 s, against vitest's default
+// timeout of 5 s.
+describe("gas declared against the state a transaction was built on", { timeout: 30_000 }, () => {
   it.each([
     { step: Step.Start, state: VaultState.Empty, lands: OUT_OF_GAS },
     { step: Step.DepositStart, state: VaultState.Empty, lands: OUT_OF_GAS },
