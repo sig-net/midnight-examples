@@ -220,6 +220,31 @@ export function groupsOf<T>(items: readonly T[], size: number): T[][] {
 }
 
 /**
+ * Run `run` against `resource`, then close it. When `run` fails, a close failure is logged and
+ * `run`'s error is the one thrown.
+ *
+ * @param resource - What `run` uses, closed once `run` settles.
+ * @param run - The work to do with `resource`.
+ * @throws {Error} Whatever `run` throws, else whatever `resource.close()` throws.
+ */
+export async function runThenClose<R extends { close(): Promise<void> }>(
+  resource: R,
+  run: (resource: R) => Promise<void>,
+): Promise<void> {
+  try {
+    await run(resource);
+  } catch (error) {
+    try {
+      await resource.close();
+    } catch (closeError) {
+      console.error("close failed after an earlier failure:", closeError);
+    }
+    throw error;
+  }
+  await resource.close();
+}
+
+/**
  * Fund the role wallets with at most `limit` wallets open at any moment: the children are
  * inspected a group at a time, root then pays every empty child while it alone is open, and the
  * paid children are brought to fee-ready a group at a time. A group's wallets sync side by side,
@@ -236,14 +261,8 @@ async function ensureWalletsFundedInGroups(
   config: MidnightNodeConfig,
   limit: number,
 ): Promise<void> {
-  const inRegistry = async (run: (wallets: WalletRegistry) => Promise<void>): Promise<void> => {
-    const wallets = new WalletRegistry(config, env);
-    try {
-      await run(wallets);
-    } finally {
-      await wallets.close();
-    }
-  };
+  const inRegistry = (run: (wallets: WalletRegistry) => Promise<void>): Promise<void> =>
+    runThenClose(new WalletRegistry(config, env), run);
 
   const transfers: RoleWallet[] = [];
   for (const group of groupsOf(CHILDREN, limit)) {

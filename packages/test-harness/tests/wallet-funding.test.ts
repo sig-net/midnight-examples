@@ -9,7 +9,12 @@ import * as funding from "@sig-net/midnight-contract-deploy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as pipeline from "../src/wallet-funding.ts";
-import { ensureWalletsFunded, groupsOf, walletSyncConcurrency } from "../src/wallets.ts";
+import {
+  ensureWalletsFunded,
+  groupsOf,
+  runThenClose,
+  walletSyncConcurrency,
+} from "../src/wallets.ts";
 
 const ENV: NodeJS.ProcessEnv = {
   ROOT_SEED: "root",
@@ -190,5 +195,57 @@ describe("NIGHT amount guard", () => {
     );
     expect(opened).not.toHaveBeenCalled();
     expect(sent).not.toHaveBeenCalled();
+  });
+});
+
+describe("runThenClose", () => {
+  const RUN_FAILED = new Error("run failed");
+  const CLOSE_FAILED = new Error("close failed");
+
+  it.each([
+    {
+      name: "run fails and close fails",
+      runError: RUN_FAILED,
+      closeError: CLOSE_FAILED,
+      thrown: RUN_FAILED,
+      logged: [["close failed after an earlier failure:", CLOSE_FAILED]],
+    },
+    {
+      name: "run fails and close succeeds",
+      runError: RUN_FAILED,
+      closeError: undefined,
+      thrown: RUN_FAILED,
+      logged: [],
+    },
+    {
+      name: "run succeeds and close fails",
+      runError: undefined,
+      closeError: CLOSE_FAILED,
+      thrown: CLOSE_FAILED,
+      logged: [],
+    },
+    {
+      name: "run and close succeed",
+      runError: undefined,
+      closeError: undefined,
+      thrown: undefined,
+      logged: [],
+    },
+  ])("closes once when $name", async ({ runError, closeError, thrown, logged }) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const close = vi.fn(() =>
+      closeError === undefined ? Promise.resolve() : Promise.reject(closeError),
+    );
+
+    const settled = await runThenClose({ close }, () =>
+      runError === undefined ? Promise.resolve() : Promise.reject(runError),
+    ).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+    expect(settled).toBe(thrown);
+    expect(close).toHaveBeenCalledOnce();
+    expect(error.mock.calls).toEqual(logged);
   });
 });
