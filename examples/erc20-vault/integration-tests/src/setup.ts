@@ -58,6 +58,7 @@ import { uniswapAvailable } from "./evm-swap.ts";
 import { dealForkEvmAccounts, SEPOLIA_EURC, SEPOLIA_USDC } from "./fork-funding.ts";
 import { assertDebugTraceAvailable } from "./observed-execution.ts";
 import { OutputSource, parseOutputSource } from "./output-source.ts";
+import { ResumeVariable } from "./resume-variable.ts";
 import { resolveUserIdentity } from "./vault-identity.ts";
 
 /**
@@ -427,7 +428,10 @@ const STEPS: readonly SetupStep[] = [
       await assertEnvironment(env);
     },
   ],
-  ["setup: bound the signet event scans at the Midnight tip", ensureSignetEventsFromBlock],
+  [
+    "setup: bound the signet event scans at the Midnight tip",
+    (env) => ensureSignetEventsFromBlock(env, Object.values(ResumeVariable)),
+  ],
   ["setup: resolve/generate wallet seeds (root + deployer/user/mpc responder)", ensureWalletSeeds],
   ["setup: inspect role wallets and fund empty wallets", ensureWalletsFunded],
   ["setup: resolve EVM chain id from EVM_RPC_URL", resolveEvmChain],

@@ -42,6 +42,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits, type Transaction } from "ethers";
@@ -58,6 +59,7 @@ import {
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -238,7 +240,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         } else {
           ({ requestId } = await runDepositRoundTrip(session, {
             amount: needed,
-            reuseRequestId: env.BEARER_TRANSFER_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+            reuseRequestId: resumedRequestId(env, ResumeVariable.BearerTransferDeposit),
           }));
 
           banner([
@@ -391,8 +393,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "new owner: wallet B burns the transferred vault tokens in a withdraw",
       async () => {
-        if (env.BEARER_TRANSFER_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.BEARER_TRANSFER_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.BearerTransferWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
             `BEARER_TRANSFER_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,

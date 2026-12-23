@@ -30,6 +30,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { ethers, formatEther, type Transaction } from "ethers";
@@ -45,6 +46,7 @@ import {
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startApproveRouter, startApproveStata } from "../src/flows/start-approve.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 
@@ -87,7 +89,7 @@ interface ApprovalStage {
   /** The approval, as the stage names read. */
   readonly name: string;
   /** The env variable that resumes this approval's open request. */
-  readonly resumeVariable: string;
+  readonly resumeVariable: ResumeVariable;
   /** Start, flush and send the approval, returning its request id. */
   readonly start: (context: VaultContext) => Promise<RequestIdHex>;
   /** The allowance the approval grants, from the suite's ERC20 and the ledger's pins. */
@@ -97,7 +99,7 @@ interface ApprovalStage {
 const APPROVAL_STAGES: readonly ApprovalStage[] = [
   {
     name: "router approval",
-    resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
+    resumeVariable: ResumeVariable.ApproveRouter,
     start: (context) => startApproveRouter(context, { erc20Address: context.erc20Address }),
     allowance: (context, state) => ({
       token: context.erc20Address,
@@ -106,7 +108,7 @@ const APPROVAL_STAGES: readonly ApprovalStage[] = [
   },
   {
     name: "stata approval",
-    resumeVariable: "APPROVE_STATA_REQUEST_ID",
+    resumeVariable: ResumeVariable.ApproveStata,
     start: (context) => startApproveStata(context),
     allowance: (_context, state) => ({
       token: `0x${bytesToHex(state.stataUnderlying)}`,
@@ -188,9 +190,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       it(
         `start: the deployer queues the ${name}, a flush assigns its vault nonce, and it is sent`,
         async () => {
-          const resumeId = env[resumeVariable];
-          if (resumeId) {
-            requestId = resumeId as RequestIdHex;
+          const resumeId = resumedRequestId(env, resumeVariable);
+          if (resumeId !== undefined) {
+            requestId = resumeId;
             logSkip(name, `${resumeVariable} present, resuming request '${requestId}'`);
             return;
           }

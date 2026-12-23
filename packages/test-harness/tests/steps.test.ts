@@ -278,6 +278,7 @@ describe("ensureSignetEventsFromBlock", () => {
     NETWORK_ID: "undeployed",
     MIDNIGHT_NODE_INDEXER_URL: INDEXER_URL,
   };
+  const RESUME_VARIABLES = ["DEPOSIT_REQUEST_ID", "SWAP_REQUEST_ID"];
   const TIP_ANSWER = JSON.stringify({ data: { block: { height: 4000, hash: "ab".repeat(32) } } });
 
   afterEach(() => {
@@ -332,19 +333,28 @@ describe("ensureSignetEventsFromBlock", () => {
       logs: "MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK is set (123)",
     },
     {
-      name: "leaves it unset and names the variable when a request is resumed",
-      env: { ...BASE_ENV, DEPOSIT_REQUEST_ID: "0x01", SWAP_E2E_SWAP_REQUEST_ID: "0x02" },
+      name: "leaves it unset and names the variables when requests are resumed",
+      env: { ...BASE_ENV, SWAP_REQUEST_ID: "0x02", DEPOSIT_REQUEST_ID: "0x01" },
       indexerAnswer: TIP_ANSWER,
       expected: undefined,
       readsTip: false,
       logs:
-        "DEPOSIT_REQUEST_ID, SWAP_E2E_SWAP_REQUEST_ID resumes a request of an earlier run, whose" +
-        " events may sit below the tip, so the scans start at the first event. Set" +
-        " MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK to a block",
+        "RESUMING DEPOSIT_REQUEST_ID, SWAP_REQUEST_ID: the signet event scans start at the first" +
+        " event\nA resumed request's events may sit below the Midnight tip, so the scans are" +
+        " unbounded.\nSet MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK to a block at or before the oldest" +
+        " resumed\nrequest's to make them fast.",
     },
     {
       name: "ignores a blank resume variable",
       env: { ...BASE_ENV, DEPOSIT_REQUEST_ID: " " },
+      indexerAnswer: TIP_ANSWER,
+      expected: "4000",
+      readsTip: true,
+      logs: "read MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK=4000",
+    },
+    {
+      name: "ignores a request id variable the example does not resume from",
+      env: { ...BASE_ENV, SWAP_E2E_SWAP_REQUEST_ID: "0x03" },
       indexerAnswer: TIP_ANSWER,
       expected: "4000",
       readsTip: true,
@@ -366,7 +376,7 @@ describe("ensureSignetEventsFromBlock", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const accumulator: NodeJS.ProcessEnv = { ...env };
 
-    await ensureSignetEventsFromBlock(accumulator);
+    await ensureSignetEventsFromBlock(accumulator, RESUME_VARIABLES);
 
     expect(accumulator.MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK).toBe(expected);
     expect(fetchStub.mock.calls.map(([url]) => url)).toEqual(readsTip ? [INDEXER_URL] : []);
@@ -376,7 +386,10 @@ describe("ensureSignetEventsFromBlock", () => {
   it("refuses an explicit value that is not a block height", async () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>());
     await expect(
-      ensureSignetEventsFromBlock({ ...BASE_ENV, MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "ten" }),
+      ensureSignetEventsFromBlock(
+        { ...BASE_ENV, MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "ten" },
+        RESUME_VARIABLES,
+      ),
     ).rejects.toThrow("MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK must be a non-negative integer");
   });
 });

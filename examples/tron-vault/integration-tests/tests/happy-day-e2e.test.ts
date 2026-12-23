@@ -15,7 +15,7 @@ import {
   TronExecutionResult,
 } from "@sig-net/midnight";
 import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
-import { banner, logSkip } from "@sig-net/midnight-examples-test-harness";
+import { banner, logSkip, resumedRequestId } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
   ApproveSpender,
@@ -70,6 +70,7 @@ import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import { getTrc20Allowance, getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
@@ -257,8 +258,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
     "startDeposit + sendDeposit record the request under the user's derivation path",
     async () => {
       // A request id given in the environment resumes a prior run's deposit at its next stage.
-      if (env.DEPOSIT_REQUEST_ID) {
-        requestId = env.DEPOSIT_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.Deposit);
+      if (resumed !== undefined) {
+        requestId = resumed;
         logSkip("deposit", `DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
         return;
       }

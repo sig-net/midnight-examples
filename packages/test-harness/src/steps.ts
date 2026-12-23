@@ -35,7 +35,12 @@ import {
 } from "@sig-net/midnight-contract-deploy";
 import { getEvmChainId, parseDotEnv, REPO_ROOT } from "@sig-net/midnight-examples-lib";
 
-import { requireEnv, SIGNET_EVENTS_FROM_BLOCK_ENV_VAR, signetEventsFromBlock } from "./e2e-env.ts";
+import {
+  optionalEnv,
+  requireEnv,
+  SIGNET_EVENTS_FROM_BLOCK_ENV_VAR,
+  signetEventsFromBlock,
+} from "./e2e-env.ts";
 import { appendRepoDotEnv, persistToDotEnv } from "./env-file.ts";
 import { runCommand, runRootScript } from "./exec.ts";
 import { deriveMpcKeys, generateMpcRootKey } from "./mpc-keys.ts";
@@ -79,46 +84,36 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 /**
- * The env variables that resume a request of an earlier run, which every spec names
- * `<FLOW>_REQUEST_ID`.
- *
- * @param env - The suite's env accumulator.
- * @returns The names of the non-blank resume variables, sorted.
- */
-function resumedRequestVariables(env: NodeJS.ProcessEnv): string[] {
-  return Object.entries(env)
-    .filter(([name, value]) => name.endsWith("_REQUEST_ID") && value?.trim())
-    .map(([name]) => name)
-    .sort();
-}
-
-/**
  * Set `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` to the Midnight tip the indexer reports, read before the
  * suite submits its first request: a request's notification and responses are emitted after it,
  * so none of this run's events sit below that block, and the scans skip the history before it.
- * An explicit value is kept. A run that resumes an earlier run's request (a `*_REQUEST_ID` is
- * set) leaves it unset, so the scans start at the first event, because that request's events
- * may sit below the tip.
+ * An explicit value is kept. A run that resumes an earlier run's request (one of
+ * `resumeVariables` is set, by {@link optionalEnv}'s rule) leaves it unset, so the scans start at
+ * the first event, because that request's events may sit below the tip.
  *
  * @param env - The suite's env accumulator, whose `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` this sets.
+ * @param resumeVariables - Every variable the example's specs resume a request from.
  * @throws {Error} If a set `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` is not a non-negative integer, or
  *   the indexer cannot be read.
  */
-export async function ensureSignetEventsFromBlock(env: NodeJS.ProcessEnv): Promise<void> {
+export async function ensureSignetEventsFromBlock(
+  env: NodeJS.ProcessEnv,
+  resumeVariables: readonly string[],
+): Promise<void> {
   const step = "bound the signet event scans at the Midnight tip";
   const preset = signetEventsFromBlock(env);
   if (preset !== undefined) {
     logSkip(step, `${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR} is set (${String(preset)})`);
     return;
   }
-  const resumed = resumedRequestVariables(env);
+  const resumed = resumeVariables.filter((name) => optionalEnv(env, name) !== undefined).sort();
   if (resumed.length > 0) {
-    logSkip(
-      step,
-      `${resumed.join(", ")} resumes a request of an earlier run, whose events may sit below the tip,` +
-        ` so the scans start at the first event. Set ${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR} to a block` +
-        " at or before the oldest resumed request's to make them fast",
-    );
+    banner([
+      `RESUMING ${resumed.join(", ")}: the signet event scans start at the first event`,
+      "A resumed request's events may sit below the Midnight tip, so the scans are unbounded.",
+      `Set ${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR} to a block at or before the oldest resumed`,
+      "request's to make them fast.",
+    ]);
     return;
   }
   const tip = await indexerWalletCacheChain(getMidnightNodeConfig(env).indexerUrl).readBlock();

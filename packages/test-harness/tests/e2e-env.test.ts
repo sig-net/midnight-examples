@@ -1,6 +1,38 @@
 import { describe, expect, it } from "vitest";
 
-import { signetEventsFromBlock } from "../src/e2e-env.ts";
+import { optionalEnv, resumedRequestId, signetEventsFromBlock } from "../src/e2e-env.ts";
+
+describe("optionalEnv", () => {
+  it.each([
+    { raw: undefined, expected: undefined },
+    { raw: "", expected: undefined },
+    { raw: "   ", expected: undefined },
+    { raw: "value", expected: "value" },
+    { raw: " value ", expected: "value" },
+  ])("reads $raw as $expected", ({ raw, expected }) => {
+    expect(optionalEnv({ NAME: raw }, "NAME")).toBe(expected);
+  });
+});
+
+describe("resumedRequestId", () => {
+  const ID = "ab".repeat(32);
+
+  it.each([
+    { raw: undefined, expected: undefined },
+    { raw: "", expected: undefined },
+    { raw: " ", expected: undefined },
+    { raw: ID, expected: ID },
+    { raw: ` 0x${"AB".repeat(32)} `, expected: ID },
+  ])("reads $raw as $expected", ({ raw, expected }) => {
+    expect(resumedRequestId({ DEPOSIT_REQUEST_ID: raw }, "DEPOSIT_REQUEST_ID")).toBe(expected);
+  });
+
+  it.each([{ raw: "0x01" }, { raw: "zz".repeat(32) }])("refuses $raw", ({ raw }) => {
+    expect(() => resumedRequestId({ DEPOSIT_REQUEST_ID: raw }, "DEPOSIT_REQUEST_ID")).toThrow(
+      "not a 32-byte request id in hex",
+    );
+  });
+});
 
 describe("signetEventsFromBlock", () => {
   it.each([

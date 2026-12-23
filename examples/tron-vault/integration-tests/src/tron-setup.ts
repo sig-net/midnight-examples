@@ -269,8 +269,8 @@ const DEFAULT_TRX_FLOOR = 2_000_000_000n;
  * @throws {Error} If `TRON_TRX_FLOOR` is set to anything but a positive integer.
  */
 export function tronTrxFloor(env: NodeJS.ProcessEnv): bigint {
-  const raw = optionalEnv(env, "TRON_TRX_FLOOR")?.trim();
-  if (raw === undefined || raw === "") return DEFAULT_TRX_FLOOR;
+  const raw = optionalEnv(env, "TRON_TRX_FLOOR");
+  if (raw === undefined) return DEFAULT_TRX_FLOOR;
   if (!/^[1-9]\d*$/.test(raw)) {
     throw new Error(`TRON_TRX_FLOOR must be a positive integer of sun, got "${raw}"`);
   }

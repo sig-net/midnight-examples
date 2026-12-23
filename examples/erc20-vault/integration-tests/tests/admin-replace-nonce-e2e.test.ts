@@ -33,6 +33,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
@@ -59,6 +60,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startReplaceNonce } from "../src/flows/start-replace-nonce.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -197,7 +199,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const funded = DEPOSIT_AMOUNT + withdrawFee;
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
-          reuseRequestId: env.REPLACE_NONCE_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.ReplaceNonceDeposit),
         });
 
         banner([
@@ -219,8 +221,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "withdraw: burn shielded vault tokens for a transfer that will never be broadcast",
       async () => {
-        if (env.REPLACE_NONCE_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.REPLACE_NONCE_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ReplaceNonceWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
             `REPLACE_NONCE_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
@@ -291,8 +294,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       "startReplaceNonce: the vault account is stuck at the withdrawal's nonce, and the deployer replaces it",
       async () => {
         expect(withdrawNonce).toBeDefined();
-        if (env.REPLACE_NONCE_REPLACEMENT_REQUEST_ID) {
-          replacementRequestId = env.REPLACE_NONCE_REPLACEMENT_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ReplaceNonceReplacement);
+        if (resumed !== undefined) {
+          replacementRequestId = resumed;
           logSkip(
             "startReplaceNonce",
             `REPLACE_NONCE_REPLACEMENT_REQUEST_ID present, resuming replacement '${replacementRequestId}'`,

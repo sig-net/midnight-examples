@@ -39,6 +39,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
@@ -57,6 +58,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
@@ -131,7 +133,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         expect(userEth, `fund ${userAddress} with >= 0.01 ETH on EVM`).toBeGreaterThanOrEqual(
           parseEther("0.01"),
         );
-        const required = env.SUPPLY_DEPOSIT_REQUEST_ID === undefined ? SUPPLY_AMOUNT : 0n;
+        const required =
+          resumedRequestId(env, ResumeVariable.SupplyDeposit) === undefined ? SUPPLY_AMOUNT : 0n;
         const { balance, decimals } = await getErc20Balance(rpcUrl, underlying, userAddress);
         console.log(
           `${userAddress}: ${fundingSummary(balance, required, decimals, underlying)} (supplied amount)`,
@@ -182,7 +185,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
           erc20Address: underlying,
-          reuseRequestId: env.SUPPLY_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.SupplyDeposit),
         });
 
         banner([
@@ -203,8 +206,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "supply: burn the shielded underlying, a flush assigns the vault nonce, and the supply is sent",
       async () => {
-        if (env.SUPPLY_REQUEST_ID) {
-          supplyRequestId = env.SUPPLY_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.Supply);
+        if (resumed !== undefined) {
+          supplyRequestId = resumed;
           logSkip("supply", `SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`);
           return;
         }
@@ -366,8 +370,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "redeem: burn the shielded shares the supply minted, a flush assigns the vault nonce, and the redeem is sent",
       async () => {
-        if (env.REDEEM_REQUEST_ID) {
-          redeemRequestId = env.REDEEM_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.Redeem);
+        if (resumed !== undefined) {
+          redeemRequestId = resumed;
           logSkip("redeem", `REDEEM_REQUEST_ID present, resuming redeem '${redeemRequestId}'`);
           return;
         }

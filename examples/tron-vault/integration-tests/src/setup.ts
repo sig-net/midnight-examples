@@ -35,6 +35,7 @@ import {
 import { deployVault } from "@sig-net/midnight-examples-tron-vault-deploy";
 import type { TestProject } from "vitest/node";
 
+import { ResumeVariable } from "./resume-variable.ts";
 import {
   defaultTronRpcUrl,
   ensurePlainTestTrc20,
@@ -168,7 +169,10 @@ const STEPS: readonly SetupStep[] = [
       await assertEnvironment(env);
     },
   ],
-  ["setup: bound the signet event scans at the Midnight tip", ensureSignetEventsFromBlock],
+  [
+    "setup: bound the signet event scans at the Midnight tip",
+    (env) => ensureSignetEventsFromBlock(env, Object.values(ResumeVariable)),
+  ],
   ["setup: resolve/generate wallet seeds (root + deployer/user/mpc responder)", ensureWalletSeeds],
   ["setup: inspect role wallets and fund empty wallets", ensureWalletsFunded],
   ["setup: check/derive MPC root key", ensureMpcRootKey],

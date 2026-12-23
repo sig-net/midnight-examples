@@ -31,6 +31,7 @@ import {
   getTransactionNonce,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatUnits, parseEther, parseUnits, type Transaction } from "ethers";
@@ -48,6 +49,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startDeposit } from "../src/flows/start-deposit.ts";
 import { flushUntil } from "../src/flows/vault-queue.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { sleepUnlessAborted } from "../src/sleep-unless-aborted.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { createVaultSession } from "../src/vault-session.ts";
@@ -229,8 +231,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "startDeposit beside a second flusher: the user's start, flush and send succeed while both wallets flush the request",
       async () => {
-        if (env.CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID) {
-          depositRequestId = env.CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ConcurrentFlushDeposit);
+        if (resumed !== undefined) {
+          depositRequestId = resumed;
           logSkip(
             "startDeposit",
             `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID present, resuming deposit '${depositRequestId}'`,
@@ -355,8 +358,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "canary: a lone deposit start from the user wallet succeeds after the race",
       async () => {
-        if (env.CONCURRENT_FLUSH_CANARY_REQUEST_ID) {
-          canaryRequestId = env.CONCURRENT_FLUSH_CANARY_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ConcurrentFlushCanary);
+        if (resumed !== undefined) {
+          canaryRequestId = resumed;
           logSkip(
             "canary startDeposit",
             `CONCURRENT_FLUSH_CANARY_REQUEST_ID present, resuming deposit '${canaryRequestId}'`,

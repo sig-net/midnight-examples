@@ -37,6 +37,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits, type Transaction } from "ethers";
@@ -54,6 +55,7 @@ import {
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -175,7 +177,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const funded = DEPOSIT_AMOUNT + withdrawFee;
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
-          reuseRequestId: env.FAILURE_REFUND_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.FailureRefundDeposit),
         });
 
         banner([
@@ -221,8 +223,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     it(
       "withdraw: burn shielded vault tokens for a transfer the vault cannot pay",
       async () => {
-        if (env.FAILURE_REFUND_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.FAILURE_REFUND_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.FailureRefundWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
             `FAILURE_REFUND_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,

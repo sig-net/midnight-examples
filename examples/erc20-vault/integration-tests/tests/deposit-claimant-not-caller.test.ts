@@ -24,7 +24,7 @@
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/) — in-process, never a subprocess.
-import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
+import { requestIdBytes } from "@sig-net/midnight";
 import {
   deriveAccountKeys,
   getMidnightNodeConfig,
@@ -37,6 +37,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits } from "ethers";
@@ -48,6 +49,7 @@ import { drainVaultErc20 } from "../src/fakenet-vault-account.ts";
 import type { ShieldedTokenRecipient } from "../src/flows/complete-deposit.ts";
 import { runDepositRoundTrip } from "../src/flows/deposit-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
 
@@ -211,8 +213,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       async () => {
         const { requestId, claimed } = await runDepositRoundTrip(session, {
           amount: DEPOSIT_AMOUNT,
-          reuseRequestId: env.DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID as
-            RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.DepositClaimantNotCallerDeposit),
           claimRecipient: recipientKeys(),
         });
         claimExecuted = claimed;

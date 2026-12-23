@@ -30,6 +30,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
@@ -48,6 +49,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { SEPOLIA_EURC } from "../src/fork-funding.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -104,9 +106,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
         parseEther("0.01"),
       );
       // A resumed deposit already swept its ERC20, so nothing is required then.
-      const required = env.SWAP_E2E_DEPOSIT_REQUEST_ID
-        ? 0n
-        : await swapQuotedCap(rpcUrl, erc20Address, SEPOLIA_EURC);
+      const required =
+        resumedRequestId(env, ResumeVariable.SwapE2eDeposit) !== undefined
+          ? 0n
+          : await swapQuotedCap(rpcUrl, erc20Address, SEPOLIA_EURC);
       const { balance, decimals } = await getErc20Balance(rpcUrl, erc20Address, userAddress);
       console.log(
         `${userAddress}: ${fundingSummary(balance, required, decimals, erc20Address)} (quoted deposit)`,
@@ -167,7 +170,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
         .swap;
       const { requestId } = await runDepositRoundTrip(session, {
         amount: amountInMaximum + swapFee,
-        reuseRequestId: env.SWAP_E2E_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+        reuseRequestId: resumedRequestId(env, ResumeVariable.SwapE2eDeposit),
       });
 
       banner([
@@ -188,8 +191,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
   it(
     "startSwap: burn the shielded USDC cap for an exact EURC buy",
     async () => {
-      if (env.SWAP_E2E_SWAP_REQUEST_ID) {
-        swapRequestId = env.SWAP_E2E_SWAP_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.SwapE2eSwap);
+      if (resumed !== undefined) {
+        swapRequestId = resumed;
         logSkip("swap", `SWAP_E2E_SWAP_REQUEST_ID present, resuming swap '${swapRequestId}'`);
         return;
       }
