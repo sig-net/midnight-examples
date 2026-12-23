@@ -199,7 +199,7 @@ export function walletSyncConcurrency(env: NodeJS.ProcessEnv): number | undefine
   const raw = env[WALLET_SYNC_CONCURRENCY_ENV_VAR]?.trim();
   if (!raw) return undefined;
   if (!/^[1-9]\d*$/.test(raw)) {
-    throw new Error(`${WALLET_SYNC_CONCURRENCY_ENV_VAR} must be a positive integer; got "${raw}".`);
+    throw new Error(`${WALLET_SYNC_CONCURRENCY_ENV_VAR} must be a positive integer, got "${raw}".`);
   }
   return Number(raw);
 }
