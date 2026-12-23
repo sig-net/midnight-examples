@@ -31,8 +31,8 @@ import type { ProofServerObserver } from "@sig-net/midnight-examples-lib";
 import {
   optionalEnv,
   requireEnv,
-  responderEventsFromBlock,
   type SessionWallet,
+  signetEventsFromBlock,
 } from "@sig-net/midnight-examples-test-harness";
 
 import { OutputSource, parseOutputSource } from "./output-source.ts";
@@ -54,8 +54,8 @@ export interface VaultContext {
   readonly signerContractAddress: string;
   /** Address of the deployed signet responder contract on Midnight, which emits the MPC's responses. */
   readonly responderContractAddress: string;
-  /** The Midnight block a response reader's first scan starts at (`MIDNIGHT_RESPONDER_EVENTS_FROM_BLOCK`). */
-  readonly responderEventsFromBlock: number | undefined;
+  /** The Midnight block a response reader's first scan starts at (`MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK`). */
+  readonly signetEventsFromBlock: number | undefined;
   /** JSON-RPC endpoint of the EVM chain the vault operates on. */
   readonly evmRpcUrl: string;
   /** Where the attestation polls obtain the serialised output the MPC attested (`RESPOND_OUTPUT_SOURCE`). */
@@ -144,7 +144,7 @@ export async function createVaultContext(
     vaultContractAddress,
     signerContractAddress,
     responderContractAddress,
-    responderEventsFromBlock: responderEventsFromBlock(env),
+    signetEventsFromBlock: signetEventsFromBlock(env),
     evmRpcUrl: requireEnv(env, "EVM_RPC_URL"),
     respondOutputSource,
     mpcOutputCache,
@@ -179,7 +179,7 @@ export function createResponseReader(
     // The vault's 37 ledger fields chunk the state tree, so every path is depth 2.
     requesterRequestsPath: requestsPath,
     responderContractAddress: context.responderContractAddress,
-    responderEventsFromBlock: context.responderEventsFromBlock,
+    responderEventsFromBlock: context.signetEventsFromBlock,
     publicDataProvider: context.providers.publicDataProvider,
     eventSource: signetEventSourceFromIndexer({ queryUrl: context.nodeConfig.indexerUrl }),
   });

@@ -1,5 +1,6 @@
 // The example's setup pipeline, composed from the harness's generic steps and
-// the vault's own: environment check -> wallet seeds + funding -> MPC keys ->
+// the vault's own: environment check -> signet event scan bound -> wallet seeds
+// + funding -> MPC keys ->
 // signet signer + responder -> fakenet responder -> vault zk compile + deploy
 // -> MPC response key -> USDT-like test TRC-20 + test ERC-4626 + plain test
 // TRC-20 + lend defaults + allowed tokens + SunSwap V3 -> derived Tron accounts
@@ -19,6 +20,7 @@ import {
   ensureMpcResponseKey,
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
+  ensureSignetEventsFromBlock,
   ensureWalletSeeds,
   ensureWalletsFunded,
   explainDustSpendRejection,
@@ -166,6 +168,7 @@ const STEPS: readonly SetupStep[] = [
       await assertEnvironment(env);
     },
   ],
+  ["setup: bound the signet event scans at the Midnight tip", ensureSignetEventsFromBlock],
   ["setup: resolve/generate wallet seeds (root + deployer/user/mpc responder)", ensureWalletSeeds],
   ["setup: inspect role wallets and fund empty wallets", ensureWalletsFunded],
   ["setup: check/derive MPC root key", ensureMpcRootKey],

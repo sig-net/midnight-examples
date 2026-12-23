@@ -1,5 +1,5 @@
 // The example's setup pipeline: compose the ordered steps
-// (environment check -> wallet seeds + root funding -> EVM chain + output
+// (environment check -> signet event scan bound -> wallet seeds + root funding -> EVM chain + output
 // source + trace RPC check + test token + allowed tokens -> MPC key derivation -> signet deploy -> signet responder deploy -> fakenet responder hand-off ->
 // vault zk compile + deploy -> MPC response key -> derived EVM addresses ->
 // fork dealing -> fork dependency check -> MPC hand-off printout) from the
@@ -37,6 +37,7 @@ import {
   ensureMpcResponseKey,
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
+  ensureSignetEventsFromBlock,
   ensureWalletSeeds,
   ensureWalletsFunded,
   explainDustSpendRejection,
@@ -426,6 +427,7 @@ const STEPS: readonly SetupStep[] = [
       await assertEnvironment(env);
     },
   ],
+  ["setup: bound the signet event scans at the Midnight tip", ensureSignetEventsFromBlock],
   ["setup: resolve/generate wallet seeds (root + deployer/user/mpc responder)", ensureWalletSeeds],
   ["setup: inspect role wallets and fund empty wallets", ensureWalletsFunded],
   ["setup: resolve EVM chain id from EVM_RPC_URL", resolveEvmChain],

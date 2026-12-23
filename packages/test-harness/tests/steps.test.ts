@@ -2,18 +2,19 @@
 // root key held, or a real MPC named by its public key), what an unanswering
 // EVM RPC's error shows of its URL, and the one node rejection the steps
 // translate (which errors get the stack-reset hint, and that every other
-// error passes through untouched).
+// error passes through untouched), and where the signet event scans start.
 
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type * as ExamplesLib from "@sig-net/midnight-examples-lib";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
+  ensureSignetEventsFromBlock,
   explainDustSpendRejection,
   resolveEvmChain,
 } from "../src/steps.ts";
@@ -268,5 +269,114 @@ describe("resolveEvmChain", () => {
     await expect(resolveEvmChain({ EVM_RPC_URL: "PLANTED-KEY" })).rejects.toThrow(
       /^EVM_RPC_URL is not a URL/,
     );
+  });
+});
+
+describe("ensureSignetEventsFromBlock", () => {
+  const INDEXER_URL = "http://indexer.example/api/v4/graphql";
+  const BASE_ENV: NodeJS.ProcessEnv = {
+    NETWORK_ID: "undeployed",
+    MIDNIGHT_NODE_INDEXER_URL: INDEXER_URL,
+  };
+  const TIP_ANSWER = JSON.stringify({ data: { block: { height: 4000, hash: "ab".repeat(32) } } });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  interface Case {
+    readonly name: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly indexerAnswer: string;
+    readonly expected: string | undefined;
+    readonly readsTip: boolean;
+    readonly logs: string;
+  }
+
+  const CASES: readonly Case[] = [
+    {
+      name: "sets the tip when nothing is set",
+      env: BASE_ENV,
+      indexerAnswer: TIP_ANSWER,
+      expected: "4000",
+      readsTip: true,
+      logs: "read MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK=4000 from the indexer's tip",
+    },
+    {
+      name: "sets the tip when the variable is blank",
+      env: { ...BASE_ENV, MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "" },
+      indexerAnswer: TIP_ANSWER,
+      expected: "4000",
+      readsTip: true,
+      logs: "read MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK=4000",
+    },
+    {
+      name: "keeps an explicit value",
+      env: { ...BASE_ENV, MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "123" },
+      indexerAnswer: TIP_ANSWER,
+      expected: "123",
+      readsTip: false,
+      logs: "MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK is set (123)",
+    },
+    {
+      name: "keeps an explicit value beside a resumed request",
+      env: {
+        ...BASE_ENV,
+        MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "123",
+        DEPOSIT_REQUEST_ID: "0x01",
+      },
+      indexerAnswer: TIP_ANSWER,
+      expected: "123",
+      readsTip: false,
+      logs: "MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK is set (123)",
+    },
+    {
+      name: "leaves it unset and names the variable when a request is resumed",
+      env: { ...BASE_ENV, DEPOSIT_REQUEST_ID: "0x01", SWAP_E2E_SWAP_REQUEST_ID: "0x02" },
+      indexerAnswer: TIP_ANSWER,
+      expected: undefined,
+      readsTip: false,
+      logs:
+        "DEPOSIT_REQUEST_ID, SWAP_E2E_SWAP_REQUEST_ID resumes a request of an earlier run, whose" +
+        " events may sit below the tip, so the scans start at the first event. Set" +
+        " MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK to a block",
+    },
+    {
+      name: "ignores a blank resume variable",
+      env: { ...BASE_ENV, DEPOSIT_REQUEST_ID: " " },
+      indexerAnswer: TIP_ANSWER,
+      expected: "4000",
+      readsTip: true,
+      logs: "read MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK=4000",
+    },
+    {
+      name: "leaves it unset when the indexer reports no block",
+      env: BASE_ENV,
+      indexerAnswer: JSON.stringify({ data: { block: null } }),
+      expected: undefined,
+      readsTip: true,
+      logs: "the indexer reports no block yet, so the scans start at the first event",
+    },
+  ];
+
+  it.each(CASES)("$name", async ({ env, indexerAnswer, expected, readsTip, logs }) => {
+    const fetchStub = vi.fn<typeof fetch>(() => Promise.resolve(new Response(indexerAnswer)));
+    vi.stubGlobal("fetch", fetchStub);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const accumulator: NodeJS.ProcessEnv = { ...env };
+
+    await ensureSignetEventsFromBlock(accumulator);
+
+    expect(accumulator.MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK).toBe(expected);
+    expect(fetchStub.mock.calls.map(([url]) => url)).toEqual(readsTip ? [INDEXER_URL] : []);
+    expect(log.mock.calls.flat().join("\n")).toContain(logs);
+  });
+
+  it("refuses an explicit value that is not a block height", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>());
+    await expect(
+      ensureSignetEventsFromBlock({ ...BASE_ENV, MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "ten" }),
+    ).rejects.toThrow("MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK must be a non-negative integer");
   });
 });

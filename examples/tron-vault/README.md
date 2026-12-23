@@ -728,6 +728,14 @@ yarn test:tron-vault:e2e tests/refund-e2e.test.ts
 The `tron-vault-test` CI job runs the happy-day spec alone. The whole suite runs
 locally, with `yarn test:tron-vault:e2e`.
 
+Against a deployed network, the setup reads the Midnight tip before the first
+request and starts every scan of the signet signer's notifications and the
+signet responder's responses there, so the shared contracts' long event history
+is skipped. A run that resumes a request with `DEPOSIT_REQUEST_ID` scans from
+the first event, since that request's events can sit below the tip, unless
+`MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` names a block at or before that request's.
+A value set by hand always wins.
+
 ### A local vault without the suite
 
 ```sh
