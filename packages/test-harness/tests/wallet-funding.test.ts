@@ -152,3 +152,43 @@ describe("WALLET_SYNC_CONCURRENCY", () => {
     },
   );
 });
+
+describe("NIGHT amount guard", () => {
+  const HEX_SEED_ENV: NodeJS.ProcessEnv = {
+    ROOT_SEED: "01".repeat(32),
+    DEPLOYER_SEED: "02".repeat(32),
+    USER_SEED: "03".repeat(32),
+    MPC_RESPONDER_SEED: "04".repeat(32),
+    BEARER_SEED: "05".repeat(32),
+  };
+
+  it.each([
+    { path: "one registry", env: { ...HEX_SEED_ENV, FUND_CHILD_NIGHT: "0" } },
+    {
+      path: "grouped registries",
+      env: { ...HEX_SEED_ENV, FUND_CHILD_NIGHT: "0", WALLET_SYNC_CONCURRENCY: "2" },
+    },
+  ])("refuses a zero NIGHT transfer on the $path path", async ({ env }) => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.mocked(pipeline.fundWalletsFromRoot).mockReset();
+    vi.mocked(pipeline.transferNightFromRoot).mockReset();
+    vi.spyOn(funding, "readAccountFunding").mockImplementation((_registry, seed) =>
+      Promise.resolve(seed === "03".repeat(32) ? { ...FUNDED, night: 0n, dust: 0n } : FUNDED),
+    );
+    vi.spyOn(funding, "assertRootFunded").mockResolvedValue({ ...FUNDED, night: 600n });
+    const opened = vi
+      .spyOn(funding.WalletRegistry.prototype, "wallet")
+      .mockRejectedValue(new Error("opened a wallet"));
+    const sent = vi.spyOn(funding, "transferNight");
+    const wallets = new funding.WalletRegistry(
+      funding.getMidnightNodeConfig({ NETWORK_ID: "preview" }),
+      {},
+    );
+
+    await expect(ensureWalletsFunded(env, wallets)).rejects.toThrow(
+      "NIGHT amount must be positive: user",
+    );
+    expect(opened).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+  });
+});

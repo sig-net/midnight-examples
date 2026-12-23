@@ -18,6 +18,10 @@ import { explainDustSpendRejection } from "./steps.ts";
 // shared CI runner while the next transfers are proving.
 const FUNDING_WAIT_MS = 300_000;
 
+function assertPositiveNightAmount(label: string, amount: bigint): void {
+  if (amount <= 0n) throw new Error(`NIGHT amount must be positive: ${label}`);
+}
+
 /** A wallet to make fee-ready, transferring NIGHT only when it has neither NIGHT nor DUST. */
 export interface WalletFundingRecipient {
   /** Seed accepted by the SDK's wallet registry. */
@@ -77,8 +81,7 @@ export async function fundWalletsFromRoot(
       const key: string = walletRegistryKey(recipient.seed);
       if (seen.has(key)) throw new Error(`duplicate funding wallet: ${recipient.label}`);
       seen.add(key);
-      if (recipient.amount <= 0n)
-        throw new Error(`NIGHT amount must be positive: ${recipient.label}`);
+      assertPositiveNightAmount(recipient.label, recipient.amount);
       const child: RegisteredWallet = await wallets.wallet(recipient.seed, recipient.label);
       const state: FacadeState = await waitForFacadeState(
         child.facade,
@@ -149,13 +152,15 @@ export interface RootTransfer {
  * @param wallets - Registry to open the root wallet in.
  * @param rootSeed - Fee-ready funding wallet's seed.
  * @param transfers - The transfers to make, in order.
- * @throws {Error} If a transfer fails, or root's pending coins do not settle in time.
+ * @throws {Error} If an amount is not positive (checked before root opens), a transfer fails, or
+ *   root's pending coins do not settle in time.
  */
 export async function transferNightFromRoot(
   wallets: WalletRegistry,
   rootSeed: string,
   transfers: readonly RootTransfer[],
 ): Promise<void> {
+  for (const transfer of transfers) assertPositiveNightAmount(transfer.label, transfer.amount);
   const root: RegisteredWallet = await wallets.wallet(rootSeed, "root");
   for (const transfer of transfers) {
     // Each transfer spends the change of the one before it.
