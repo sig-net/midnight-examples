@@ -801,7 +801,11 @@ for each other role. Root retains one share. `FUND_CHILD_NIGHT` can specify each
 transfer in NIGHT base units. An indexer provider can cap the websocket
 connections of one key, and a wallet holds several: `WALLET_SYNC_CONCURRENCY`
 sets the most wallets this step holds open at once, working through the role
-wallets in groups of that size, one group after another. Setup generates the zk keys, deploys the vault
+wallets in groups of that size, one group after another. Each poll for a response
+reads the responder's events from its first one, and a shared responder's history can
+outlast the poll's timeout: `MIDNIGHT_RESPONDER_EVENTS_FROM_BLOCK` starts that read at a
+Midnight block instead, which must be at or before the block of the oldest request still
+awaiting a response. Setup generates the zk keys, deploys the vault
 and carries on into the spec, where the first signature poll is the first
 exchange with the real MPC. The vault's address is appended to `.env` the
 moment its base deploy is submitted, so a run that dies during the circuit

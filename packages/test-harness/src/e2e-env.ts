@@ -39,3 +39,25 @@ export function optionalEnv(env: NodeJS.ProcessEnv, name: string): string | unde
   }
   return value;
 }
+
+/** Names the Midnight block a response reader's first scan of the responder's events starts at. */
+export const RESPONDER_EVENTS_FROM_BLOCK_ENV_VAR = "MIDNIGHT_RESPONDER_EVENTS_FROM_BLOCK";
+
+/**
+ * Read `MIDNIGHT_RESPONDER_EVENTS_FROM_BLOCK`. A block above the oldest pending request's own
+ * hides that request's responses without an error.
+ *
+ * @param env - The suite's env accumulator.
+ * @returns The block height, or undefined when the variable is unset or blank.
+ * @throws {Error} If the value is not a non-negative integer.
+ */
+export function responderEventsFromBlock(env: NodeJS.ProcessEnv): number | undefined {
+  const raw = optionalEnv(env, RESPONDER_EVENTS_FROM_BLOCK_ENV_VAR)?.trim();
+  if (raw === undefined || raw === "") return undefined;
+  if (!/^(0|[1-9]\d*)$/.test(raw)) {
+    throw new Error(
+      `${RESPONDER_EVENTS_FROM_BLOCK_ENV_VAR} must be a non-negative integer, got "${raw}"`,
+    );
+  }
+  return Number(raw);
+}
