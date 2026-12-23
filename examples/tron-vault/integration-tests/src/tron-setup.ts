@@ -255,8 +255,6 @@ export function ensureTronAddresses(env: NodeJS.ProcessEnv): void {
   );
 }
 
-const TRX_FUNDED_ACCOUNTS = ["TRON_USER_ADDRESS", "TRON_VAULT_ADDRESS"] as const;
-
 // Covers the fee limits of every transfer the suite's specs have a derived account sign.
 const DEFAULT_TRX_FLOOR = 2_000_000_000n;
 
@@ -280,6 +278,8 @@ export function tronTrxFloor(env: NodeJS.ProcessEnv): bigint {
 // 100 tokens of each 6-decimal test TRC-20.
 const USER_USDT_FLOOR = 100_000_000n;
 const USER_PLAIN_TOKEN_FLOOR = 100_000_000n;
+
+const TRX_FUNDED_ACCOUNTS = ["TRON_USER_ADDRESS", "TRON_VAULT_ADDRESS"] as const;
 
 /**
  * Top the user's and the vault's derived Tron accounts up from the funder to {@link tronTrxFloor},

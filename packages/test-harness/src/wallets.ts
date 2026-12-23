@@ -160,6 +160,30 @@ export function perChildAmount(env: NodeJS.ProcessEnv, share: bigint, child: Rol
   return share * child.shares;
 }
 
+/**
+ * Root preflight, surfacing {@link WalletUnfundedError}'s stop message before rethrowing.
+ *
+ * @param wallets - The registry holding the root wallet.
+ * @param rootSeed - Root's seed, hex or mnemonic.
+ * @param faucetUrl - Faucet URL for the stop message, when one is known.
+ * @returns Root's read NIGHT/DUST balances and addresses.
+ * @throws {WalletUnfundedError} When root holds too little to fund the children.
+ */
+async function preflightRoot(
+  wallets: WalletRegistry,
+  rootSeed: string,
+  faucetUrl: string | undefined,
+): Promise<AccountFunding> {
+  try {
+    return await assertRootFunded(wallets, rootSeed, faucetUrl);
+  } catch (error) {
+    if (error instanceof WalletUnfundedError) {
+      banner(["ROOT WALLET NEEDS FUNDING: stopping here", "", ...error.message.split("\n")]);
+    }
+    throw error;
+  }
+}
+
 /** The environment variable that bounds how many wallets the funding step holds open at once. */
 export const WALLET_SYNC_CONCURRENCY_ENV_VAR = "WALLET_SYNC_CONCURRENCY";
 
@@ -351,28 +375,4 @@ export async function ensureWalletsFunded(
     }
   }
   await fundWalletsFromRoot(wallets, requireEnv(env, ROOT.envVar), fundingPlan());
-}
-
-/**
- * Root preflight, surfacing {@link WalletUnfundedError}'s stop message before rethrowing.
- *
- * @param wallets - The registry holding the root wallet.
- * @param rootSeed - Root's seed, hex or mnemonic.
- * @param faucetUrl - Faucet URL for the stop message, when one is known.
- * @returns Root's read NIGHT/DUST balances and addresses.
- * @throws {WalletUnfundedError} When root holds too little to fund the children.
- */
-async function preflightRoot(
-  wallets: WalletRegistry,
-  rootSeed: string,
-  faucetUrl: string | undefined,
-): Promise<AccountFunding> {
-  try {
-    return await assertRootFunded(wallets, rootSeed, faucetUrl);
-  } catch (error) {
-    if (error instanceof WalletUnfundedError) {
-      banner(["ROOT WALLET NEEDS FUNDING: stopping here", "", ...error.message.split("\n")]);
-    }
-    throw error;
-  }
 }
