@@ -12,8 +12,8 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (193 tests: fourteen e2e specs carrying 137, plus seven offline
-specs carrying 56). The pipeline itself (globalSetup steps + flow test
+suite (307 tests: fourteen e2e specs carrying 137, plus nine offline
+specs carrying 170). The pipeline itself (globalSetup steps + flow test
 files) lives in `examples/erc20-vault/integration-tests/`. Setup (compile,
 deploy, key and address derivation, responder hand-off) runs in vitest
 globalSetup before ANY flow file (including single-file runs), and flow files
@@ -119,7 +119,7 @@ vault with every circuit).
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
   `admin-replace-nonce-e2e` **12**, `concurrent-flush-e2e` **10**,
-  then the seven unpinned offline specs (**56**) last. 193 total. The setup
+  then the nine unpinned offline specs (**170**) last. 307 total. The setup
   pipeline verifies Uniswap and the stataUSDC wrapper are deployed on the fork,
   so a fork missing either fails the run at setup rather than mid-spec.
 - **Wallets are role wallets funded from ROOT at setup.** The setup's

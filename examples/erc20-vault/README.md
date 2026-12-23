@@ -984,8 +984,9 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 | `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
 | `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
 
-134 tests total across these specs. The seven offline specs (56 tests, no stack
-needed) are not pinned and run after them, so a full run reports 193. The
+137 tests total across these specs. The offline specs (every spec in
+`integration-tests/tests/` outside this table, no stack needed) are not pinned
+and run after them, so a full run reports their tests on top of these 137. The
 suite runs against a Sepolia fork, and the setup pipeline
 verifies that the Uniswap router and the stataUSDC wrapper are deployed on it
 before any spec runs, so a fork missing either fails the run at setup with an
