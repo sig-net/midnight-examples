@@ -15,7 +15,7 @@ import {
   WalletUnfundedError,
 } from "@sig-net/midnight-contract-deploy";
 
-import { requireEnv } from "./e2e-env.ts";
+import { optionalEnv, requireEnv } from "./e2e-env.ts";
 import { appendRepoDotEnv } from "./env-file.ts";
 import { banner, logSkip } from "./output.ts";
 import {
@@ -87,9 +87,9 @@ export function ensureWalletSeeds(env: NodeJS.ProcessEnv): void {
   const generated: Record<string, string> = {};
 
   for (const role of [ROOT, ...CHILDREN]) {
-    const existing = env[role.envVar]?.trim();
+    const existing = optionalEnv(env, role.envVar);
     let seed: string;
-    if (existing) {
+    if (existing !== undefined) {
       seed = existing;
       logSkip(`resolve ${role.label} seed`, `${role.envVar} is set: reusing it`);
     } else {
@@ -148,16 +148,14 @@ export function fundingShare(rootNight: bigint, unfunded: readonly RoleWallet[])
  * @throws {Error} If `FUND_CHILD_NIGHT` is set to anything but a non-negative integer.
  */
 export function perChildAmount(env: NodeJS.ProcessEnv, share: bigint, child: RoleWallet): bigint {
-  const override = env.FUND_CHILD_NIGHT?.trim();
-  if (override) {
-    if (!/^\d+$/.test(override)) {
-      throw new Error(
-        `FUND_CHILD_NIGHT must be a non-negative integer in NIGHT base units; got "${override}".`,
-      );
-    }
-    return BigInt(override);
+  const override = optionalEnv(env, "FUND_CHILD_NIGHT");
+  if (override === undefined) return share * child.shares;
+  if (!/^\d+$/.test(override)) {
+    throw new Error(
+      `FUND_CHILD_NIGHT must be a non-negative integer in NIGHT base units, got "${override}".`,
+    );
   }
-  return share * child.shares;
+  return BigInt(override);
 }
 
 /**
@@ -196,8 +194,8 @@ export const WALLET_SYNC_CONCURRENCY_ENV_VAR = "WALLET_SYNC_CONCURRENCY";
  * @throws {Error} If `WALLET_SYNC_CONCURRENCY` is set to anything but a positive integer.
  */
 export function walletSyncConcurrency(env: NodeJS.ProcessEnv): number | undefined {
-  const raw = env[WALLET_SYNC_CONCURRENCY_ENV_VAR]?.trim();
-  if (!raw) return undefined;
+  const raw = optionalEnv(env, WALLET_SYNC_CONCURRENCY_ENV_VAR);
+  if (raw === undefined) return undefined;
   if (!/^[1-9]\d*$/.test(raw)) {
     throw new Error(`${WALLET_SYNC_CONCURRENCY_ENV_VAR} must be a positive integer, got "${raw}".`);
   }

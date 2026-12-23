@@ -307,8 +307,8 @@ export function ensureMpcSecp256k1Pubkey(
     // A held root key names a fakenet, whose key the SDK never publishes: only
     // an environment preset is checked, never the network's published key.
     const derived = normaliseSecp256k1PublicKey(mpcKeys(env).secp256k1CompressedPubkey);
-    const supplied = env.MPC_SECP256K1_PUBKEY?.trim();
-    if (supplied) {
+    const supplied = optionalEnv(env, "MPC_SECP256K1_PUBKEY");
+    if (supplied !== undefined) {
       const preset = normaliseSecp256k1PublicKey(supplied);
       console.log(`Found MPC_SECP256K1_PUBKEY as ${preset}`);
       if (preset !== derived) {
