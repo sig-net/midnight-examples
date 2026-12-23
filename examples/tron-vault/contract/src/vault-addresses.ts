@@ -5,7 +5,7 @@ import { type DeployedNetwork, MidnightNetwork } from "@sig-net/midnight";
 // the network has no published vault.
 const vaultContractAddresses: Record<DeployedNetwork, string> = {
   [MidnightNetwork.Preview]: "",
-  [MidnightNetwork.Preprod]: "",
+  [MidnightNetwork.Preprod]: "3871b3a0a0d811dddb4d68fa409f49d5db582eebb64b015315152e25e9879729",
   [MidnightNetwork.Mainnet]: "",
 };
 
