@@ -278,7 +278,7 @@ describe("ensureSignetEventsFromBlock", () => {
     NETWORK_ID: "undeployed",
     MIDNIGHT_NODE_INDEXER_URL: INDEXER_URL,
   };
-  const RESUME_VARIABLES = ["DEPOSIT_REQUEST_ID", "SWAP_REQUEST_ID"];
+  const RESUME_VARIABLES = ["ERC20_DEPOSIT_REQUEST_ID", "ERC20_SUPPLY_REQUEST_ID"];
   const TIP_ANSWER = JSON.stringify({ data: { block: { height: 4000, hash: "ab".repeat(32) } } });
 
   afterEach(() => {
@@ -325,7 +325,7 @@ describe("ensureSignetEventsFromBlock", () => {
       env: {
         ...BASE_ENV,
         MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK: "123",
-        DEPOSIT_REQUEST_ID: "0x01",
+        ERC20_DEPOSIT_REQUEST_ID: "0x01",
       },
       indexerAnswer: TIP_ANSWER,
       expected: "123",
@@ -334,19 +334,19 @@ describe("ensureSignetEventsFromBlock", () => {
     },
     {
       name: "leaves it unset and names the variables when requests are resumed",
-      env: { ...BASE_ENV, SWAP_REQUEST_ID: "0x02", DEPOSIT_REQUEST_ID: "0x01" },
+      env: { ...BASE_ENV, ERC20_SUPPLY_REQUEST_ID: "0x02", ERC20_DEPOSIT_REQUEST_ID: "0x01" },
       indexerAnswer: TIP_ANSWER,
       expected: undefined,
       readsTip: false,
       logs:
-        "RESUMING DEPOSIT_REQUEST_ID, SWAP_REQUEST_ID: the signet event scans start at the first" +
-        " event\nA resumed request's events may sit below the Midnight tip, so the scans are" +
+        "RESUMING ERC20_DEPOSIT_REQUEST_ID, ERC20_SUPPLY_REQUEST_ID: the signet event scans start" +
+        " at the first event\nA resumed request's events may sit below the Midnight tip, so the scans are" +
         " unbounded.\nSet MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK to a block at or before the oldest" +
         " resumed\nrequest's to make them fast.",
     },
     {
       name: "ignores a blank resume variable",
-      env: { ...BASE_ENV, DEPOSIT_REQUEST_ID: " " },
+      env: { ...BASE_ENV, ERC20_DEPOSIT_REQUEST_ID: " " },
       indexerAnswer: TIP_ANSWER,
       expected: "4000",
       readsTip: true,
@@ -354,7 +354,7 @@ describe("ensureSignetEventsFromBlock", () => {
     },
     {
       name: "ignores a request id variable the example does not resume from",
-      env: { ...BASE_ENV, SWAP_E2E_SWAP_REQUEST_ID: "0x03" },
+      env: { ...BASE_ENV, TRON_DEPOSIT_REQUEST_ID: "0x03" },
       indexerAnswer: TIP_ANSWER,
       expected: "4000",
       readsTip: true,

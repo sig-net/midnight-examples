@@ -969,20 +969,20 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 
 | Spec | Tests | What it proves | Resume var(s) |
 |---|---|---|---|
-| `happy-day-e2e` | 15 | Initialise and allow the suites' ERC20s, then a full deposit round trip and a full withdraw round trip, every leg asserted (incl. the MPC-convention reads a responder does) | `DEPOSIT_REQUEST_ID` / `WITHDRAW_REQUEST_ID` |
+| `happy-day-e2e` | 15 | Initialise and allow the suites' ERC20s, then a full deposit round trip and a full withdraw round trip, every leg asserted (incl. the MPC-convention reads a responder does) | `ERC20_DEPOSIT_REQUEST_ID` / `ERC20_WITHDRAW_REQUEST_ID` |
 | `allowed-tokens-e2e` | 7 | Deposits and swaps refuse an ERC20 the vault does not allow, only the deployer can allow one, once allowed the ledger holds it, and only the deployer reprices the fees of tokens it allows | none |
-| `deposit-withdrawal-failure-refund` | 9 | A withdrawal whose EVM transfer reverts is attested failed, and `completeWithdraw` re-mints the burned vault tokens | `FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `FAILURE_REFUND_WITHDRAW_REQUEST_ID` |
-| `deposit-claimant-not-caller` | 6 | `completeDeposit` can direct the mint to a different wallet's coin public key, discovered from chain data alone | `DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
-| `false-claimer` | 6 | A deposit recorded for identity A is NOT claimable by identity B, even with the valid MPC attestation | `FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
-| `bearer-transfer` | 10 | Shielded vault tokens are bearer assets: a second wallet that receives them in a plain transfer withdraws them | `BEARER_TRANSFER_DEPOSIT_REQUEST_ID` / `BEARER_TRANSFER_WITHDRAW_REQUEST_ID` |
-| `approve-e2e` | 14 | The deployer's router and stata approvals run end to end, and the vault's account then grants each spender `unlimitedAllowance()` | `APPROVE_ROUTER_REQUEST_ID` / `APPROVE_STATA_REQUEST_ID` |
-| `swap-e2e` | 8 | A swap mints the exact `amountOut` bought plus the unspent input as change | `SWAP_E2E_DEPOSIT_REQUEST_ID` / `SWAP_E2E_SWAP_REQUEST_ID` |
-| `supply-redeem-e2e` | 13 | A supply mints the attested shares, and redeeming them mints the attested underlying | `SUPPLY_DEPOSIT_REQUEST_ID` / `SUPPLY_REQUEST_ID` / `REDEEM_REQUEST_ID` |
-| `supply-refund-e2e` | 9 | A supply whose wrapper deposit reverts re-mints the burned underlying | `SUPPLY_REFUND_DEPOSIT_REQUEST_ID` / `SUPPLY_REFUND_SUPPLY_REQUEST_ID` |
-| `swap-refund-e2e` | 8 | A swap that reverts on its input cap re-mints the burned `amountInMaximum` | `SWAP_REFUND_DEPOSIT_REQUEST_ID` / `SWAP_REFUND_SWAP_REQUEST_ID` |
-| `redeem-refund-e2e` | 10 | A redeem whose wrapper redeem reverts re-mints the burned shares | `REDEEM_REFUND_DEPOSIT_REQUEST_ID` / `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID` |
-| `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
-| `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
+| `deposit-withdrawal-failure-refund` | 9 | A withdrawal whose EVM transfer reverts is attested failed, and `completeWithdraw` re-mints the burned vault tokens | `ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID` |
+| `deposit-claimant-not-caller` | 6 | `completeDeposit` can direct the mint to a different wallet's coin public key, discovered from chain data alone | `ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
+| `false-claimer` | 6 | A deposit recorded for identity A is NOT claimable by identity B, even with the valid MPC attestation | `ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
+| `bearer-transfer` | 10 | Shielded vault tokens are bearer assets: a second wallet that receives them in a plain transfer withdraws them | `ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID` / `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID` |
+| `approve-e2e` | 14 | The deployer's router and stata approvals run end to end, and the vault's account then grants each spender `unlimitedAllowance()` | `ERC20_APPROVE_ROUTER_REQUEST_ID` / `ERC20_APPROVE_STATA_REQUEST_ID` |
+| `swap-e2e` | 8 | A swap mints the exact `amountOut` bought plus the unspent input as change | `ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_E2E_SWAP_REQUEST_ID` |
+| `supply-redeem-e2e` | 13 | A supply mints the attested shares, and redeeming them mints the attested underlying | `ERC20_SUPPLY_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REQUEST_ID` |
+| `supply-refund-e2e` | 9 | A supply whose wrapper deposit reverts re-mints the burned underlying | `ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID` |
+| `swap-refund-e2e` | 8 | A swap that reverts on its input cap re-mints the burned `amountInMaximum` | `ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_REFUND_SWAP_REQUEST_ID` |
+| `redeem-refund-e2e` | 10 | A redeem whose wrapper redeem reverts re-mints the burned shares | `ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID` |
+| `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
+| `concurrent-flush-e2e` | 10 | Two wallets race to flush the same items: the user's transactions never fail, the losing flush is retried, and a lone canary deposit afterwards shows the stack is healthy. Runs last, as its concurrent load is the most likely to strain the local stack | `ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` / `ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID` |
 
 134 tests total across these specs. The seven offline specs (56 tests, no stack
 needed) are not pinned and run after them, so a full run reports 193. The
@@ -1017,7 +1017,7 @@ To recover:
    request, not a fresh deposit:
 
    ```sh
-   DEPOSIT_REQUEST_ID=<id from the banner> \
+   ERC20_DEPOSIT_REQUEST_ID=<id from the banner> \
      yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts
    ```
 

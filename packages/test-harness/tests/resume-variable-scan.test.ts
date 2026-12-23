@@ -20,24 +20,24 @@ describe("scanResumeVariables", () => {
     {
       name: "collects names and members from src, tests and scripts",
       files: {
-        "src/flows/start.ts": "const id = env.SWAP_REQUEST_ID;",
+        "src/flows/start.ts": "const id = env.ERC20_SUPPLY_REQUEST_ID;",
         "tests/a.test.ts":
-          'resumedRequestId(env, ResumeVariable.Deposit); log("resume with DEPOSIT_REQUEST_ID=")',
-        "scripts/read.ts": "// rerun with SWAP_REQUEST_ID set",
+          'resumedRequestId(env, ResumeVariable.Deposit); log("resume with ERC20_DEPOSIT_REQUEST_ID=")',
+        "scripts/read.ts": "// rerun with ERC20_SUPPLY_REQUEST_ID set",
       },
       excluded: [],
       scanned: ["scripts/read.ts", "src/flows/start.ts", "tests/a.test.ts"],
       named: new Map([
-        ["SWAP_REQUEST_ID", ["scripts/read.ts", "src/flows/start.ts"]],
-        ["DEPOSIT_REQUEST_ID", ["tests/a.test.ts"]],
+        ["ERC20_SUPPLY_REQUEST_ID", ["scripts/read.ts", "src/flows/start.ts"]],
+        ["ERC20_DEPOSIT_REQUEST_ID", ["tests/a.test.ts"]],
       ]),
       referencedMembers: ["Deposit"],
     },
     {
       name: "skips excluded files and files that are not TypeScript",
       files: {
-        "src/resume-variable.ts": 'Deposit = "DEPOSIT_REQUEST_ID", ResumeVariable.Deposit',
-        "src/notes.md": "WITHDRAW_REQUEST_ID",
+        "src/resume-variable.ts": 'Deposit = "ERC20_DEPOSIT_REQUEST_ID", ResumeVariable.Deposit',
+        "src/notes.md": "ERC20_WITHDRAW_REQUEST_ID",
         "tests/b.test.ts": "const x = 1;",
       },
       excluded: ["src/resume-variable.ts"],

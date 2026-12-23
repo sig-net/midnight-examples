@@ -5,7 +5,7 @@ import { join } from "node:path";
 export interface ResumeVariableScan {
   /** Every scanned file, relative to the package root, sorted. */
   readonly files: readonly string[];
-  /** Each `<FLOW>_REQUEST_ID` name the sources spell out, with the files that spell it. */
+  /** Each upper-case `*_REQUEST_ID` name the sources spell out, with the files that spell it. */
   readonly named: ReadonlyMap<string, readonly string[]>;
   /** Each `ResumeVariable` member the sources reference as `ResumeVariable.<Member>`. */
   readonly referencedMembers: ReadonlySet<string>;
@@ -19,8 +19,9 @@ const RESUME_VARIABLE_MEMBER = /\bResumeVariable\.([A-Za-z0-9]+)\b/g;
 
 /**
  * Read a package's TypeScript sources under `src/`, `tests/` and `scripts/` for what they say
- * about its resume variables: every `<FLOW>_REQUEST_ID` name they spell out (in an `env` read, a
- * string, a log line or a comment) and every member of its `ResumeVariable` enum they reference.
+ * about its resume variables: every upper-case `*_REQUEST_ID` name they spell out (in an `env`
+ * read, a string, a log line or a comment) and every member of its `ResumeVariable` enum they
+ * reference.
  *
  * @param packageRoot - The package's directory.
  * @param excluded - Files to skip, relative to `packageRoot`, such as the enum's own file.

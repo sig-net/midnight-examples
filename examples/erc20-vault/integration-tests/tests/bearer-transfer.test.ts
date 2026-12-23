@@ -22,7 +22,7 @@
 //
 // Run AFTER tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there.
 // Recovery from a run that died mid-flow (proof-server OOM): rerun this file
-// with BEARER_TRANSFER_DEPOSIT_REQUEST_ID / BEARER_TRANSFER_WITHDRAW_REQUEST_ID
+// with ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID / ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID
 // set to the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -247,7 +247,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
             `Arrange deposit ${String(requestId)} complete: wallet A holds ${String(needed)} base units of shielded vault tokens.`,
             "",
             "If a later step dies (e.g. proof-server OOM), resume with",
-            `  BEARER_TRANSFER_DEPOSIT_REQUEST_ID=${String(requestId)}`,
+            `  ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID=${String(requestId)}`,
           ]);
         }
 
@@ -386,7 +386,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       15 * MINUTE,
     );
 
-    // Populated by the request leg (or BEARER_TRANSFER_WITHDRAW_REQUEST_ID) for
+    // Populated by the request leg (or ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID) for
     // the subsequent stages.
     let withdrawRequestId: RequestIdHex;
 
@@ -398,7 +398,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           withdrawRequestId = resumed;
           logSkip(
             "withdraw",
-            `BEARER_TRANSFER_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
+            `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
           );
           return;
         }
@@ -421,7 +421,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           "",
           "B's transferred vault tokens are burned: same coins, new owner, no",
           "vault-side registry consulted. If a later step dies, resume with",
-          `  BEARER_TRANSFER_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
+          `  ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
         ]);
       },
       15 * MINUTE,

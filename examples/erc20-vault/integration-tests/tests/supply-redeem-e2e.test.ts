@@ -17,7 +17,7 @@
 // tests/happy-day-e2e.test.ts (initialise) and tests/approve-e2e.test.ts (the
 // wrapper's allowance on the underlying), as FILE_ORDER pins. Recovery from a
 // run that died mid-flow (proof-server OOM): rerun this file with
-// SUPPLY_DEPOSIT_REQUEST_ID / SUPPLY_REQUEST_ID / REDEEM_REQUEST_ID set to the
+// ERC20_SUPPLY_DEPOSIT_REQUEST_ID / ERC20_SUPPLY_REQUEST_ID / ERC20_REDEEM_REQUEST_ID set to the
 // ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -192,7 +192,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded underlying.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  SUPPLY_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_SUPPLY_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -200,7 +200,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       2 * POLL_TIMEOUT_MS + 15 * MINUTE,
     );
 
-    // Populated by the start stage (or SUPPLY_REQUEST_ID) for the later stages.
+    // Populated by the start stage (or ERC20_SUPPLY_REQUEST_ID) for the later stages.
     let supplyRequestId: RequestIdHex;
 
     it(
@@ -209,7 +209,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const resumed = resumedRequestId(env, ResumeVariable.Supply);
         if (resumed !== undefined) {
           supplyRequestId = resumed;
-          logSkip("supply", `SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`);
+          logSkip(
+            "supply",
+            `ERC20_SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`,
+          );
           return;
         }
 
@@ -223,7 +226,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${supplyRequestId}`,
           "",
           "The caller's shielded underlying is burned. If a later step dies,",
-          `resume with SUPPLY_REQUEST_ID=${supplyRequestId}`,
+          `resume with ERC20_SUPPLY_REQUEST_ID=${supplyRequestId}`,
         ]);
       },
       5 * MINUTE,
@@ -364,7 +367,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       15 * MINUTE,
     );
 
-    // Populated by the start stage (or REDEEM_REQUEST_ID) for the later stages.
+    // Populated by the start stage (or ERC20_REDEEM_REQUEST_ID) for the later stages.
     let redeemRequestId: RequestIdHex;
 
     it(
@@ -373,7 +376,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const resumed = resumedRequestId(env, ResumeVariable.Redeem);
         if (resumed !== undefined) {
           redeemRequestId = resumed;
-          logSkip("redeem", `REDEEM_REQUEST_ID present, resuming redeem '${redeemRequestId}'`);
+          logSkip(
+            "redeem",
+            `ERC20_REDEEM_REQUEST_ID present, resuming redeem '${redeemRequestId}'`,
+          );
           return;
         }
         expect(supplyShares).toBeDefined();
@@ -392,8 +398,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${redeemRequestId}`,
           "",
           "The caller's shielded shares are burned. If a later step dies, resume with",
-          `  SUPPLY_REQUEST_ID=${supplyRequestId}`,
-          `  REDEEM_REQUEST_ID=${redeemRequestId}`,
+          `  ERC20_SUPPLY_REQUEST_ID=${supplyRequestId}`,
+          `  ERC20_REDEEM_REQUEST_ID=${redeemRequestId}`,
         ]);
       },
       5 * MINUTE,

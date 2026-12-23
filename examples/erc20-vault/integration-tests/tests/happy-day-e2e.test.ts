@@ -205,7 +205,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the deposit test (or DEPOSIT_REQUEST_ID) for the
+  // Populated by the deposit test (or ERC20_DEPOSIT_REQUEST_ID) for the
   // subsequent deposit stages.
   let depositTransactionSignatureRequestId: RequestIdHex;
 
@@ -219,7 +219,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
         depositTransactionSignatureRequestId = resumed;
         logSkip(
           "deposit",
-          `DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
+          `ERC20_DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
         );
         return;
       }
@@ -535,7 +535,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the withdraw test (or WITHDRAW_REQUEST_ID) for the
+  // Populated by the withdraw test (or ERC20_WITHDRAW_REQUEST_ID) for the
   // subsequent withdraw stages.
   let withdrawTransactionSignatureRequestId: RequestIdHex;
 
@@ -549,7 +549,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
         withdrawTransactionSignatureRequestId = resumed;
         logSkip(
           "withdraw",
-          `WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
+          `ERC20_WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
         );
         return;
       }

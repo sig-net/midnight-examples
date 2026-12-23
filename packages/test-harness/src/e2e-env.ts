@@ -45,7 +45,7 @@ export function optionalEnv(env: NodeJS.ProcessEnv, name: string): string | unde
  * Read the request id a spec's resume variable names, set or unset by {@link optionalEnv}'s rule.
  *
  * @param env - The suite's env accumulator.
- * @param name - The resume variable, named `<FLOW>_REQUEST_ID`.
+ * @param name - The resume variable, named `<EXAMPLE>_<FLOW>_REQUEST_ID`.
  * @returns The normalised request id, or undefined when the variable is unset or blank.
  * @throws {Error} If the value is not a 32-byte request id in hex.
  */

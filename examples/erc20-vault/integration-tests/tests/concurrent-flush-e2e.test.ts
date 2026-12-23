@@ -13,8 +13,8 @@
 // file last, so a poisoned stack fails no other spec, and it is not a CI gate spec.
 //
 // Recovery from a run that died mid-flow (proof-server OOM): rerun this file with
-// CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID / CONCURRENT_FLUSH_CANARY_REQUEST_ID set to the ids the
-// failed run printed.
+// ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID / ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID set to the
+// ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions (src/flows/),
 // in-process, never a subprocess.
@@ -224,7 +224,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
     // Flushes that lost a race during the two race stages, summed for the race outcome stage.
     let lostRaces = 0;
 
-    // Populated by the start stage (or CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID) for the later
+    // Populated by the start stage (or ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID) for the later
     // deposit stages.
     let depositRequestId: RequestIdHex;
 
@@ -236,7 +236,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           depositRequestId = resumed;
           logSkip(
             "startDeposit",
-            `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID present, resuming deposit '${depositRequestId}'`,
+            `ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID present, resuming deposit '${depositRequestId}'`,
           );
           return;
         }
@@ -255,7 +255,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Flushes that lost a race in this stage: ${String(raced.lostRaces)}`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID=${depositRequestId}`,
+          `  ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID=${depositRequestId}`,
         ]);
       },
       10 * MINUTE,
@@ -351,7 +351,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       ).toBeGreaterThanOrEqual(1);
     });
 
-    // Populated by the canary stage (or CONCURRENT_FLUSH_CANARY_REQUEST_ID) for the closing
+    // Populated by the canary stage (or ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID) for the closing
     // stage.
     let canaryRequestId: RequestIdHex;
 
@@ -363,7 +363,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           canaryRequestId = resumed;
           logSkip(
             "canary startDeposit",
-            `CONCURRENT_FLUSH_CANARY_REQUEST_ID present, resuming deposit '${canaryRequestId}'`,
+            `ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID present, resuming deposit '${canaryRequestId}'`,
           );
           return;
         }
@@ -385,7 +385,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Canary deposit ${canaryRequestId} started, flushed and sent: the stack is healthy.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  CONCURRENT_FLUSH_CANARY_REQUEST_ID=${canaryRequestId}`,
+          `  ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID=${canaryRequestId}`,
         ]);
       },
       10 * MINUTE,

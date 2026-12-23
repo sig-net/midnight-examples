@@ -19,7 +19,7 @@
 // src/flows/deposit-round-trip.ts's runDepositRoundTrip exists for. Run AFTER
 // tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there. Recovery
 // from a run that died mid-flow (proof-server OOM): rerun this file with
-// FAILURE_REFUND_DEPOSIT_REQUEST_ID / FAILURE_REFUND_WITHDRAW_REQUEST_ID set to
+// ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID / ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID set to
 // the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -184,7 +184,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded vault tokens.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  FAILURE_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -216,7 +216,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       3 * MINUTE,
     );
 
-    // Populated by the request leg (or FAILURE_REFUND_WITHDRAW_REQUEST_ID) for
+    // Populated by the request leg (or ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID) for
     // the subsequent stages.
     let withdrawRequestId: RequestIdHex;
 
@@ -228,7 +228,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           withdrawRequestId = resumed;
           logSkip(
             "withdraw",
-            `FAILURE_REFUND_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
+            `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
           );
           return;
         }
@@ -249,7 +249,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${withdrawRequestId}`,
           "",
           "The caller's shielded vault tokens are burned. If a later step dies,",
-          `resume with FAILURE_REFUND_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
+          `resume with ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
         ]);
       },
       5 * MINUTE,

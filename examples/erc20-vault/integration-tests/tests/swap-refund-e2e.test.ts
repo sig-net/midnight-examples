@@ -13,7 +13,7 @@
 // the shielded USDC it surrenders). Run AFTER tests/approve-e2e.test.ts
 // (FILE_ORDER), so the swap reverts on its cap, not on a missing allowance.
 // Recovery from a run that died mid-flow (proof-server OOM): rerun this file with
-// SWAP_REFUND_DEPOSIT_REQUEST_ID / SWAP_REFUND_SWAP_REQUEST_ID set to the ids the
+// ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID / ERC20_SWAP_REFUND_SWAP_REQUEST_ID set to the ids the
 // failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -179,7 +179,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap refund e2e
         `Arrange deposit ${requestId} complete: the caller holds the doomed cap of ${String(amountInMaximum)} base units.`,
         "",
         "If a later step dies (e.g. proof-server OOM), resume with",
-        `  SWAP_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+        `  ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
       ]);
 
       expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap refund e2e
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
 
-  // Populated by the start stage (or SWAP_REFUND_SWAP_REQUEST_ID) for the later stages.
+  // Populated by the start stage (or ERC20_SWAP_REFUND_SWAP_REQUEST_ID) for the later stages.
   let swapRequestId: RequestIdHex;
 
   it(
@@ -196,7 +196,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap refund e2e
       const resumed = resumedRequestId(env, ResumeVariable.SwapRefundSwap);
       if (resumed !== undefined) {
         swapRequestId = resumed;
-        logSkip("swap", `SWAP_REFUND_SWAP_REQUEST_ID present, resuming swap '${swapRequestId}'`);
+        logSkip(
+          "swap",
+          `ERC20_SWAP_REFUND_SWAP_REQUEST_ID present, resuming swap '${swapRequestId}'`,
+        );
         return;
       }
       expect(amountInMaximum).toBeDefined();
@@ -216,7 +219,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap refund e2e
         `  request id: ${swapRequestId}`,
         "",
         "The caller's shielded USDC cap is burned. If a later step dies,",
-        `resume with SWAP_REFUND_SWAP_REQUEST_ID=${swapRequestId}`,
+        `resume with ERC20_SWAP_REFUND_SWAP_REQUEST_ID=${swapRequestId}`,
       ]);
     },
     5 * MINUTE,

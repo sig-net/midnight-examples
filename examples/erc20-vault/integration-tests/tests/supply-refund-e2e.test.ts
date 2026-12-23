@@ -17,8 +17,8 @@
 // caller must hold shielded underlying to surrender). Run AFTER
 // tests/happy-day-e2e.test.ts (initialise) and tests/approve-e2e.test.ts, as
 // FILE_ORDER pins. Recovery from a run that died mid-flow (proof-server OOM):
-// rerun this file with SUPPLY_REFUND_DEPOSIT_REQUEST_ID /
-// SUPPLY_REFUND_SUPPLY_REQUEST_ID set to the ids the failed run printed.
+// rerun this file with ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID /
+// ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID set to the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
@@ -199,7 +199,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded underlying.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  SUPPLY_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -232,7 +232,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       3 * MINUTE,
     );
 
-    // Populated by the start stage (or SUPPLY_REFUND_SUPPLY_REQUEST_ID) for the
+    // Populated by the start stage (or ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID) for the
     // later stages.
     let supplyRequestId: RequestIdHex;
 
@@ -244,7 +244,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           supplyRequestId = resumed;
           logSkip(
             "supply",
-            `SUPPLY_REFUND_SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`,
+            `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`,
           );
           return;
         }
@@ -262,7 +262,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${supplyRequestId}`,
           "",
           "The caller's shielded underlying is burned. If a later step dies,",
-          `resume with SUPPLY_REFUND_SUPPLY_REQUEST_ID=${supplyRequestId}`,
+          `resume with ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID=${supplyRequestId}`,
         ]);
       },
       5 * MINUTE,

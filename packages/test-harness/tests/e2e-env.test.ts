@@ -24,13 +24,15 @@ describe("resumedRequestId", () => {
     { raw: ID, expected: ID },
     { raw: ` 0x${"AB".repeat(32)} `, expected: ID },
   ])("reads $raw as $expected", ({ raw, expected }) => {
-    expect(resumedRequestId({ DEPOSIT_REQUEST_ID: raw }, "DEPOSIT_REQUEST_ID")).toBe(expected);
+    expect(resumedRequestId({ TRON_DEPOSIT_REQUEST_ID: raw }, "TRON_DEPOSIT_REQUEST_ID")).toBe(
+      expected,
+    );
   });
 
   it.each([{ raw: "0x01" }, { raw: "zz".repeat(32) }])("refuses $raw", ({ raw }) => {
-    expect(() => resumedRequestId({ DEPOSIT_REQUEST_ID: raw }, "DEPOSIT_REQUEST_ID")).toThrow(
-      "not a 32-byte request id in hex",
-    );
+    expect(() =>
+      resumedRequestId({ TRON_DEPOSIT_REQUEST_ID: raw }, "TRON_DEPOSIT_REQUEST_ID"),
+    ).toThrow("not a 32-byte request id in hex");
   });
 });
 

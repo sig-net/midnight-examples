@@ -19,7 +19,7 @@
 // same fund-cycling move the failure-refund flow uses. Run AFTER
 // tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there. Recovery
 // from a run that died mid-flow (proof-server OOM): rerun this file with
-// DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID set to the id the failed
+// ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID set to the id the failed
 // run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -238,7 +238,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  claim executed this run: ${String(claimed)}`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
       },
       2 * POLL_TIMEOUT_MS + 15 * MINUTE,

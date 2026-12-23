@@ -254,7 +254,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   let signed: SignedTransaction;
   let outcome: RespondOutcome;
 
-  // Whether DEPOSIT_REQUEST_ID resumed a prior run's deposit, whose transfer that run may have
+  // Whether TRON_DEPOSIT_REQUEST_ID resumed a prior run's deposit, whose transfer that run may have
   // broadcast.
   let resumedDeposit = false;
 
@@ -266,7 +266,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       if (resumed !== undefined) {
         requestId = resumed;
         resumedDeposit = true;
-        logSkip("deposit", `DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
+        logSkip("deposit", `TRON_DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
         return;
       }
 
