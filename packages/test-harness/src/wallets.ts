@@ -8,16 +8,22 @@ import {
   getFaucetUrl,
   getMidnightNodeConfig,
   isLocalStandaloneNetwork,
+  type MidnightNodeConfig,
   readAccountFunding,
   type WalletAddresses,
-  type WalletRegistry,
+  WalletRegistry,
   WalletUnfundedError,
 } from "@sig-net/midnight-contract-deploy";
 
 import { requireEnv } from "./e2e-env.ts";
 import { appendRepoDotEnv } from "./env-file.ts";
 import { banner, logSkip } from "./output.ts";
-import { fundWalletsFromRoot, type WalletFundingRecipient } from "./wallet-funding.ts";
+import {
+  awaitWalletFeeReady,
+  fundWalletsFromRoot,
+  transferNightFromRoot,
+  type WalletFundingRecipient,
+} from "./wallet-funding.ts";
 
 /**
  * One wallet role: its display label, the env var holding its seed, and the
@@ -154,18 +160,138 @@ export function perChildAmount(env: NodeJS.ProcessEnv, share: bigint, child: Rol
   return share * child.shares;
 }
 
+/** The environment variable that bounds how many wallets the funding step holds open at once. */
+export const WALLET_SYNC_CONCURRENCY_ENV_VAR = "WALLET_SYNC_CONCURRENCY";
+
 /**
- * Inspect child balances before opening the funding root. Transaction submission checks the actual fee requirement.
+ * How many wallets the funding step may hold open at once, for an indexer that caps the
+ * websocket connections of one key.
+ *
+ * @param env - The suite's env accumulator, read for `WALLET_SYNC_CONCURRENCY`.
+ * @returns The bound, or undefined when the variable is unset.
+ * @throws {Error} If `WALLET_SYNC_CONCURRENCY` is set to anything but a positive integer.
+ */
+export function walletSyncConcurrency(env: NodeJS.ProcessEnv): number | undefined {
+  const raw = env[WALLET_SYNC_CONCURRENCY_ENV_VAR]?.trim();
+  if (!raw) return undefined;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`${WALLET_SYNC_CONCURRENCY_ENV_VAR} must be a positive integer; got "${raw}".`);
+  }
+  return Number(raw);
+}
+
+/**
+ * Split `items` into consecutive groups of at most `size`.
+ *
+ * @param items - The items to split, in order.
+ * @param size - The most items a group holds.
+ * @returns The groups, in order.
+ */
+export function groupsOf<T>(items: readonly T[], size: number): T[][] {
+  const groups: T[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    groups.push(items.slice(start, start + size));
+  }
+  return groups;
+}
+
+/**
+ * Fund the role wallets with at most `limit` wallets open at any moment: the children are
+ * inspected a group at a time, root then pays every empty child while it alone is open, and the
+ * paid children are brought to fee-ready a group at a time. A group's wallets sync side by side,
+ * and each group's registry closes before the next opens.
  *
  * @param env - The resolved wallet seeds and optional transfer amount.
+ * @param config - The node configuration every registry opens against.
+ * @param limit - The most wallets open at once.
+ * @throws {WalletUnfundedError} If a required transfer has an unfunded root.
+ * @throws {Error} If a balance read, a transfer or a fee-ready wait fails.
+ */
+async function ensureWalletsFundedInGroups(
+  env: NodeJS.ProcessEnv,
+  config: MidnightNodeConfig,
+  limit: number,
+): Promise<void> {
+  const inRegistry = async (run: (wallets: WalletRegistry) => Promise<void>): Promise<void> => {
+    const wallets = new WalletRegistry(config, env);
+    try {
+      await run(wallets);
+    } finally {
+      await wallets.close();
+    }
+  };
+
+  const transfers: RoleWallet[] = [];
+  for (const group of groupsOf(CHILDREN, limit)) {
+    await inRegistry(async (wallets) => {
+      const inspected = await Promise.all(
+        group.map(async (child) => ({
+          child,
+          funding: await readAccountFunding(wallets, requireEnv(env, child.envVar), child.label),
+        })),
+      );
+      for (const { child, funding } of inspected) {
+        logFundingBalance(child.label, funding);
+        if (funding.night === 0n && funding.dust === 0n) transfers.push(child);
+      }
+    });
+  }
+  if (transfers.length === 0) {
+    console.log("root: no NIGHT transfers required, funding check skipped");
+    return;
+  }
+
+  await inRegistry(async (wallets) => {
+    const rootSeed = requireEnv(env, ROOT.envVar);
+    const root = await preflightRoot(wallets, rootSeed, getFaucetUrl(env, config.networkId));
+    const share = fundingShare(root.night, transfers);
+    const plan = transfers.map((child) => ({
+      seed: requireEnv(env, child.envVar),
+      label: child.label,
+      amount: perChildAmount(env, share, child),
+    }));
+    const total = plan.reduce((sum, transfer) => sum + transfer.amount, 0n);
+    if (total > root.night) {
+      throw new Error(
+        `NIGHT transfers require ${String(total)} base units, root holds ${String(root.night)}`,
+      );
+    }
+    console.log(
+      `root funding plan: transfers ${String(total)} NIGHT base units, reserve ${String(root.night - total)} NIGHT base units`,
+    );
+    await transferNightFromRoot(wallets, rootSeed, plan);
+  });
+
+  for (const group of groupsOf(transfers, limit)) {
+    await inRegistry(async (wallets) => {
+      await Promise.all(
+        group.map((child) =>
+          awaitWalletFeeReady(wallets, requireEnv(env, child.envVar), child.label),
+        ),
+      );
+    });
+  }
+}
+
+/**
+ * Inspect child balances before opening the funding root. Transaction submission checks the actual fee requirement.
+ * With `WALLET_SYNC_CONCURRENCY` set, the step opens its own registries, holding at most that
+ * many wallets open at once, and leaves `wallets` untouched.
+ *
+ * @param env - The resolved wallet seeds, optional transfer amount and optional open-wallet bound.
  * @param wallets - The registry that keeps each wallet synchronised.
  * @throws {WalletUnfundedError} If a required transfer has an unfunded root.
- * @throws {Error} If a balance read or transfer fails.
+ * @throws {Error} If a balance read or transfer fails, or `WALLET_SYNC_CONCURRENCY` is malformed.
  */
 export async function ensureWalletsFunded(
   env: NodeJS.ProcessEnv,
   wallets: WalletRegistry,
 ): Promise<void> {
+  const limit = walletSyncConcurrency(env);
+  if (limit !== undefined) {
+    await ensureWalletsFundedInGroups(env, wallets.config, limit);
+    return;
+  }
   const transfers: RoleWallet[] = [];
   for (const child of CHILDREN) {
     const funding: AccountFunding = await readAccountFunding(

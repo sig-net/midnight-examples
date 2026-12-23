@@ -9,7 +9,7 @@ import * as funding from "@sig-net/midnight-contract-deploy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as pipeline from "../src/wallet-funding.ts";
-import { ensureWalletsFunded } from "../src/wallets.ts";
+import { ensureWalletsFunded, groupsOf, walletSyncConcurrency } from "../src/wallets.ts";
 
 const ENV: NodeJS.ProcessEnv = {
   ROOT_SEED: "root",
@@ -94,4 +94,61 @@ describe("child funding decisions", () => {
     await ensureWalletsFunded(ENV, wallets);
     expect(root).not.toHaveBeenCalled();
   });
+});
+
+describe("WALLET_SYNC_CONCURRENCY", () => {
+  it.each([
+    { name: "unset", value: undefined, expected: undefined },
+    { name: "blank", value: "  ", expected: undefined },
+    { name: "one", value: "1", expected: 1 },
+    { name: "padded", value: " 3 ", expected: 3 },
+  ])("reads $name", ({ value, expected }) => {
+    expect(walletSyncConcurrency({ WALLET_SYNC_CONCURRENCY: value })).toBe(expected);
+  });
+
+  it.each(["0", "-1", "1.5", "two", "01"])("refuses %s", (value) => {
+    expect(() => walletSyncConcurrency({ WALLET_SYNC_CONCURRENCY: value })).toThrow(
+      "WALLET_SYNC_CONCURRENCY must be a positive integer",
+    );
+  });
+
+  it.each([
+    { size: 1, expected: [["a"], ["b"], ["c"]] },
+    { size: 2, expected: [["a", "b"], ["c"]] },
+    { size: 5, expected: [["a", "b", "c"]] },
+  ])("groups three items by $size", ({ size, expected }) => {
+    expect(groupsOf(["a", "b", "c"], size)).toEqual(expected);
+  });
+
+  it.each([
+    { limit: "1", inspections: [1, 1, 1, 1] },
+    { limit: "3", inspections: [3, 1] },
+  ])(
+    "opens at most $limit wallets at once and leaves the run's registry unused",
+    async ({ limit, inspections }) => {
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const readsByRegistry = new Map<funding.WalletRegistry, number>();
+      vi.spyOn(funding, "readAccountFunding").mockImplementation((registry, seed) => {
+        readsByRegistry.set(registry, (readsByRegistry.get(registry) ?? 0) + 1);
+        return Promise.resolve(seed === "user" ? { ...FUNDED, night: 0n, dust: 0n } : FUNDED);
+      });
+      vi.spyOn(funding, "assertRootFunded").mockResolvedValue({ ...FUNDED, night: 600n });
+      const transfer = vi.mocked(pipeline.transferNightFromRoot).mockResolvedValue();
+      const confirm = vi.mocked(pipeline.awaitWalletFeeReady).mockResolvedValue();
+      const wallets = new funding.WalletRegistry(
+        funding.getMidnightNodeConfig({ NETWORK_ID: "preview" }),
+        {},
+      );
+
+      await ensureWalletsFunded({ ...ENV, WALLET_SYNC_CONCURRENCY: limit }, wallets);
+
+      expect([...readsByRegistry.values()]).toEqual(inspections);
+      expect(readsByRegistry.has(wallets)).toBe(false);
+      expect(transfer).toHaveBeenCalledExactlyOnceWith(expect.anything(), "root", [
+        { seed: "user", label: "user", amount: 300n },
+      ]);
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.anything(), "user", "user");
+      expect(vi.mocked(pipeline.fundWalletsFromRoot)).not.toHaveBeenCalled();
+    },
+  );
 });

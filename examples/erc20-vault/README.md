@@ -798,7 +798,10 @@ Only empty wallets require root funding. An unfunded root stops the run only whe
 transfer is required and prints its NIGHT address and faucet URL. Transfers divide
 root's NIGHT by weight across empty roles: three shares for the deployer and one
 for each other role. Root retains one share. `FUND_CHILD_NIGHT` can specify each
-transfer in NIGHT base units. Setup generates the zk keys, deploys the vault
+transfer in NIGHT base units. An indexer provider can cap the websocket
+connections of one key, and a wallet holds several: `WALLET_SYNC_CONCURRENCY`
+sets the most wallets this step holds open at once, working through the role
+wallets in groups of that size, one group after another. Setup generates the zk keys, deploys the vault
 and carries on into the spec, where the first signature poll is the first
 exchange with the real MPC. The vault's address is appended to `.env` the
 moment its base deploy is submitted, so a run that dies during the circuit
