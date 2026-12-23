@@ -254,6 +254,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   let signed: SignedTransaction;
   let outcome: RespondOutcome;
 
+  // Whether DEPOSIT_REQUEST_ID resumed a prior run's deposit, whose transfer that run may have
+  // broadcast.
+  let resumedDeposit = false;
+
   it(
     "startDeposit + sendDeposit record the request under the user's derivation path",
     async () => {
@@ -261,6 +265,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       const resumed = resumedRequestId(env, ResumeVariable.Deposit);
       if (resumed !== undefined) {
         requestId = resumed;
+        resumedDeposit = true;
         logSkip("deposit", `DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
         return;
       }
@@ -311,6 +316,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         broadcastTron(t, { ...signed, timeoutMs: POLL_TIMEOUT_MS }),
       );
       expect(info.receiptResult).toBe("SUCCESS");
+      if (resumedDeposit) {
+        // The prior run's broadcast may have paid the vault before vaultBefore was read.
+        logSkip(
+          "broadcast balance check",
+          `resuming deposit ${requestId}, whose transfer ${info.alreadyLanded ? "had already landed" : "landed in this run"}`,
+        );
+        return;
+      }
       const vaultAfter = await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes);
       expect(info.alreadyLanded).toBe(false);
       expect(vaultAfter - vaultBefore).toBe(DEPOSIT_AMOUNT);
