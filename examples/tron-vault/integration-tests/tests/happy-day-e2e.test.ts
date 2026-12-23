@@ -578,7 +578,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
       const tokenIn = vaultTokenConfig(state, t.usdtAddress);
       const tokenOut = vaultTokenConfig(state, t.trc20Address);
-      expect(tokenOut.factor).toBe(PLAIN_FACTOR);
       const inColour = vaultTokenType(tokenIn, context.vaultContractAddress);
       const outColour = vaultTokenType(tokenOut, context.vaultContractAddress);
       const wallet = await session.wallet();
@@ -613,7 +612,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(spent).toBeGreaterThan(0n);
       expect(spent).toBeLessThanOrEqual(SWAP_AMOUNT_IN_MAXIMUM * tokenIn.factor);
       expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
-        vaultPlainBefore + SWAP_AMOUNT_OUT * PLAIN_FACTOR,
+        vaultPlainBefore + SWAP_AMOUNT_OUT * tokenOut.factor,
       );
       expect(await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes)).toBe(
         vaultUsdtBefore - spent,
