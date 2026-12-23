@@ -73,7 +73,8 @@ As illustrated, the flow comprises 7 steps:
     depositor's nonce and gas on the pinned `evmChainId`. The **derivation
     path** is not an argument: the circuit recomputes the caller's
     [`userCommitment`](../../contract/src/erc20-vault.compact) from the
-    [`callerSecretKey()`](../../contract/src/erc20-vault.compact) witness, so
+    [`callerSecretKey()`](../../contract/src/erc20-vault.compact) witness and
+    the vault's own address, so
     the MPC signs with THIS caller's deposit account and no one else's.
   - It assembles the **SignBidirectionalEventV1**
     ([`constructSignBidirectionalEventV1`](https://github.com/sig-net/midnight-integration/blob/v0.28.0-rc.2/packages/signet-midnight/src/Signet.compact))

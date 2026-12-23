@@ -131,8 +131,8 @@ const evmEventIndex = (
 // A stranger's secret, which no request of these tests is started with.
 const OTHER_SECRET_KEY = bytes(32, 8);
 
-const DEPLOYER_COMMITMENT = pureCircuits.userCommitment(SECRET_KEY);
-const OTHER_COMMITMENT = pureCircuits.userCommitment(OTHER_SECRET_KEY);
+const DEPLOYER_COMMITMENT = pureCircuits.deployerCommitment(SECRET_KEY);
+const OTHER_COMMITMENT = pureCircuits.deployerCommitment(OTHER_SECRET_KEY);
 
 /**
  * A context over the state `ctx` left, calling as the stranger {@link OTHER_SECRET_KEY}.
@@ -699,7 +699,7 @@ describe("deposit round-trip", () => {
     expect(vault.lastSeen.lookup(started.result)).toBe(EVM_START_HEIGHT);
     expect(vault.depositArgsMap.lookup(started.result)).toEqual({
       request: VALID_DEPOSIT.deposit,
-      path: DEPLOYER_COMMITMENT,
+      path: USER_COMMITMENT,
       gas: VALID_DEPOSIT.gas,
     });
     expect(vault.startedRequests.isEmpty()).toBe(true);
