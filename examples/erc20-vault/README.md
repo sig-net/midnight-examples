@@ -185,7 +185,7 @@ It uses exactly three derivations:
 
 | Account / key | Path | What it does |
 |---|---|---|
-| The user's deposit account (EVM) | `userCommitment(callerSecretKey)`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
+| The user's deposit account (EVM) | `userCommitment(callerSecretKey, kernel.self())`, the caller's 32-byte identity commitment | Signs the deposit sweep `transfer(vault, amount)`. The user funds this address with the ERC20 being deposited plus gas ETH. One account per identity: the contract recomputes the commitment in-circuit from the secret-key witness, so the path is never a circuit argument and the MPC can only ever sign with THIS caller's account. |
 | The vault's own account (EVM) | The contract-fixed literal `"vault"` (`pad(32, "vault")`) | Holds the vault's ERC20 and stataToken balances and signs every withdrawal, approval, swap, supply, redeem and nonce replacement, at the nonce the flush assigns (a replacement reuses the nonce of the sent request it replaces). It also pays their gas, so the fee envelope is the vault's own gas settings, which only the deployer may change (`setGasParams`) and which each request copies at its start. |
 | The MPC RESPONSE key (secp256k1, not an account) | None: the response key is the contract's key of the `attestation` purpose, which takes no path | Signs every `RespondBidirectionalEvent` the MPC posts back for this contract, ECDSA over the attestation digest of the request id, block height, output kind, output width and output hash (the event carries all of them, the digest and the signature, never the output). It never signs transactions: it is per-client-contract yet independent of any request's own path, and the queue circuit (`queueAttestation`) verifies every attestation against it in-circuit. |
 
@@ -236,9 +236,9 @@ repeats across requests is what an observer can link.
 
 ### Secret keys
 
-A deposit's request names its path, `userCommitment(sk)`, and the EVM transfer
+A deposit's request names its path, `userCommitment(sk, vault)`, and the EVM transfer
 comes from the account derived at that path. Every deposit made with one secret
-key therefore shows the same path and the same EVM account.
+key in the same vault therefore shows the same path and the same EVM account.
 
 - **Use a new secret key for each deposit** when deposits must not be linked to
   each other. Each key has its own derived EVM account, which the depositor
@@ -246,12 +246,11 @@ key therefore shows the same path and the same EVM account.
   public on the EVM chain, so accounts funded from one source are linked there
   whatever the keys. Keep each key until its deposit has completed: only the
   identity that started a request can complete it.
-- **Use a different secret key for each vault contract.** `userCommitment`
-  hashes the secret key with a fixed tag, and with nothing that names the
-  contract. One key therefore gives the same commitment in every deployment of
-  this vault. Each contract has its own ledger state and none can read
-  another's, but the same commitment in the public requests of two vaults shows
-  that one user deposits in both.
+- The vault address is part of the commitment, so the same secret key gives
+  different commitments in different vaults. The deployer's identity,
+  `deployerCommitment(sk)`, is sealed before the vault has an address and binds
+  none, so a deployer key reused for two vaults shows the same commitment in
+  both: use a new deployer key for each deployment to avoid that.
 
 The integration tests take the key from `VAULT_USER_SECRET_KEY`, or from
 `USER_SEED` when it is unset.
@@ -360,8 +359,8 @@ export ledger mpcResponseKey: Secp256k1Point;
 //     commitment, the pinned EVM contracts, allowedTokens (each token's
 //     per-action fees) and the fee recipient's keys ...
 
-constructor(deployerCommitment: Bytes<32>, initialSignetSigner: SignetSigner) {
-  deployer = disclose(deployerCommitment);
+constructor(sealedDeployer: Bytes<32>, initialSignetSigner: SignetSigner) {
+  deployer = disclose(sealedDeployer);
   signetSigner = disclose(initialSignetSigner);
 }
 
@@ -447,7 +446,7 @@ Three vault-specific points:
   pins every exported path, and a literal copy of the path each notification
   vector names, to the compiled index, so a re-chunk fails a unit test.
 - The deploy tooling ([`deploy/src/deploy-vault.ts`](deploy/src/deploy-vault.ts)) computes
-  `deployerCommitment` off-chain by calling the compiled `userCommitment`
+  `sealedDeployer` off-chain by calling the compiled `deployerCommitment`
   circuit over the deployer's secret, never a TypeScript re-implementation.
 
 ### Setup step 4: pin the derived addresses and the response key

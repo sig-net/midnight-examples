@@ -236,7 +236,7 @@ const arrangeVault = async (arrangement: VaultArrangement) => {
   const contract = new Contract<VaultPrivateState>(witnesses);
   const deployed = await contract.initialState(
     createConstructorContext(createVaultPrivateState(SECRET_KEY), CPK),
-    pureCircuits.userCommitment(SECRET_KEY),
+    pureCircuits.deployerCommitment(SECRET_KEY),
     { bytes: hexToBytes(SIGNET_ADDRESS) },
   );
   const onChain = ContractState.deserialize(deployed.currentContractState.serialize());

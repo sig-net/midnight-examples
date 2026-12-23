@@ -387,7 +387,7 @@ export async function deployVault(
       env,
       deployConfig.deployerSeed,
     );
-    const deployerCommitment = pureCircuits.userCommitment(secretKey);
+    const deployerCommitment = pureCircuits.deployerCommitment(secretKey);
 
     // The signet signer the vault cross-contract-calls to register signature
     // request notifications, sealed into the vault as the SignetSigner
