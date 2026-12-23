@@ -256,6 +256,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   it(
     "startDeposit + sendDeposit record the request under the user's derivation path",
     async () => {
+      // A request id given in the environment resumes a prior run's deposit at its next stage.
+      if (env.DEPOSIT_REQUEST_ID) {
+        requestId = env.DEPOSIT_REQUEST_ID as RequestIdHex;
+        logSkip("deposit", `DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
+        return;
+      }
+
       const context = await session.vaultContext();
       const t = await tron();
       requestId = await startDeposit(context, t, {

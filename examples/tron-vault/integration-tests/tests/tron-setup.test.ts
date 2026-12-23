@@ -16,6 +16,7 @@ import {
   ensureTronLendDefaults,
   ensureUsdtLikeTestTrc20,
   fundTronAccounts,
+  tronTrxFloor,
 } from "../src/tron-setup.ts";
 import { ensureSunswapRouter } from "../src/tron-sunswap.ts";
 
@@ -229,4 +230,24 @@ describe("fundTronAccounts", () => {
     await fundTronAccounts({ ...FUNDED_ENV });
     expect(transfers).toEqual(expected);
   });
+});
+
+describe("tronTrxFloor", () => {
+  it.each([
+    { raw: undefined, expected: 2_000_000_000n },
+    { raw: "", expected: 2_000_000_000n },
+    { raw: "150000000", expected: 150_000_000n },
+    { raw: " 1 ", expected: 1n },
+  ])("reads $raw as $expected sun", ({ raw, expected }) => {
+    expect(tronTrxFloor({ TRON_TRX_FLOOR: raw })).toBe(expected);
+  });
+
+  it.each([{ raw: "0" }, { raw: "-5" }, { raw: "1.5" }, { raw: "150 TRX" }, { raw: "0100" }])(
+    "refuses $raw",
+    ({ raw }) => {
+      expect(() => tronTrxFloor({ TRON_TRX_FLOOR: raw })).toThrow(
+        "TRON_TRX_FLOOR must be a positive integer of sun",
+      );
+    },
+  );
 });
