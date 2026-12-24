@@ -11,7 +11,7 @@
 // spends). The router spends the vault account's USDC under the allowance
 // tests/approve-e2e.test.ts grants, so run AFTER it (FILE_ORDER). Recovery from a
 // run that died mid-flow (proof-server OOM): rerun this file with
-// SWAP_E2E_DEPOSIT_REQUEST_ID / SWAP_E2E_SWAP_REQUEST_ID set to the ids the failed
+// ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID / ERC20_SWAP_E2E_SWAP_REQUEST_ID set to the ids the failed
 // run printed.
 // A CI shard without approve-e2e runs tests/arrange-initialise-e2e.test.ts and
 // tests/arrange-router-approval-e2e.test.ts first instead: the same initialise and allowance.
@@ -32,6 +32,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
@@ -51,6 +52,7 @@ import { sendSwap } from "../src/flows/send-swap.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { SEPOLIA_EURC } from "../src/fork-funding.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -107,9 +109,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
         parseEther("0.01"),
       );
       // A resumed deposit already swept its ERC20, so nothing is required then.
-      const required = env.SWAP_E2E_DEPOSIT_REQUEST_ID
-        ? 0n
-        : await swapQuotedCap(rpcUrl, erc20Address, SEPOLIA_EURC);
+      const required =
+        resumedRequestId(env, ResumeVariable.SwapE2eDeposit) !== undefined
+          ? 0n
+          : await swapQuotedCap(rpcUrl, erc20Address, SEPOLIA_EURC);
       const { balance, decimals } = await getErc20Balance(rpcUrl, erc20Address, userAddress);
       console.log(
         `${userAddress}: ${fundingSummary(balance, required, decimals, erc20Address)} (quoted deposit)`,
@@ -170,14 +173,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
         .swap;
       const { requestId } = await runDepositRoundTrip(session, {
         amount: amountInMaximum + swapFee,
-        reuseRequestId: env.SWAP_E2E_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+        reuseRequestId: resumedRequestId(env, ResumeVariable.SwapE2eDeposit),
       });
 
       banner([
         `Arrange deposit ${requestId} complete: the caller holds the quoted cap of ${String(amountInMaximum)} base units.`,
         "",
         "If a later step dies (e.g. proof-server OOM), resume with",
-        `  SWAP_E2E_DEPOSIT_REQUEST_ID=${requestId}`,
+        `  ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID=${requestId}`,
       ]);
 
       expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -185,15 +188,16 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
     2 * POLL_TIMEOUT_MS + 15 * MINUTE,
   );
 
-  // Populated by the start stage (or SWAP_E2E_SWAP_REQUEST_ID) for the later stages.
+  // Populated by the start stage (or ERC20_SWAP_E2E_SWAP_REQUEST_ID) for the later stages.
   let swapRequestId: RequestIdHex;
 
   it(
     "startSwap: burn the shielded USDC cap for an exact EURC buy",
     async () => {
-      if (env.SWAP_E2E_SWAP_REQUEST_ID) {
-        swapRequestId = env.SWAP_E2E_SWAP_REQUEST_ID as RequestIdHex;
-        logSkip("swap", `SWAP_E2E_SWAP_REQUEST_ID present, resuming swap '${swapRequestId}'`);
+      const resumed = resumedRequestId(env, ResumeVariable.SwapE2eSwap);
+      if (resumed !== undefined) {
+        swapRequestId = resumed;
+        logSkip("swap", `ERC20_SWAP_E2E_SWAP_REQUEST_ID present, resuming swap '${swapRequestId}'`);
         return;
       }
       expect(amountInMaximum).toBeDefined();
@@ -214,7 +218,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault swap e2e", () =
         `  request id: ${swapRequestId}`,
         "",
         "The caller's shielded USDC cap is burned. If a later step dies,",
-        `resume with SWAP_E2E_SWAP_REQUEST_ID=${swapRequestId}`,
+        `resume with ERC20_SWAP_E2E_SWAP_REQUEST_ID=${swapRequestId}`,
       ]);
     },
     5 * MINUTE,

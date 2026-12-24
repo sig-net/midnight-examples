@@ -11,7 +11,7 @@
 // setup defaults VAULT_DEPLOYER_SECRET_KEY to it). Run AFTER
 // tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there. Recovery from a
 // run that died mid-flow (proof-server OOM): rerun this file with
-// APPROVE_ROUTER_REQUEST_ID / APPROVE_STATA_REQUEST_ID set to the ids the failed run
+// ERC20_APPROVE_ROUTER_REQUEST_ID / ERC20_APPROVE_STATA_REQUEST_ID set to the ids the failed run
 // printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -28,6 +28,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, type Transaction } from "ethers";
@@ -138,9 +139,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       it(
         `start: the deployer starts the ${name}, which takes its vault nonce, and it is sent`,
         async () => {
-          const resumeId = env[resumeVariable];
-          if (resumeId) {
-            requestId = resumeId as RequestIdHex;
+          const resumeId = resumedRequestId(env, resumeVariable);
+          if (resumeId !== undefined) {
+            requestId = resumeId;
             logSkip(name, `${resumeVariable} present, resuming request '${requestId}'`);
             return;
           }

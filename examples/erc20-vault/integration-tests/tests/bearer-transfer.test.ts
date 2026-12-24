@@ -22,7 +22,7 @@
 //
 // Run AFTER tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there.
 // Recovery from a run that died mid-flow (proof-server OOM): rerun this file
-// with BEARER_TRANSFER_DEPOSIT_REQUEST_ID / BEARER_TRANSFER_WITHDRAW_REQUEST_ID
+// with ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID / ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID
 // set to the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -42,6 +42,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits, type Transaction } from "ethers";
@@ -59,6 +60,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -239,14 +241,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         } else {
           ({ requestId } = await runDepositRoundTrip(session, {
             amount: needed,
-            reuseRequestId: env.BEARER_TRANSFER_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+            reuseRequestId: resumedRequestId(env, ResumeVariable.BearerTransferDeposit),
           }));
 
           banner([
             `Arrange deposit ${String(requestId)} complete: wallet A holds ${String(needed)} base units of shielded vault tokens.`,
             "",
             "If a later step dies (e.g. proof-server OOM), resume with",
-            `  BEARER_TRANSFER_DEPOSIT_REQUEST_ID=${String(requestId)}`,
+            `  ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID=${String(requestId)}`,
           ]);
         }
 
@@ -385,18 +387,19 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       15 * MINUTE,
     );
 
-    // Populated by the request leg (or BEARER_TRANSFER_WITHDRAW_REQUEST_ID) for
+    // Populated by the request leg (or ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID) for
     // the subsequent stages.
     let withdrawRequestId: RequestIdHex;
 
     it(
       "new owner: wallet B burns the transferred vault tokens in a withdraw",
       async () => {
-        if (env.BEARER_TRANSFER_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.BEARER_TRANSFER_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.BearerTransferWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
-            `BEARER_TRANSFER_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
+            `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
           );
           return;
         }
@@ -420,7 +423,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           "",
           "B's transferred vault tokens are burned: same coins, new owner, no",
           "vault-side registry consulted. If a later step dies, resume with",
-          `  BEARER_TRANSFER_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
+          `  ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
         ]);
       },
       15 * MINUTE,
