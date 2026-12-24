@@ -1,5 +1,5 @@
 // The example's setup pipeline: compose the ordered steps
-// (environment check -> wallet seeds + root funding -> EVM chain + output
+// (environment check -> signet event scan bound -> wallet seeds + root funding -> EVM chain + output
 // source + trace RPC check + test token + allowed tokens -> MPC key derivation -> signet deploy -> signet responder deploy -> fakenet responder hand-off ->
 // vault zk compile + deploy -> MPC response key -> derived EVM addresses ->
 // fork dealing -> fork dependency check -> MPC hand-off printout) from the
@@ -37,6 +37,7 @@ import {
   ensureMpcResponseKey,
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
+  ensureSignetEventsFromBlock,
   ensureWalletSeeds,
   ensureWalletsFunded,
   explainDustSpendRejection,
@@ -57,6 +58,7 @@ import { uniswapAvailable } from "./evm-swap.ts";
 import { dealForkEvmAccounts, SEPOLIA_EURC, SEPOLIA_USDC } from "./fork-funding.ts";
 import { assertDebugTraceAvailable } from "./observed-execution.ts";
 import { OutputSource, parseOutputSource } from "./output-source.ts";
+import { ResumeVariable } from "./resume-variable.ts";
 import { resolveUserIdentity } from "./vault-identity.ts";
 
 /**
@@ -425,6 +427,10 @@ const STEPS: readonly SetupStep[] = [
       defaultEvmRpcUrl(env);
       await assertEnvironment(env);
     },
+  ],
+  [
+    "setup: bound the signet event scans at the Midnight tip",
+    (env) => ensureSignetEventsFromBlock(env, Object.values(ResumeVariable)),
   ],
   ["setup: resolve/generate wallet seeds (root + deployer/user/mpc responder)", ensureWalletSeeds],
   ["setup: inspect role wallets and fund empty wallets", ensureWalletsFunded],

@@ -11,7 +11,11 @@ import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
 import { signetEventSourceFromIndexer, SignetRequestResponseReader } from "@sig-net/midnight";
 import { getMidnightNodeConfig, type MidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import type { ProofServerObserver } from "@sig-net/midnight-examples-lib";
-import { requireEnv, type SessionWallet } from "@sig-net/midnight-examples-test-harness";
+import {
+  requireEnv,
+  type SessionWallet,
+  signetEventsFromBlock,
+} from "@sig-net/midnight-examples-test-harness";
 import {
   createVaultPrivateState,
   type DeployedVaultContract,
@@ -40,6 +44,8 @@ export interface VaultContext {
   readonly vaultContractAddress: string;
   /** Address of the deployed signet responder contract on Midnight, which emits the MPC's responses. */
   readonly responderContractAddress: string;
+  /** The Midnight block a response reader's first scan starts at (`MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK`). */
+  readonly signetEventsFromBlock: number | undefined;
   /** The caller identity every vault interaction is bound to. */
   readonly identity: UserIdentity;
   /** The vault's provider set (public data / proof / zk-config / private state / wallet). */
@@ -83,6 +89,7 @@ export async function createVaultContext(
     nodeConfig,
     vaultContractAddress,
     responderContractAddress,
+    signetEventsFromBlock: signetEventsFromBlock(env),
     identity,
     providers,
     vault,
@@ -108,6 +115,7 @@ export function createResponseReader(
     requesterContractAddress: context.vaultContractAddress,
     requesterRequestsPath: requestsPath,
     responderContractAddress: context.responderContractAddress,
+    responderEventsFromBlock: context.signetEventsFromBlock,
     publicDataProvider: context.providers.publicDataProvider,
     eventSource: signetEventSourceFromIndexer({ queryUrl: context.nodeConfig.indexerUrl }),
   });

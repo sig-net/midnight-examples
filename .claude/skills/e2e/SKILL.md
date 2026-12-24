@@ -12,8 +12,8 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (193 tests: fourteen e2e specs carrying 137, plus seven offline
-specs carrying 56). The pipeline itself (globalSetup steps + flow test
+suite (307 tests: fourteen e2e specs carrying 137, plus nine offline
+specs carrying 170). The pipeline itself (globalSetup steps + flow test
 files) lives in `examples/erc20-vault/integration-tests/`. Setup (compile,
 deploy, key and address derivation, responder hand-off) runs in vitest
 globalSetup before ANY flow file (including single-file runs), and flow files
@@ -119,7 +119,7 @@ vault with every circuit).
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
   `admin-replace-nonce-e2e` **12**, `concurrent-flush-e2e` **10**,
-  then the seven unpinned offline specs (**56**) last. 193 total. The setup
+  then the nine unpinned offline specs (**170**) last. 307 total. The setup
   pipeline verifies Uniswap and the stataUSDC wrapper are deployed on the fork,
   so a fork missing either fails the run at setup rather than mid-spec.
 - **Wallets are role wallets funded from ROOT at setup.** The setup's
@@ -231,27 +231,27 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   another deposit:
   `<RESUME_VAR>=<id> yarn test:erc20-vault:e2e tests/<spec-file>`.
   Resume vars (each spec prints its ids in banners as it goes):
-  - `happy-day-e2e`: `DEPOSIT_REQUEST_ID` / `WITHDRAW_REQUEST_ID`
+  - `happy-day-e2e`: `ERC20_DEPOSIT_REQUEST_ID` / `ERC20_WITHDRAW_REQUEST_ID`
   - `deposit-withdrawal-failure-refund`:
-    `FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `FAILURE_REFUND_WITHDRAW_REQUEST_ID`
+    `ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID`
   - `deposit-claimant-not-caller`:
-    `DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID`
-  - `false-claimer`: `FALSE_CLAIMER_DEPOSIT_REQUEST_ID`
-  - `bearer-transfer`: `BEARER_TRANSFER_DEPOSIT_REQUEST_ID` /
-    `BEARER_TRANSFER_WITHDRAW_REQUEST_ID`
-  - `approve-e2e`: `APPROVE_ROUTER_REQUEST_ID` / `APPROVE_STATA_REQUEST_ID`
-  - `swap-e2e`: `SWAP_E2E_DEPOSIT_REQUEST_ID` / `SWAP_E2E_SWAP_REQUEST_ID`
-  - `supply-redeem-e2e`: `SUPPLY_DEPOSIT_REQUEST_ID` / `SUPPLY_REQUEST_ID` /
-    `REDEEM_REQUEST_ID`
-  - `supply-refund-e2e`: `SUPPLY_REFUND_DEPOSIT_REQUEST_ID` /
-    `SUPPLY_REFUND_SUPPLY_REQUEST_ID`
-  - `swap-refund-e2e`: `SWAP_REFUND_DEPOSIT_REQUEST_ID` / `SWAP_REFUND_SWAP_REQUEST_ID`
-  - `redeem-refund-e2e`: `REDEEM_REFUND_DEPOSIT_REQUEST_ID` /
-    `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID`
-  - `admin-replace-nonce-e2e`: `REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
-    `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
-  - `concurrent-flush-e2e`: `CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` /
-    `CONCURRENT_FLUSH_CANARY_REQUEST_ID`
+    `ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID`
+  - `false-claimer`: `ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID`
+  - `bearer-transfer`: `ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID` /
+    `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID`
+  - `approve-e2e`: `ERC20_APPROVE_ROUTER_REQUEST_ID` / `ERC20_APPROVE_STATA_REQUEST_ID`
+  - `swap-e2e`: `ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_E2E_SWAP_REQUEST_ID`
+  - `supply-redeem-e2e`: `ERC20_SUPPLY_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REQUEST_ID` /
+    `ERC20_REDEEM_REQUEST_ID`
+  - `supply-refund-e2e`: `ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID` /
+    `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID`
+  - `swap-refund-e2e`: `ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_REFUND_SWAP_REQUEST_ID`
+  - `redeem-refund-e2e`: `ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID` /
+    `ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID`
+  - `admin-replace-nonce-e2e`: `ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
+    `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
+  - `concurrent-flush-e2e`: `ERC20_CONCURRENT_FLUSH_DEPOSIT_REQUEST_ID` /
+    `ERC20_CONCURRENT_FLUSH_CANARY_REQUEST_ID`
 
   `broadcastEvm` is idempotent, so already-mined transfers skip through, and
   every spec skips already-claimed/settled requests cleanly. Expect the OOM

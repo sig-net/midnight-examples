@@ -1,5 +1,5 @@
 // The GENERIC setup steps every example's pipeline composes: environment
-// check → wallet seed resolution + root funding (wallets.ts) → EVM chain
+// check → signet event scan bound → wallet seed resolution + root funding (wallets.ts) → EVM chain
 // resolution → MPC key derivation → signet signer deploy → signet
 // responder deploy → fakenet responder hand-off → MPC hand-off printout. EVM token and account funding
 // is example-specific and lives in the example itself.
@@ -29,12 +29,18 @@ import {
   findMpcRootPublicKey,
   findSignerContractAddress,
   getMidnightNodeConfig,
+  indexerWalletCacheChain,
   isLocalStandaloneNetwork,
   type WalletRegistry,
 } from "@sig-net/midnight-contract-deploy";
 import { getEvmChainId, parseDotEnv, REPO_ROOT } from "@sig-net/midnight-examples-lib";
 
-import { requireEnv } from "./e2e-env.ts";
+import {
+  optionalEnv,
+  requireEnv,
+  SIGNET_EVENTS_FROM_BLOCK_ENV_VAR,
+  signetEventsFromBlock,
+} from "./e2e-env.ts";
 import { appendRepoDotEnv, persistToDotEnv } from "./env-file.ts";
 import { runCommand, runRootScript } from "./exec.ts";
 import { deriveMpcKeys, generateMpcRootKey } from "./mpc-keys.ts";
@@ -74,6 +80,53 @@ export async function assertEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   await assertCommandAvailable("compact", ["--version"]);
   console.log(
     `targeting the ${nodeConfig.networkId} network at ${redactUrlToOrigin(nodeConfig.nodeUrl)}`,
+  );
+}
+
+/**
+ * Set `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` to the Midnight tip the indexer reports, read before the
+ * suite submits its first request: a request's notification and responses are emitted after it,
+ * so none of this run's events sit below that block, and the scans skip the history before it.
+ * An explicit value is kept. A run that resumes an earlier run's request (one of
+ * `resumeVariables` is set, by {@link optionalEnv}'s rule) leaves it unset, so the scans start at
+ * the first event, because that request's events may sit below the tip.
+ *
+ * @param env - The suite's env accumulator, whose `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` this sets.
+ * @param resumeVariables - Every variable the example's specs resume a request from.
+ * @throws {Error} If a set `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` is not a non-negative integer, or
+ *   the indexer cannot be read.
+ */
+export async function ensureSignetEventsFromBlock(
+  env: NodeJS.ProcessEnv,
+  resumeVariables: readonly string[],
+): Promise<void> {
+  const step = "bound the signet event scans at the Midnight tip";
+  const preset = signetEventsFromBlock(env);
+  if (preset !== undefined) {
+    logSkip(step, `${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR} is set (${String(preset)})`);
+    return;
+  }
+  const resumed = resumeVariables.filter((name) => optionalEnv(env, name) !== undefined).sort();
+  if (resumed.length > 0) {
+    banner([
+      `RESUMING ${resumed.join(", ")}: the signet event scans start at the first event`,
+      "A resumed request's events may sit below the Midnight tip, so the scans are unbounded.",
+      `Set ${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR} to a block at or before the oldest resumed`,
+      "request's to make them fast.",
+    ]);
+    return;
+  }
+  const tip = await indexerWalletCacheChain(getMidnightNodeConfig(env).indexerUrl).readBlock();
+  if (tip === undefined) {
+    logSkip(step, "the indexer reports no block yet, so the scans start at the first event");
+    return;
+  }
+  env[SIGNET_EVENTS_FROM_BLOCK_ENV_VAR] = String(tip.height);
+  console.log(
+    `read ${SIGNET_EVENTS_FROM_BLOCK_ENV_VAR}=${String(tip.height)} from the indexer's tip`,
+  );
+  console.log(
+    " ➜ the scans of the signet signer's notifications and the responder's responses start there",
   );
 }
 
@@ -254,8 +307,8 @@ export function ensureMpcSecp256k1Pubkey(
     // A held root key names a fakenet, whose key the SDK never publishes: only
     // an environment preset is checked, never the network's published key.
     const derived = normaliseSecp256k1PublicKey(mpcKeys(env).secp256k1CompressedPubkey);
-    const supplied = env.MPC_SECP256K1_PUBKEY?.trim();
-    if (supplied) {
+    const supplied = optionalEnv(env, "MPC_SECP256K1_PUBKEY");
+    if (supplied !== undefined) {
       const preset = normaliseSecp256k1PublicKey(supplied);
       console.log(`Found MPC_SECP256K1_PUBKEY as ${preset}`);
       if (preset !== derived) {

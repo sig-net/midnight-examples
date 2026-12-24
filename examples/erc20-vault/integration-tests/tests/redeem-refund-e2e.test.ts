@@ -15,8 +15,8 @@
 // burns. Run AFTER tests/happy-day-e2e.test.ts (initialise) and
 // tests/approve-e2e.test.ts (the wrapper's allowance on the underlying, which the
 // supply needs), as FILE_ORDER pins. Recovery from a run that died mid-flow
-// (proof-server OOM): rerun this file with REDEEM_REFUND_DEPOSIT_REQUEST_ID /
-// REDEEM_REFUND_SUPPLY_REQUEST_ID / REDEEM_REFUND_REDEEM_REQUEST_ID set to the
+// (proof-server OOM): rerun this file with ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID /
+// ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID / ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID set to the
 // ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -36,6 +36,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
@@ -54,6 +55,7 @@ import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startRedeem } from "../src/flows/start-redeem.ts";
 import { runSupplyRoundTrip } from "../src/flows/supply-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
@@ -129,7 +131,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         expect(userEth, `fund ${userAddress} with >= 0.01 ETH on EVM`).toBeGreaterThanOrEqual(
           parseEther("0.01"),
         );
-        const required = env.REDEEM_REFUND_DEPOSIT_REQUEST_ID === undefined ? SUPPLY_AMOUNT : 0n;
+        const required =
+          resumedRequestId(env, ResumeVariable.RedeemRefundDeposit) === undefined
+            ? SUPPLY_AMOUNT
+            : 0n;
         const { balance, decimals } = await getErc20Balance(rpcUrl, underlying, userAddress);
         console.log(
           `${userAddress}: ${fundingSummary(balance, required, decimals, underlying)} (supplied amount)`,
@@ -183,14 +188,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
           erc20Address: underlying,
-          reuseRequestId: env.REDEEM_REFUND_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.RedeemRefundDeposit),
         });
 
         banner([
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded underlying.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  REDEEM_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -207,7 +212,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       async () => {
         const supplied = await runSupplyRoundTrip(session, {
           amount: SUPPLY_AMOUNT,
-          reuseRequestId: env.REDEEM_REFUND_SUPPLY_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.RedeemRefundSupply),
         });
         shares = supplied.shares;
 
@@ -215,7 +220,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Arrange supply ${supplied.requestId} complete: the caller holds ${String(shares)} shielded shares.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  REDEEM_REFUND_SUPPLY_REQUEST_ID=${supplied.requestId}`,
+          `  ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID=${supplied.requestId}`,
         ]);
 
         expect(shares).toBeGreaterThan(0n);
@@ -251,18 +256,19 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       3 * MINUTE,
     );
 
-    // Populated by the start stage (or REDEEM_REFUND_REDEEM_REQUEST_ID) for the
+    // Populated by the start stage (or ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID) for the
     // later stages.
     let redeemRequestId: RequestIdHex;
 
     it(
       "redeem: burn the shielded shares for a redeem the vault cannot fund",
       async () => {
-        if (env.REDEEM_REFUND_REDEEM_REQUEST_ID) {
-          redeemRequestId = env.REDEEM_REFUND_REDEEM_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.RedeemRefundRedeem);
+        if (resumed !== undefined) {
+          redeemRequestId = resumed;
           logSkip(
             "redeem",
-            `REDEEM_REFUND_REDEEM_REQUEST_ID present, resuming redeem '${redeemRequestId}'`,
+            `ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID present, resuming redeem '${redeemRequestId}'`,
           );
           return;
         }
@@ -284,7 +290,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${redeemRequestId}`,
           "",
           "The caller's shielded shares are burned. If a later step dies,",
-          `resume with REDEEM_REFUND_REDEEM_REQUEST_ID=${redeemRequestId}`,
+          `resume with ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID=${redeemRequestId}`,
         ]);
       },
       5 * MINUTE,

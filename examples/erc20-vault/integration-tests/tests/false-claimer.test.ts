@@ -21,7 +21,7 @@
 //
 // Run AFTER tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives
 // there. Recovery from a run that died mid-flow (proof-server OOM): rerun
-// this file with FALSE_CLAIMER_DEPOSIT_REQUEST_ID set to the id the failed
+// this file with ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID set to the id the failed
 // run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -34,6 +34,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits } from "ethers";
@@ -45,6 +46,7 @@ import { drainVaultErc20 } from "../src/fakenet-vault-account.ts";
 import { completeDeposit } from "../src/flows/complete-deposit.ts";
 import { runDepositRoundTrip } from "../src/flows/deposit-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 
 const MINUTE = 60_000;
@@ -167,7 +169,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       async () => {
         const { requestId, claimed } = await runDepositRoundTrip(session, {
           amount: DEPOSIT_AMOUNT,
-          reuseRequestId: env.FALSE_CLAIMER_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.FalseClaimerDeposit),
           skipClaim: true,
         });
         depositRequestId = requestId;
@@ -186,7 +188,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `Arrange deposit ${requestId} complete — attested, UNCLAIMED, on the ledger: ${String(requestOnLedger)}.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  FALSE_CLAIMER_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
       },
       2 * POLL_TIMEOUT_MS + 15 * MINUTE,

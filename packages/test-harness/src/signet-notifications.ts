@@ -15,7 +15,7 @@ import {
 } from "@sig-net/midnight";
 import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 
-import { requireEnv } from "./e2e-env.ts";
+import { requireEnv, signetEventsFromBlock } from "./e2e-env.ts";
 
 /** What to poll the signet signer's notification events for. */
 export interface SignetNotificationPoll {
@@ -39,7 +39,8 @@ export interface SignetNotificationPoll {
 /**
  * Poll the signet signer's emitted Misc events (read the way the MPC reads
  * them: through the indexer's contract-events query and the shared event
- * decoders) until a SignBidirectionalEvent notification declaring
+ * decoders), from the block `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` names or the
+ * first event when it is unset, until a SignBidirectionalEvent notification declaring
  * `requestId` and naming `callerAddress` with `requestsPath` appears and
  * decodes, or `timeoutMs` (default 60s) passes. Undecodable events are
  * skipped: the poll is a matcher, not a validator.
@@ -47,7 +48,8 @@ export interface SignetNotificationPoll {
  * @param options - The env, expected request id and caller pointer, and
  *   patience.
  * @returns The decoded V1 notification.
- * @throws {Error} When no matching decodable event is indexed in time.
+ * @throws {Error} When no matching decodable event is indexed in time, or
+ *   `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` is not a non-negative integer.
  */
 export async function pollSignetNotification(
   options: SignetNotificationPoll,
@@ -56,13 +58,14 @@ export async function pollSignetNotification(
   const eventSource = signetEventSourceFromIndexer({
     queryUrl: getMidnightNodeConfig(options.env).indexerUrl,
   });
+  const bounds = { fromBlock: signetEventsFromBlock(options.env) };
   const expectedCaller = stripHexPrefix(options.callerAddress).toLowerCase();
   const expectedPath = [...options.requestsPath];
 
   const timeoutMs = options.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    for await (const event of eventSource.streamSignetEvents(signetAddress)) {
+    for await (const event of eventSource.streamSignetEvents(signetAddress, bounds)) {
       let decoded:
         | DecodedSignetEventNamed<SignetEventName.SignBidirectionalEvent, IndexedSignetMiscEvent>
         | undefined;

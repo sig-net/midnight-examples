@@ -17,8 +17,8 @@
 // caller must hold shielded underlying to surrender). Run AFTER
 // tests/happy-day-e2e.test.ts (initialise) and tests/approve-e2e.test.ts, as
 // FILE_ORDER pins. Recovery from a run that died mid-flow (proof-server OOM):
-// rerun this file with SUPPLY_REFUND_DEPOSIT_REQUEST_ID /
-// SUPPLY_REFUND_SUPPLY_REQUEST_ID set to the ids the failed run printed.
+// rerun this file with ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID /
+// ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID set to the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
 // (src/flows/), in-process, never a subprocess.
@@ -35,6 +35,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, formatUnits, parseEther, type Transaction } from "ethers";
@@ -52,6 +53,7 @@ import {
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
 import { startSupply } from "../src/flows/start-supply.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import type { VaultContext } from "../src/vault-context.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
@@ -130,7 +132,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         expect(userEth, `fund ${userAddress} with >= 0.01 ETH on EVM`).toBeGreaterThanOrEqual(
           parseEther("0.01"),
         );
-        const required = env.SUPPLY_REFUND_DEPOSIT_REQUEST_ID === undefined ? SUPPLY_AMOUNT : 0n;
+        const required =
+          resumedRequestId(env, ResumeVariable.SupplyRefundDeposit) === undefined
+            ? SUPPLY_AMOUNT
+            : 0n;
         const { balance, decimals } = await getErc20Balance(rpcUrl, underlying, userAddress);
         console.log(
           `${userAddress}: ${fundingSummary(balance, required, decimals, underlying)} (supplied amount)`,
@@ -187,14 +192,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
           erc20Address: underlying,
-          reuseRequestId: env.SUPPLY_REFUND_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.SupplyRefundDeposit),
         });
 
         banner([
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded underlying.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  SUPPLY_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -227,18 +232,19 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       3 * MINUTE,
     );
 
-    // Populated by the start stage (or SUPPLY_REFUND_SUPPLY_REQUEST_ID) for the
+    // Populated by the start stage (or ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID) for the
     // later stages.
     let supplyRequestId: RequestIdHex;
 
     it(
       "supply: burn the shielded underlying for a deposit the vault cannot fund",
       async () => {
-        if (env.SUPPLY_REFUND_SUPPLY_REQUEST_ID) {
-          supplyRequestId = env.SUPPLY_REFUND_SUPPLY_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.SupplyRefundSupply);
+        if (resumed !== undefined) {
+          supplyRequestId = resumed;
           logSkip(
             "supply",
-            `SUPPLY_REFUND_SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`,
+            `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID present, resuming supply '${supplyRequestId}'`,
           );
           return;
         }
@@ -256,7 +262,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${supplyRequestId}`,
           "",
           "The caller's shielded underlying is burned. If a later step dies,",
-          `resume with SUPPLY_REFUND_SUPPLY_REQUEST_ID=${supplyRequestId}`,
+          `resume with ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID=${supplyRequestId}`,
         ]);
       },
       5 * MINUTE,
