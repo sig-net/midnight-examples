@@ -786,8 +786,8 @@ from the first event, since that request's events can sit below the tip, unless
 `MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` names a block at or before that request's.
 A value set by hand always wins.
 
-A happy-day run that died after its deposit was sent resumes when
-`TRON_DEPOSIT_REQUEST_ID` is set to the id the `deposit <id> sent.` banner
+A happy-day run that died after its deposit was started resumes when
+`TRON_DEPOSIT_REQUEST_ID` is set to the id the `deposit <id> started.` banner
 printed and the happy-day spec runs again as above, with no test filter. A
 blank `TRON_DEPOSIT_REQUEST_ID` counts as unset, and one that is not a 32-byte
 hex request id fails the deposit test. The run skips `startDeposit` and takes the request
