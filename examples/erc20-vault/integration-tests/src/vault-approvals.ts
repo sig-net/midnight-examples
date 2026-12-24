@@ -7,6 +7,7 @@ import { ethers } from "ethers";
 
 import { sendApprove } from "./flows/send-approve.ts";
 import { startApproveRouter, startApproveStata } from "./flows/start-approve.ts";
+import { ResumeVariable } from "./resume-variable.ts";
 import type { VaultContext } from "./vault-context.ts";
 
 /** The ERC20 an approval is sent to and the spender it grants, as 0x hex. */
@@ -22,7 +23,7 @@ export interface ApprovalStage {
   /** The approval, as the stage names read. */
   readonly name: string;
   /** The env variable that resumes this approval's open request. */
-  readonly resumeVariable: string;
+  readonly resumeVariable: ResumeVariable;
   /**
    * Start the approval and send it, returning its request id.
    *
@@ -43,7 +44,7 @@ export interface ApprovalStage {
 /** The Uniswap router's allowance on the suite's ERC20, which a swap out of it needs. */
 export const ROUTER_APPROVAL: ApprovalStage = {
   name: "router approval",
-  resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
+  resumeVariable: ResumeVariable.ApproveRouter,
   start: async (context) =>
     sendApprove(context, await startApproveRouter(context, { erc20Address: context.erc20Address })),
   allowance: (context, state) => ({
@@ -55,7 +56,7 @@ export const ROUTER_APPROVAL: ApprovalStage = {
 /** The stataToken wrapper's allowance on its underlying, which a supply needs. */
 export const STATA_APPROVAL: ApprovalStage = {
   name: "stata approval",
-  resumeVariable: "APPROVE_STATA_REQUEST_ID",
+  resumeVariable: ResumeVariable.ApproveStata,
   start: async (context) => sendApprove(context, await startApproveStata(context)),
   allowance: (_context, state) => ({
     token: `0x${bytesToHex(state.stataUnderlying)}`,

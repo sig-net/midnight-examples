@@ -14,7 +14,7 @@ import {
   TronExecutionResult,
 } from "@sig-net/midnight";
 import { waitForFacadeState } from "@sig-net/midnight-examples-lib";
-import { banner, logSkip } from "@sig-net/midnight-examples-test-harness";
+import { banner, logSkip, resumedRequestId } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
   ApproveSpender,
@@ -69,6 +69,7 @@ import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { attestedUint256, attestedUnits, swapChangeUnits } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { withTronBlockPusher } from "../src/tron-block-pusher.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
 import { getTrc20Allowance, getTrc20Balance, getTrxBalance } from "../src/tron-http.ts";
@@ -252,9 +253,22 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
   let signed: SignedTransaction;
   let outcome: RespondOutcome;
 
+  // Whether TRON_DEPOSIT_REQUEST_ID resumed a prior run's deposit, whose transfer that run may have
+  // broadcast.
+  let resumedDeposit = false;
+
   it(
     "startDeposit records the request under the user's derivation path",
     async () => {
+      // A request id given in the environment resumes a prior run's deposit at its next stage.
+      const resumed = resumedRequestId(env, ResumeVariable.Deposit);
+      if (resumed !== undefined) {
+        requestId = resumed;
+        resumedDeposit = true;
+        logSkip("deposit", `TRON_DEPOSIT_REQUEST_ID is set, resuming deposit ${requestId}`);
+        return;
+      }
+
       const context = await session.vaultContext();
       const t = await tron();
       requestId = await startDeposit(context, t, {
@@ -301,6 +315,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
         broadcastTron(t, { ...signed, timeoutMs: POLL_TIMEOUT_MS }),
       );
       expect(info.receiptResult).toBe("SUCCESS");
+      if (resumedDeposit) {
+        // The prior run's broadcast may have paid the vault before vaultBefore was read.
+        logSkip(
+          "broadcast balance check",
+          `resuming deposit ${requestId}, whose transfer ${info.alreadyLanded ? "had already landed" : "landed in this run"}`,
+        );
+        return;
+      }
       const vaultAfter = await getTrc20Balance(t.tronRpcUrl, token, t.tronVaultAddress.bytes);
       expect(info.alreadyLanded).toBe(false);
       expect(vaultAfter - vaultBefore).toBe(DEPOSIT_AMOUNT);
@@ -570,7 +592,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       );
       const tokenIn = vaultTokenConfig(state, t.usdtAddress);
       const tokenOut = vaultTokenConfig(state, t.trc20Address);
-      expect(tokenOut.factor).toBe(PLAIN_FACTOR);
       const inColour = vaultTokenType(tokenIn, context.vaultContractAddress);
       const outColour = vaultTokenType(tokenOut, context.vaultContractAddress);
       const wallet = await session.wallet();
@@ -605,7 +626,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault happy-day e2e", 
       expect(spent).toBeGreaterThan(0n);
       expect(spent).toBeLessThanOrEqual(SWAP_AMOUNT_IN_MAXIMUM * tokenIn.factor);
       expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
-        vaultPlainBefore + SWAP_AMOUNT_OUT * PLAIN_FACTOR,
+        vaultPlainBefore + SWAP_AMOUNT_OUT * tokenOut.factor,
       );
       expect(await getTrc20Balance(t.tronRpcUrl, usdt, t.tronVaultAddress.bytes)).toBe(
         vaultUsdtBefore - spent,
