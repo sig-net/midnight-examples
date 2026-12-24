@@ -1,5 +1,6 @@
-// One vault approval's full journey as one arrange-stage helper: the start, the MPC signature,
-// the broadcast, the MPC attestation and completeApprove.
+// One vault approval's three transactions as one arrange-stage helper: the start, then, after
+// the MPC signature, the broadcast and the MPC attestation, the attestation's record and
+// completeApprove.
 import { type RequestIdHex, TronExecutionResult } from "@sig-net/midnight";
 import { VAULT_APPROVE_REQUESTS_PATH } from "@sig-net/midnight-examples-tron-vault-contract";
 

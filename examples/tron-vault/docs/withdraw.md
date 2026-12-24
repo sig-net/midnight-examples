@@ -36,16 +36,13 @@ it builds, so a later `setFeeLimits` never reaches a request in flight.
 
 ### No time checks, no cancel
 
-The vault never compares the window with the block time, at the start or at the
-send. `startWithdraw` checks only that Tron can encode the window (every field
-fits a signed 64-bit integer and the expiration follows the timestamp), and
-anyone may call `sendWithdraw` at any time.
+The vault never compares the window with the block time. `startWithdraw` checks
+only that Tron can encode the window (every field fits a signed 64-bit integer
+and the expiration follows the timestamp), and lands at any time.
 
 A time check could not decide what matters. Whether a transaction can still land
 depends on the time of Tron's head block and on the reference block, and the
-vault sees neither. A send refused for coming too late would also leave a burned
-coin with no request to settle it, and the vault would need a circuit to cancel
-it. The MPC instead admits a request whatever its window and answers a
+vault sees neither. The MPC admits a request whatever its window and answers a
 transaction that never lands as unviable once no block up to the first
 solidified block at or past its expiration includes it, whether or not the chain
 holds its reference block. Every withdrawal therefore has one exit,
@@ -65,17 +62,20 @@ covered by the stale rule below.
 
 ### A stale attestation settles as unviable
 
-`flushQueue` records the vault's `lastSeen` in the request's queue entry. An
-attestation from a block at or below that height is stale, and `queueAttestation`
-records it as unviable whatever kind the MPC signed.
+`startWithdraw` numbers its request in `lastSeen`, a `NumberedSet` whose
+counter is the highest Tron height the vault has seen: the start height
+`initialise` sealed or the highest height a recorded attestation carried. An
+attestation from a block at or below the request's number is stale, and
+`recordAttestation` records it as unviable whatever kind the MPC signed, so the
+complete refunds the request and removes its keys.
 
-While `lastSeen` is a height Tron has reached, a transaction the MPC signs for
-the first time lands above its request's `lastSeen`: the MPC signs only after
-the send, the send needs the flushed entry, and the flush is what records
-`lastSeen`. A stale attestation therefore comes from one of two cases, and in
-both the request moved nothing:
+While the counter is a height Tron has reached, a transaction the MPC signs for
+the first time lands above its request's number: the MPC signs only once the
+start has landed, and the start is what numbers the request. A stale
+attestation therefore comes from one of two cases, and in both the request moved
+nothing:
 
-- The window had already closed when the request was flushed, and the vault had
+- The window had already closed when the start landed, and the vault had
   already seen the height at which the MPC answers it unviable.
 - An identical request completed earlier, and the MPC's answer describes the
   transaction as that request left it.
@@ -96,8 +96,8 @@ amount without its fee.
 - **Fee pricing.** A token's withdraw fee is a flat number of its coin units,
   while the vault's account pays in TRX for energy. When the price of TRX or of
   energy moves, the fee can stop covering what a withdrawal costs the vault.
-- **A starting height above the chain.** `initialise` seeds `lastSeen` with a
-  Tron height it does not check, and no circuit lowers it. In a vault seeded
+- **A starting height above the chain.** `initialise` raises the counter of
+  `lastSeen` to a Tron height it does not check, and no circuit lowers it. In a vault seeded
   above the chain's height every attestation is stale until the chain passes
   that height: each withdrawal is refunded although its transfer may have paid
   out on Tron, so the vault mints coins that nothing backs.
@@ -106,7 +106,7 @@ amount without its fee.
   `false` and is refunded although the tokens left.
 - **A copy of a start.** Whoever lands a copy of a start before the original gets
   the original refused, and can do so again for each retry. Each copy burns a
-  coin of the copier's own. Once sent and broadcast it pays the amount to the
+  coin of the copier's own. Once broadcast it pays the amount to the
   destination the original named, and when it is never broadcast it is refunded
   without the fee. The attack delays a withdrawal at the cost of one fee per
   copy, or of Midnight transaction fees alone where the withdraw fee is zero.
@@ -115,10 +115,10 @@ amount without its fee.
   after its expiration. A withdrawal whose transaction does not land stays open,
   with its coin burned, until Tron has passed its expiration, however far ahead
   the withdrawer set it.
-- **A late send relies on the MPC.** `sendWithdraw` runs after the window has
-  closed, and such a withdrawal settles only because the MPC admits a request
-  whatever its window and answers it unviable. An MPC that ignored a request
-  sent after its window would leave it open, with its coin burned.
+- **A late start relies on the MPC.** A `startWithdraw` that lands after its
+  window has closed settles only because the MPC admits a request whatever its
+  window and answers it unviable. An MPC that ignored a request started after
+  its window would leave it open, with its coin burned.
 - **A repeated withdrawal.** A client that repeats a completed withdrawal's
   fields exactly, the `timestamp` included, gets a request whose only answer is
   the one that settled the first: it settles as unviable, and the amount is

@@ -7,9 +7,9 @@ import {
   attest,
   CALLER_RECIPIENT,
   CHANGE_NONCE,
-  flushedRequestOfEveryAction,
   ledgerOf,
   MINT_NONCE,
+  openRequestOfEveryAction,
   OUTPUT_EMPTY,
   OUTPUT_IGNORED_AMOUNT,
   OUTPUT_IGNORED_BOOL,
@@ -26,12 +26,12 @@ describe("complete circuits", () => {
       const requestId = requestIds[other];
 
       await expect(complete(contract, ctx, action, requestId)).rejects.toThrow(/Wrong action/);
-      expect(ledgerOf(ctx).outputRequestBuffer.member(requestId)).toBe(true);
-      expect(ledgerOf(ctx).outputAttestationBuffer.member(requestId)).toBe(true);
+      expect(ledgerOf(ctx).requests.member(requestId)).toBe(true);
+      expect(ledgerOf(ctx).attestations.member(requestId)).toBe(true);
 
       const completed = await complete(contract, ctx, other, requestId);
-      expect(ledgerOf(completed).outputRequestBuffer.member(requestId)).toBe(false);
-      expect(ledgerOf(completed).outputAttestationBuffer.member(requestId)).toBe(false);
+      expect(ledgerOf(completed).requests.member(requestId)).toBe(false);
+      expect(ledgerOf(completed).attestations.member(requestId)).toBe(false);
     },
   );
 });
@@ -83,19 +83,15 @@ async function complete(
   }
 }
 
-/**
- * {@link flushedRequestOfEveryAction}'s vault with every request sent and its failed
- * attestation flushed.
- */
+/** {@link openRequestOfEveryAction}'s vault with every request's failed attestation recorded. */
 async function attestedRequestOfEveryAction(): Promise<{
   contract: Contract<VaultPrivateState>;
   ctx: VaultContext;
   requestIds: Record<Action, Uint8Array>;
 }> {
-  const { contract, ctx, requestIds } = await flushedRequestOfEveryAction();
+  const { contract, ctx, requestIds } = await openRequestOfEveryAction();
   let next = ctx;
   for (const action of Object.values(Action)) {
-    next = (await contract.circuits[`send${action}`](next, requestIds[action])).context;
     next = await attest(
       contract,
       next,

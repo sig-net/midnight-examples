@@ -14,7 +14,6 @@ export * from "./contract-surface.ts";
 export * from "./managed/tron-vault/contract/index.js";
 export * from "./vault-addresses.ts";
 export * from "./vault-ledger.ts";
-export * from "./vault-queue.ts";
 export * from "./witnesses.ts";
 
 /**
@@ -44,18 +43,18 @@ export const VAULT_PATH_BYTES = asciiPadded("vault", PATH_BYTES);
 export const VAULT_PATH_HEX = bytesToHex(VAULT_PATH_BYTES);
 
 /**
- * The path of `bidirectionalDepositMap`, which `sendDeposit` packs, as the compiled
+ * The path of `bidirectionalDepositMap`, which `startDeposit` packs, as the compiled
  * `contract-info.json` lists it. Every `VAULT_<ACTION>_REQUESTS_PATH` is chunk then offset,
  * as the vault has more than 15 ledger fields, and a ledger field added moves them.
  */
 export const VAULT_DEPOSIT_REQUESTS_PATH: readonly number[] = [2, 0];
-/** The path of `bidirectionalWithdrawMap`, which `sendWithdraw` packs. */
+/** The path of `bidirectionalWithdrawMap`, which `startWithdraw` packs. */
 export const VAULT_WITHDRAW_REQUESTS_PATH: readonly number[] = [2, 2];
-/** The path of `bidirectionalSwapMap`, which `sendSwap` packs. */
+/** The path of `bidirectionalSwapMap`, which `startSwap` packs. */
 export const VAULT_SWAP_REQUESTS_PATH: readonly number[] = [2, 6];
-/** The path of `bidirectionalApproveMap`, which `sendApprove` packs. */
-export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [1, 10];
-/** The path of `bidirectionalSupplyMap`, which `sendSupply` packs. */
+/** The path of `bidirectionalApproveMap`, which `startApprove` packs. */
+export const VAULT_APPROVE_REQUESTS_PATH: readonly number[] = [1, 11];
+/** The path of `bidirectionalSupplyMap`, which `startSupply` packs. */
 export const VAULT_SUPPLY_REQUESTS_PATH: readonly number[] = [2, 11];
-/** The path of `bidirectionalRedeemMap`, which `sendRedeem` packs. */
+/** The path of `bidirectionalRedeemMap`, which `startRedeem` packs. */
 export const VAULT_REDEEM_REQUESTS_PATH: readonly number[] = [2, 13];

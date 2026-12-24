@@ -1,5 +1,5 @@
-// One vault approval's full journey as one arrange-stage helper: the start, MPC signature,
-// broadcast the approve, MPC attestation, completeApprove.
+// One vault approval's full journey as one arrange-stage helper: the start, the send, MPC
+// signature, broadcast the approve, MPC attestation, recordAttestation, completeApprove.
 import { requestIdBytes, type RequestIdHex } from "@sig-net/midnight";
 import {
   readVaultLedger,
@@ -16,9 +16,10 @@ import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "./poll-signature-response.ts";
 
 /**
- * Run one approval through its six steps against the live stack: the stage's
- * start (queue, flush, send), poll the MPC's signature from the vault's account,
- * broadcast the approve, poll the MPC's attestation, and {@link settleApprove}.
+ * Run one approval through its seven steps against the live stack: the stage's
+ * start and send, poll the MPC's signature from the vault's account,
+ * broadcast the approve, poll the MPC's attestation, and {@link settleApprove},
+ * which records the attestation and completes.
  *
  * Arrange-stage plumbing for specs that need the vault account's allowance but
  * not approve-e2e's per-step assertions: it asserts each leg produced what the

@@ -1,4 +1,4 @@
-import type { EncodedShieldedCoinInfo } from "@midnight-ntwrk/compact-runtime";
+import type { EncodedShieldedCoinInfo } from "@midnightntwrk/compact-runtime-v1";
 import {
   bytesToHex,
   calculateRequestId,
@@ -44,7 +44,6 @@ import {
   deployVault,
   DISTINCT_FEE_LIMITS,
   FEE_RECIPIENT_COIN_KEY,
-  flush,
   INT64_MAX,
   ledgerOf,
   MINT_NONCE,
@@ -72,7 +71,7 @@ import {
 } from "./vault-simulator.ts";
 
 describe("swap round trip", () => {
-  it("starts, flushes, sends, attests and completes a swap, minting the bought coin and the floored change", async () => {
+  it("starts, attests and completes a swap, minting the bought coin and the floored change", async () => {
     const { contract, ctx } = await deploySwapVault();
 
     const { context: started, result: requestId } = await contract.circuits.startSwap(
@@ -121,19 +120,19 @@ describe("swap round trip", () => {
       amountOut: AMOUNT_OUT,
       amountInMaximum: AMOUNT_IN_MAX,
     });
-    expect(ledgerOf(started).inputRequestBuffer.lookup(requestId)).toEqual(
+    expect(ledgerOf(started).requests.lookup(requestId)).toEqual(
       pureCircuits.ownershipCommitment(requestId, SECRET_KEY),
     );
-
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    const sent = (await contract.circuits.sendSwap(flushed, requestId)).context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
+    expect(ledgerOf(started).lastSeen.lookup(requestId)).toBe(TRON_START_HEIGHT);
     const rawLedger = readSignetRequestsLedgerFromState(
-      sent.callContext.currentQueryContext.state,
+      started.callContext.currentQueryContext.state,
       VAULT_SWAP_REQUESTS_PATH,
     );
     expect(rawLedger.requestsIndex.get(requestIdHex(requestId))).toEqual(signEvent);
-    const notification = only(decodeSignetLogEvents(sent.events, SIGNET_ADDRESS), "notification");
+    const notification = only(
+      decodeSignetLogEvents(started.events, SIGNET_ADDRESS),
+      "notification",
+    );
     const post = decodeSignBidirectionalEventNotificationPayload(notification.payload);
     expect(requestIdHex(post.requestId)).toBe(requestIdHex(requestId));
     expect(decodeSignBidirectionalNotification(post.event)).toEqual({
@@ -144,7 +143,7 @@ describe("swap round trip", () => {
 
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     const completed = (
@@ -169,10 +168,9 @@ describe("swap round trip", () => {
     const settled = ledgerOf(completed);
     expect(settled.bidirectionalSwapMap.isEmpty()).toBe(true);
     expect(settled.swapSettleViews.isEmpty()).toBe(true);
-    expect(settled.inputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.outputRequestBuffer.isEmpty()).toBe(true);
-    expect(settled.inputAttestationBuffer.isEmpty()).toBe(true);
-    expect(settled.outputAttestationBuffer.isEmpty()).toBe(true);
+    expect(settled.requests.isEmpty()).toBe(true);
+    expect(settled.attestations.isEmpty()).toBe(true);
+    expect(settled.lastSeen.isEmpty()).toBe(true);
   });
 });
 
@@ -527,17 +525,9 @@ describe("startSwap", () => {
     await expect(
       contract.circuits.startSwap(asCaller(started, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
     ).rejects.toThrow(/Identical request in flight/);
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    await expect(
-      contract.circuits.startSwap(asCaller(flushed, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
-    ).rejects.toThrow(/Identical request in flight/);
-    const sent = (await contract.circuits.sendSwap(flushed, requestId)).context;
-    await expect(
-      contract.circuits.startSwap(asCaller(sent, OTHER_SECRET_KEY), SWAP, BASE_WINDOW, badCoin),
-    ).rejects.toThrow(/Identical request in flight/);
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -572,7 +562,7 @@ describe("startSwap", () => {
       ).context;
       expect(ledgerOf(second).bidirectionalSwapMap.size()).toBe(2n);
       expect(ledgerOf(second).swapSettleViews.size()).toBe(2n);
-      expect(ledgerOf(second).inputRequestBuffer.size()).toBe(2n);
+      expect(ledgerOf(second).requests.size()).toBe(2n);
     },
   );
 
@@ -598,12 +588,12 @@ describe("startSwap", () => {
   });
 
   // Tron took the transaction once, so the copy's only answer is the original's, at the
-  // height the copy's flush recorded as its lastSeen: stale, queued unviable, refunded.
+  // height the copy was numbered with: stale, recorded unviable, refunded.
   it("accepts an identical swap once the first completed, and refunds it on the stale answer", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const original = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const original = await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN);
     const attestation = respond(
-      original.requestId,
+      original.result,
       OutputKind.executed,
       swapOutput(SPENT),
       TRON_ATTESTED_HEIGHT,
@@ -612,35 +602,29 @@ describe("startSwap", () => {
     const originalSettled = (
       await contract.circuits.completeSwap(
         originalAttested,
-        original.requestId,
+        original.result,
         swapOutput(SPENT),
         MINT_NONCE,
         CHANGE_NONCE,
       )
     ).context;
 
-    const copy = await sentSwap(
-      contract,
+    const copy = await contract.circuits.startSwap(
       asCaller(originalSettled, OTHER_SECRET_KEY),
       SWAP,
+      BASE_WINDOW,
       COPY_COIN,
     );
-    expect(copy.requestId).toEqual(original.requestId);
-    expect(ledgerOf(copy.context).outputRequestBuffer.lookup(copy.requestId).lastSeen).toBe(
-      TRON_ATTESTED_HEIGHT,
-    );
-    const queued = (await contract.circuits.queueAttestation(copy.context, attestation)).context;
-    expect(ledgerOf(queued).inputAttestationBuffer.lookup(copy.requestId).outputKind).toBe(
+    expect(copy.result).toEqual(original.result);
+    expect(ledgerOf(copy.context).lastSeen.lookup(copy.result)).toBe(TRON_ATTESTED_HEIGHT);
+    const copyAttested = await attest(contract, copy.context, attestation);
+    expect(ledgerOf(copyAttested).attestations.lookup(copy.result).outputKind).toBe(
       OutputKind.unviable,
-    );
-    const copyAttested = asCaller(
-      await flush(contract, queued, { requestIds: [], attestationIds: [copy.requestId] }),
-      OTHER_SECRET_KEY,
     );
     const copySettled = (
       await contract.circuits.completeSwap(
         copyAttested,
-        copy.requestId,
+        copy.result,
         OUTPUT_IGNORED_AMOUNT,
         MINT_NONCE,
         CHANGE_NONCE,
@@ -657,47 +641,6 @@ describe("startSwap", () => {
   });
 });
 
-describe("sendSwap", () => {
-  it("is permissionless and refuses a second send", async () => {
-    const { contract, ctx } = await deploySwapVault();
-    const { context: started, result: requestId } = await contract.circuits.startSwap(
-      ctx,
-      SWAP,
-      BASE_WINDOW,
-      SWAP_COIN,
-    );
-    const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-    const sent = (await contract.circuits.sendSwap(asCaller(flushed, OTHER_SECRET_KEY), requestId))
-      .context;
-    expect(ledgerOf(sent).outputRequestBuffer.lookup(requestId).sent).toBe(true);
-    await expect(contract.circuits.sendSwap(sent, requestId)).rejects.toThrow(
-      /Request already sent/,
-    );
-  });
-
-  it("refuses a request the flush has not moved", async () => {
-    const { contract, ctx } = await deploySwapVault();
-    const started = await contract.circuits.startSwap(ctx, SWAP, BASE_WINDOW, SWAP_COIN);
-    await expect(contract.circuits.sendSwap(started.context, started.result)).rejects.toThrow(
-      /Request not flushed/,
-    );
-  });
-
-  it("refuses a request id the vault never started", async () => {
-    const { contract, ctx } = await deploySwapVault();
-    await expect(contract.circuits.sendSwap(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Wrong action/,
-    );
-  });
-
-  it("refuses before initialise", async () => {
-    const { contract, ctx } = await deployVault(SECRET_KEY);
-    await expect(contract.circuits.sendSwap(ctx, UNKNOWN_REQUEST_ID)).rejects.toThrow(
-      /Not initialised/,
-    );
-  });
-});
-
 interface VerdictCase {
   name: string;
   outputKind: OutputKind;
@@ -710,12 +653,43 @@ interface StaleCase {
   name: string;
   height: bigint;
   outputKind: OutputKind;
-  queuedKind: OutputKind;
+  recordedKind: OutputKind;
   presentedOutput: Uint8Array;
   minted: EncodedShieldedCoinInfo[];
 }
 
 describe("completeSwap", () => {
+  it("settles a uint256 return attested as the two version bytes and its 32 little-endian bytes", async () => {
+    const attestedBytes = Uint8Array.of(0, 0, 0xb1, 0x68, 0xde, 0x3a, ...new Uint8Array(28));
+    expect(swapOutput(SPENT)).toEqual(attestedBytes);
+
+    const { contract, ctx } = await deploySwapVault();
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
+    const attested = await attest(
+      contract,
+      started,
+      respond(requestId, OutputKind.executed, attestedBytes, TRON_ATTESTED_HEIGHT),
+    );
+    const completed = (
+      await contract.circuits.completeSwap(
+        attested,
+        requestId,
+        attestedBytes,
+        MINT_NONCE,
+        CHANGE_NONCE,
+      )
+    ).context;
+    expect(coinsMinted(attested, completed).map(({ coinInfo }) => coinInfo)).toEqual([
+      BOUGHT_COIN,
+      { nonce: CHANGE_NONCE, color: IN_COLOUR, value: SPENT_CHANGE },
+    ]);
+  });
+
   // An executed swap mints amountOut of tokenOut and floor(unspent / factor) tokenIn coin units
   // of change: the remainder stays in the vault's Tron account. A failed or unviable swap
   // re-mints amountInMaximum. The fee is never re-minted.
@@ -778,38 +752,38 @@ describe("completeSwap", () => {
     },
   ];
 
-  // The flush records TRON_START_HEIGHT as the request's lastSeen: an attestation at or below
-  // it is queued unviable whatever kind the MPC signed, and re-mints amountInMaximum.
+  // A start numbers the request with TRON_START_HEIGHT: an attestation at or below it is recorded
+  // unviable whatever kind the MPC signed, and re-mints amountInMaximum.
   const STALE_CASES: StaleCase[] = [
     {
-      name: "an executed swap at lastSeen",
+      name: "an executed swap at its number",
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.executed,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: [REFUND_COIN],
     },
     {
-      name: "an executed swap below lastSeen",
+      name: "an executed swap below its number",
       height: TRON_START_HEIGHT - 1n,
       outputKind: OutputKind.executed,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: [REFUND_COIN],
     },
     {
-      name: "a failed swap at lastSeen",
+      name: "a failed swap at its number",
       height: TRON_START_HEIGHT,
       outputKind: OutputKind.failed,
-      queuedKind: OutputKind.unviable,
+      recordedKind: OutputKind.unviable,
       presentedOutput: OUTPUT_IGNORED_AMOUNT,
       minted: [REFUND_COIN],
     },
     {
-      name: "an executed swap one block above lastSeen",
+      name: "an executed swap one block above its number",
       height: TRON_START_HEIGHT + 1n,
       outputKind: OutputKind.executed,
-      queuedKind: OutputKind.executed,
+      recordedKind: OutputKind.executed,
       presentedOutput: swapOutput(SPENT),
       minted: [BOUGHT_COIN, { nonce: CHANGE_NONCE, color: IN_COLOUR, value: SPENT_CHANGE }],
     },
@@ -819,10 +793,15 @@ describe("completeSwap", () => {
     "$name to the caller and clears the request",
     async ({ outputKind, signedOutput, presentedOutput, minted }) => {
       const { contract, ctx } = await deploySwapVault();
-      const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+      const { context: started, result: requestId } = await contract.circuits.startSwap(
+        ctx,
+        SWAP,
+        BASE_WINDOW,
+        SWAP_COIN,
+      );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, signedOutput, TRON_ATTESTED_HEIGHT),
       );
       const settled = (
@@ -840,27 +819,27 @@ describe("completeSwap", () => {
       const state = ledgerOf(settled);
       expect(state.bidirectionalSwapMap.isEmpty()).toBe(true);
       expect(state.swapSettleViews.isEmpty()).toBe(true);
-      expect(state.outputRequestBuffer.isEmpty()).toBe(true);
-      expect(state.outputAttestationBuffer.isEmpty()).toBe(true);
+      expect(state.requests.isEmpty()).toBe(true);
+      expect(state.attestations.isEmpty()).toBe(true);
     },
   );
 
   it.each(STALE_CASES)(
-    "queues $name with its settling kind and settles it",
-    async ({ height, outputKind, queuedKind, presentedOutput, minted }) => {
+    "records $name with its settling kind and settles it",
+    async ({ height, outputKind, recordedKind, presentedOutput, minted }) => {
       const { contract, ctx } = await deploySwapVault();
-      const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
-      const queued = (
-        await contract.circuits.queueAttestation(
-          sent,
-          respond(requestId, outputKind, swapOutput(SPENT), height),
-        )
-      ).context;
-      expect(ledgerOf(queued).inputAttestationBuffer.lookup(requestId).outputKind).toBe(queuedKind);
-      const attested = await flush(contract, queued, {
-        requestIds: [],
-        attestationIds: [requestId],
-      });
+      const { context: started, result: requestId } = await contract.circuits.startSwap(
+        ctx,
+        SWAP,
+        BASE_WINDOW,
+        SWAP_COIN,
+      );
+      const attested = await attest(
+        contract,
+        started,
+        respond(requestId, outputKind, swapOutput(SPENT), height),
+      );
+      expect(ledgerOf(attested).attestations.lookup(requestId).outputKind).toBe(recordedKind);
       const settled = (
         await contract.circuits.completeSwap(
           attested,
@@ -876,15 +855,15 @@ describe("completeSwap", () => {
 
   it("re-mints in tokenIn's colour of a 10^12 tokenIn on a failed swap", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       { ...SWAP, tokenIn: TOKEN_OUT, tokenOut: TOKEN_IN },
+      BASE_WINDOW,
       { ...SWAP_COIN, color: OUT_COLOUR, value: AMOUNT_IN_MAX + OUT_FEES.swap },
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -905,15 +884,15 @@ describe("completeSwap", () => {
     const { contract, ctx } = await deploySwapVault();
     const maximum = AMOUNT_IN_MAX * OUT_FACTOR;
     const spent = maximum - 7n * OUT_FACTOR - 123_456_789n;
-    const { context: sent, requestId } = await sentSwap(
-      contract,
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
       ctx,
       { ...SWAP, tokenIn: TOKEN_OUT, tokenOut: TOKEN_IN },
+      BASE_WINDOW,
       { ...SWAP_COIN, color: OUT_COLOUR, value: AMOUNT_IN_MAX + OUT_FEES.swap },
     );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(spent), TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -936,10 +915,15 @@ describe("completeSwap", () => {
     { name: "the Uint<128> maximum", spent: 2n ** 128n - 1n },
   ])("rejects an attested amount spent of $name", async ({ spent }) => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(spent), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -958,10 +942,15 @@ describe("completeSwap", () => {
     { name: "the uint256 maximum", value: 2n ** 256n - 1n, throws: /Value exceeds Uint<128>/ },
   ])("rejects an attested amount spent of $name", async ({ value, throws }) => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(value), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -980,10 +969,15 @@ describe("completeSwap", () => {
     { name: "one too few change units", offset: -1n, throws: /Quotient too small/ },
   ])("rejects a witness quotient of $name", async ({ offset, throws }) => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -1005,10 +999,15 @@ describe("completeSwap", () => {
     },
   ])("rejects a presented amount spent of $name than attested", async ({ presented }) => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -1024,10 +1023,15 @@ describe("completeSwap", () => {
 
   it("rejects a changeNonce equal to mintNonce on an executed swap", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.executed, swapOutput(SPENT), TRON_ATTESTED_HEIGHT),
     );
     await expect(
@@ -1043,10 +1047,15 @@ describe("completeSwap", () => {
 
   it("re-mints a failed swap whatever changeNonce the caller passes", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -1084,10 +1093,15 @@ describe("completeSwap", () => {
     "rejects a caller other than the swapper on the $name verdict",
     async ({ outputKind, signedOutput, presentedOutput }) => {
       const { contract, ctx } = await deploySwapVault();
-      const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+      const { context: started, result: requestId } = await contract.circuits.startSwap(
+        ctx,
+        SWAP,
+        BASE_WINDOW,
+        SWAP_COIN,
+      );
       const attested = await attest(
         contract,
-        sent,
+        started,
         respond(requestId, outputKind, signedOutput, TRON_ATTESTED_HEIGHT),
       );
       await expect(
@@ -1104,10 +1118,15 @@ describe("completeSwap", () => {
 
   it("settles once: a second complete for the same request is refused as the wrong action", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     const attested = await attest(
       contract,
-      sent,
+      started,
       respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
     );
     const settled = (
@@ -1130,24 +1149,23 @@ describe("completeSwap", () => {
     ).rejects.toThrow(/Wrong action/);
   });
 
-  it("rejects while the attestation waits in the queue", async () => {
+  it("refuses a request whose attestation is not recorded", async () => {
     const { contract, ctx } = await deploySwapVault();
-    const { context: sent, requestId } = await sentSwap(contract, ctx, SWAP, SWAP_COIN);
-    const queued = (
-      await contract.circuits.queueAttestation(
-        sent,
-        respond(requestId, OutputKind.failed, OUTPUT_EMPTY, TRON_ATTESTED_HEIGHT),
-      )
-    ).context;
+    const { context: started, result: requestId } = await contract.circuits.startSwap(
+      ctx,
+      SWAP,
+      BASE_WINDOW,
+      SWAP_COIN,
+    );
     await expect(
       contract.circuits.completeSwap(
-        queued,
+        started,
         requestId,
         OUTPUT_IGNORED_AMOUNT,
         MINT_NONCE,
         CHANGE_NONCE,
       ),
-    ).rejects.toThrow(/Attestation not flushed/);
+    ).rejects.toThrow(/Attestation not recorded/);
   });
 
   it("refuses a request id the vault never started", async () => {
@@ -1253,22 +1271,4 @@ async function deploySwapVault(): Promise<{
   const { contract, ctx } = await deployListedVault();
   const routed = (await contract.circuits.setSwapRouter(ctx, SWAP_ROUTER)).context;
   return { contract, ctx: routed };
-}
-
-/** Start, flush and send one swap in {@link BASE_WINDOW}, returning the context and its id. */
-async function sentSwap(
-  contract: Contract<VaultPrivateState>,
-  ctx: VaultContext,
-  swap: SwapRequest,
-  coin: EncodedShieldedCoinInfo,
-): Promise<{ context: VaultContext; requestId: Uint8Array }> {
-  const { context: started, result: requestId } = await contract.circuits.startSwap(
-    ctx,
-    swap,
-    BASE_WINDOW,
-    coin,
-  );
-  const flushed = await flush(contract, started, { requestIds: [requestId], attestationIds: [] });
-  const sent = (await contract.circuits.sendSwap(flushed, requestId)).context;
-  return { context: sent, requestId };
 }

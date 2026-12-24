@@ -2,7 +2,7 @@
 // vault's Tron address and the MPC response key both derive from the vault's own contract
 // address, so neither can be a constructor argument.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   deriveMidnightResponseKey,
   formatSecp256k1PublicKey,
@@ -98,7 +98,7 @@ export interface VaultInitialiseConfig {
   readonly usdtAddress: string;
   /**
    * The MPC response key for THIS vault contract (SEC1 hex): `f(MPC root key, vault contract
-   * address)`, the vault's key of the `attestation` purpose. `queueAttestation` accepts only
+   * address)`, the vault's key of the `attestation` purpose. `recordAttestation` accepts only
    * attestations ECDSA-signed by it.
    */
   readonly mpcResponseKey: string;

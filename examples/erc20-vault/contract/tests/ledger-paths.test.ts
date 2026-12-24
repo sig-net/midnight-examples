@@ -21,7 +21,7 @@ describe("exported ledger paths match the compiled contract-info.json", () => {
     ["bidirectionalDepositMap", VAULT_DEPOSIT_REQUESTS_PATH, [2, 5]],
     ["bidirectionalWithdrawMap", VAULT_WITHDRAW_REQUESTS_PATH, [2, 7]],
     ["bidirectionalApproveMap", VAULT_APPROVE_REQUESTS_PATH, [2, 3]],
-    ["bidirectionalReplaceNonceMap", VAULT_REPLACE_NONCE_REQUESTS_PATH, [2, 1]],
+    ["bidirectionalReplaceNonceMap", VAULT_REPLACE_NONCE_REQUESTS_PATH, [2, 2]],
     ["bidirectionalSwapMap", VAULT_SWAP_REQUESTS_PATH, [2, 9]],
     ["bidirectionalSupplyMap", VAULT_SUPPLY_REQUESTS_PATH, [2, 11]],
     ["bidirectionalRedeemMap", VAULT_REDEEM_REQUESTS_PATH, [2, 13]],

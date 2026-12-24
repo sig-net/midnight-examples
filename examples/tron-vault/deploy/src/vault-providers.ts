@@ -1,9 +1,9 @@
 // The vault's midnight-js provider set: the zk-config paths the proof provider reads keys from,
 // the private-state store and the wallet adapter.
 
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
-import { levelPrivateStateProvider } from "@midnight-ntwrk/midnight-js-level-private-state-provider";
-import { NodeZkConfigProvider } from "@midnight-ntwrk/midnight-js-node-zk-config-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
+import { levelPrivateStateProvider } from "@midnightntwrk/midnight-js-level-private-state-provider";
+import { NodeZkConfigProvider } from "@midnightntwrk/midnight-js-node-zk-config-provider";
 import {
   type AccountKeys,
   isLocalStandaloneNetwork,
@@ -57,7 +57,7 @@ export function buildVaultProviders(
   const vaultZkConfigProvider = new NodeZkConfigProvider<VaultCircuitId>(VAULT_MANAGED_PATH);
 
   // The callee (signet signer) circuits, resolved for the cross-contract
-  // proof provider so every send circuit's whole call tree proves.
+  // proof provider so every start circuit's whole call tree proves.
   const signetZkConfigProvider = new NodeZkConfigProvider<string>(signetSignerManagedPath);
 
   // The wallet, adapted to midnight-js's balancer + submitter interfaces
@@ -124,7 +124,7 @@ export function buildVaultProviders(
     // transcript). This is NOT the wallet's proving config: the facade's
     // proof server only proves the wallet's own balancing additions when it
     // finalizes a recipe. The call transcript is proven here first. Spans the
-    // vault AND the signet signer so each send circuit's cross-contract call
+    // vault AND the signet signer so each start circuit's cross-contract call
     // resolves keys for the whole call tree.
     proofProvider: createCrossContractProofServerProvider(
       config.proofServerUrl,

@@ -4,10 +4,9 @@
 // {@link file://./vault-session.ts createVaultSession}) and handed to the
 // flow functions. The pieces come from where they belong: generic wallet
 // construction from the harness session, the contract's types and witnesses
-// from its own package, and the provider set + compiled-contract binding from
-// the example's deploy package, which its deploy flows build on too.
+// from its own package, and the provider set + the vault's join from the
+// example's deploy package, which its deploy flows build on too.
 
-import { findDeployedContract } from "@midnight-ntwrk/midnight-js/contracts";
 import {
   MpcOutputCacheReader,
   signetEventSourceFromIndexer,
@@ -15,18 +14,11 @@ import {
 } from "@sig-net/midnight";
 import { getMidnightNodeConfig, type MidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import {
-  createVaultPrivateState,
-  VAULT_DEPOSIT_REQUESTS_PATH,
-} from "@sig-net/midnight-examples-erc20-vault-contract";
-import {
   type DeployedVaultContract,
-  VAULT_PRIVATE_STATE_ID,
+  VAULT_DEPOSIT_REQUESTS_PATH,
   type VaultProviders,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
-import {
-  buildVaultProviders,
-  vaultCompiledContract,
-} from "@sig-net/midnight-examples-erc20-vault-deploy";
+import { buildVaultProviders, joinVault } from "@sig-net/midnight-examples-erc20-vault-deploy";
 import type { ProofServerObserver } from "@sig-net/midnight-examples-lib";
 import {
   optionalEnv,
@@ -129,12 +121,7 @@ export async function createVaultContext(
   const identity = resolveUserIdentity(env);
   const providers = buildVaultProviders(wallet.facade, wallet.keys, nodeConfig, proofObserver);
 
-  const vault = await findDeployedContract(providers, {
-    contractAddress: vaultContractAddress,
-    compiledContract: vaultCompiledContract,
-    privateStateId: VAULT_PRIVATE_STATE_ID,
-    initialPrivateState: createVaultPrivateState(identity.secretKey),
-  });
+  const vault = await joinVault(providers, vaultContractAddress, identity.secretKey);
 
   return {
     nodeConfig,
@@ -172,7 +159,7 @@ export function createResponseReader(
   return new SignetRequestResponseReader({
     requesterContractAddress: context.vaultContractAddress,
     // The requestsPath the vault's notifications pack (erc20-vault.compact).
-    // The vault's 37 ledger fields chunk the state tree, so every path is depth 2.
+    // The vault's 34 ledger fields chunk the state tree, so every path is depth 2.
     requesterRequestsPath: requestsPath,
     responderContractAddress: context.responderContractAddress,
     publicDataProvider: context.providers.publicDataProvider,

@@ -1,6 +1,7 @@
 import {
   assembleCalldata,
   bytesToHex,
+  type EvmSchemaInput,
   evmTraceOutputFromTronReceipt,
   executedEvmRespondOutput,
   getSolidifiedTronTransactionInfo,
@@ -8,11 +9,13 @@ import {
   OutputKind,
   type RequestIdHex,
   type RespondBidirectionalEvent,
+  respondOutputWidth,
+  serializeRespondOutput,
   signBidirectionalEventToUnsignedTronTransaction,
   TronExecutionResult,
   tronReceiptExecutionResult,
 } from "@sig-net/midnight";
-import { readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
+import { pureCircuits, readVaultLedger } from "@sig-net/midnight-examples-tron-vault-contract";
 
 import { EMPTY_OUTPUT } from "../empty-output.ts";
 import { PollProgress } from "../poll-progress.ts";
@@ -149,8 +152,9 @@ export interface RespondOutcome {
    */
   readonly event: RespondBidirectionalEvent;
   /**
-   * The output bytes the attestation commits to (a circuit argument): the MPC's Borsh
-   * serialisation of the call's decoded output, and empty under a failure kind.
+   * The output bytes the attestation commits to (a circuit argument): the Midnight
+   * serialisation of the call's decoded output, version bytes included, and empty under a
+   * failure kind.
    */
   readonly serializedOutput: Uint8Array;
   /** Whether the call did what the vault asked, as {@link attestedCallSucceeded} reads it. */
@@ -158,17 +162,23 @@ export interface RespondOutcome {
 }
 
 /**
- * The output a complete circuit takes: the attested bytes when the call executed, else
- * `width` zero bytes, which the circuit leaves unread under a failure kind.
+ * The output a complete circuit takes: the attested bytes when the vault recorded the call
+ * executed, else zero bytes at the width `schema` serialises to, which the circuit leaves unread
+ * under any other recorded kind.
  *
  * @param outcome - The attested outcome from {@link pollAttestation}.
- * @param width - The width of the complete circuit's output argument.
+ * @param recordedKind - The kind the vault recorded for the attestation.
+ * @param schema - The output schema of the request the complete circuit settles.
  * @returns The bytes to pass as the complete circuit's serialized output.
  */
-export function completeOutput(outcome: RespondOutcome, width: number): Uint8Array {
-  return outcome.event.outputKind === OutputKind.executed
+export function completeOutput(
+  outcome: RespondOutcome,
+  recordedKind: OutputKind,
+  schema: EvmSchemaInput,
+): Uint8Array {
+  return recordedKind === OutputKind.executed
     ? outcome.serializedOutput
-    : new Uint8Array(width);
+    : new Uint8Array(respondOutputWidth(schema));
 }
 
 /**
@@ -178,7 +188,7 @@ export function completeOutput(outcome: RespondOutcome, width: number): Uint8Arr
  *
  * @param expected - What the request's call returns.
  * @param outputKind - The MPC's verified verdict.
- * @param serializedOutput - The attested output: a Borsh bool for a transfer or an approve.
+ * @param serializedOutput - The attested output: a serialised bool for a transfer or an approve.
  * @param token - The 20-byte address of the contract the call went to, without the Tron prefix.
  * @param usdtAddress - The vault's `usdtAddress` ledger field.
  * @returns True when the call succeeded.
@@ -191,7 +201,7 @@ export function attestedCallSucceeded(
   usdtAddress: Uint8Array,
 ): boolean {
   const executed = outputKind === OutputKind.executed;
-  const returnedTrue = serializedOutput.length === 1 && serializedOutput.at(0) === 1;
+  const returnedTrue = bytesToHex(serializedOutput) === bytesToHex(RETURNED_TRUE);
   switch (expected) {
     case ExpectedOutput.TransferResult: {
       const isUsdt =
@@ -205,3 +215,6 @@ export function attestedCallSucceeded(
       return executed;
   }
 }
+
+/** The attested output of a transfer or an approve that returned true. */
+const RETURNED_TRUE = serializeRespondOutput(pureCircuits.vaultOutputSchema(), { success: true });

@@ -2,9 +2,9 @@
 // generated `ledger()`. Taking the provider and address lets a browser client, the deploy
 // tooling and a read-only script all drive it the same way.
 
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
-import type { CoinPublicKey, EncPublicKey } from "@midnight-ntwrk/midnight-js-protocol/v9";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
+import type { CoinPublicKey, EncPublicKey } from "@midnightntwrk/midnight-js-protocol/v9";
 import { bytesToHex } from "@sig-net/midnight";
 
 import { type AllowedTokenConfig, ledger } from "./managed/tron-vault/contract/index.js";

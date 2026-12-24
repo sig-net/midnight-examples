@@ -86,7 +86,6 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const context = await session.vaultContext();
         await expect(
           context.vault.callTx.startDeposit(
-            newInputIndex(),
             0n,
             {
               gasLimit: ERC20_TRANSFER_GAS_LIMIT,

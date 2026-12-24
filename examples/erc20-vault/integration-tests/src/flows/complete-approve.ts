@@ -1,20 +1,23 @@
-// Settle side of the approve flow: queue the MPC's attestation of the vault's
-// approve, flush it, then close the request through `completeApprove` with the
+// Settle side of the approve flow: record the MPC's attestation of the vault's
+// approve, then close the request through `completeApprove` with the
 // request id and the output bytes the attestation commits to. An approval
 // surrendered nothing, so no verdict mints.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
-import { VAULT_APPROVE_REQUESTS_PATH } from "@sig-net/midnight-examples-erc20-vault-contract";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
+import {
+  pureCircuits,
+  VAULT_APPROVE_REQUESTS_PATH,
+} from "@sig-net/midnight-examples-erc20-vault-contract";
 
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
- * Settle a resolved approve outcome: {@link queueAndFlushAttestation}, then call
- * `completeApprove` with the request id and the output bytes (one zero byte for
- * a failed or unviable approve, whose output the circuit ignores). Every verdict
+ * Settle a resolved approve outcome: {@link recordAttestation}, then call
+ * `completeApprove` with the request id and the output bytes (three zero bytes
+ * for a failed or unviable approve, whose output the circuit ignores). Every verdict
  * only closes the request. This wallet must be the deployer who started the
  * approval.
  *
@@ -24,17 +27,19 @@ import type { RespondOutcome } from "./respond-output.ts";
 export async function settleApprove(context: VaultContext, outcome: RespondOutcome): Promise<void> {
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
-    outcome.succeeded
+    executed && outcome.succeeded
       ? "EVM approve succeeded: completeApprove closes the request"
-      : `the MPC attested the approve as ` +
-          `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the approve as ` +
+          `${executed ? "returned false" : OutputKind[recordedKind]}: ` +
           `completeApprove closes the request, and the allowance is unchanged`,
   );
-
-  await queueAndFlushAttestation(context, outcome);
-  const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed ? outcome.serializedOutput : new Uint8Array(1);
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   const result = await context.vault.callTx.completeApprove(
     outcome.event.requestId,

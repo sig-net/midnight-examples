@@ -9,7 +9,7 @@ import {
   type ContractAddress,
   type RawTokenType,
   rawTokenType,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { pureCircuits } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { evmAddressBytes } from "@sig-net/midnight-examples-erc20-vault-contract";
 

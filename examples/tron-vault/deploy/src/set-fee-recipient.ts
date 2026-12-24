@@ -1,7 +1,7 @@
 // `setFeeRecipient`: the deployer points the vault's fee coins at another wallet. A vault already
 // minting to that wallet is left alone, so a rerun submits nothing.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { bytesToHex, hexToBytes } from "@sig-net/midnight";
 import type { WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {

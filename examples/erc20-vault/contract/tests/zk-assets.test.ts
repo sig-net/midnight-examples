@@ -3,7 +3,7 @@
 // regenerated compile is judged compatible with the shipped one. In-memory
 // manifests and an injected reader: no toolchain, no filesystem.
 
-import { computeSha256Hex, parseZkArtifactManifest } from "@midnight-ntwrk/midnight-js/utils";
+import { computeSha256Hex, parseZkArtifactManifest } from "@midnightntwrk/midnight-js/utils";
 import { describe, expect, it } from "vitest";
 
 import { compilerReleaseOf } from "../src/zk-assets/compact-toolchain.ts";
@@ -231,16 +231,16 @@ describe("missingServedEntries", () => {
 
 describe("compilerReleaseOf", () => {
   it.each([
-    { name: "a bare release", output: "0.36.0\n", release: "0.36.0" },
+    { name: "a bare release", output: "0.38.0-rc.1\n", release: "0.38.0-rc.1" },
     {
       name: "a release followed by its commit and date",
-      output: "0.36.0 (b5d9e4dfc 2026-11-03)\n",
-      release: "0.36.0",
+      output: "0.38.0-rc.1 (cdf873dcc 2026-12-11)\n",
+      release: "0.38.0-rc.1",
     },
     {
       name: "the last line of several",
-      output: "first line\n0.36.0 (b5d9e4dfc 2026-11-03)\n",
-      release: "0.36.0",
+      output: "first line\n0.38.0-rc.1 (cdf873dcc 2026-12-11)\n",
+      release: "0.38.0-rc.1",
     },
     { name: "empty output", output: "", release: "" },
   ])("reads $name", ({ output, release }) => {

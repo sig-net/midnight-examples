@@ -2,7 +2,7 @@
 // its factor. A listing is permanent and its factor fixed, so a token already listed is skipped,
 // and one listed with another factor fails the run before any call.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { bytesToHex } from "@sig-net/midnight";
 import { envOrUndefined, type WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {

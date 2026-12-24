@@ -1,6 +1,6 @@
 {
   "name": "@sig-net/midnight-examples-erc20-vault-contract",
-  "version": "0.8.0",
+  "version": "0.9.0-rc.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/sig-net/midnight-examples",
@@ -41,14 +41,15 @@
     }
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
-    "@sig-net/midnight": "0.27.1-rc.0",
-    "@sig-net/midnight-signer": "0.27.1-rc.0"
+    "@midnightntwrk/compact-runtime-v1": "0.23.0",
+    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js-protocol": "6.0.1-0-pre.51c6c647",
+    "@sig-net/midnight": "0.28.0-rc.2",
+    "@sig-net/midnight-signer": "0.28.0-rc.2"
   },
   "devDependencies": {
-    "@midnightntwrk/onchain-runtime-v4": "4.0.1",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
     "@types/node": "^26.1.1",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2",
