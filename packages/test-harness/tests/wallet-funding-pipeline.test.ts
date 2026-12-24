@@ -5,7 +5,11 @@ vi.mock("@sig-net/midnight-contract-deploy", async (importOriginal) => ({
 import * as funding from "@sig-net/midnight-contract-deploy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fundWalletsFromRoot, type WalletFundingRecipient } from "../src/wallet-funding.ts";
+import {
+  fundWalletsFromRoot,
+  transferNightFromRoot,
+  type WalletFundingRecipient,
+} from "../src/wallet-funding.ts";
 
 const ROOT_SEED = "01".repeat(32);
 const RECIPIENTS: readonly WalletFundingRecipient[] = [2, 3, 4, 5, 6].map((value) => ({
@@ -283,4 +287,31 @@ describe("pipelined wallet funding", () => {
       expect(transfer).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("root NIGHT transfer", () => {
+  it("pays every transfer as one output of one root transaction", async () => {
+    const { registry, transfer, open } = arrange();
+    const transfers = RECIPIENTS.slice(0, 3);
+    await transferNightFromRoot(registry, ROOT_SEED, transfers);
+    expect(open).toHaveBeenCalledExactlyOnceWith(ROOT_SEED, "root");
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(transfer.mock.calls.at(0)?.[3]).toEqual(
+      transfers.map(({ seed, amount }) => {
+        const keys = KEYS.get(seed);
+        if (!keys) throw new Error("missing fixture keys");
+        return {
+          toUnshieldedAddress: funding.deriveAddresses(keys, CONFIG.networkId).unshielded,
+          amount,
+        };
+      }),
+    );
+  });
+
+  it("opens no wallet for an empty transfer list", async () => {
+    const { registry, transfer, open } = arrange();
+    await transferNightFromRoot(registry, ROOT_SEED, []);
+    expect(open).not.toHaveBeenCalled();
+    expect(transfer).not.toHaveBeenCalled();
+  });
 });
