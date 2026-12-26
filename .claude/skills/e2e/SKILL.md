@@ -12,8 +12,8 @@ description: Run the erc20-vault example's e2e suite (examples/erc20-vault/integ
 This runbook is plain markdown on purpose: any agent or human can follow it,
 not just Claude Code. It assumes NOTHING beyond a clone of this repository.
 Follow the quickstart top to bottom and a bare checkout ends at a green
-suite (202 tests: sixteen e2e specs carrying 130, plus ten offline
-specs carrying 72). The race spec (`race-e2e`, 10 tests) is not part of
+suite (303 tests: sixteen e2e specs carrying 130, plus eleven offline
+specs carrying 173). The race spec (`race-e2e`, 10 tests) is not part of
 `yarn test:erc20-vault:e2e` and runs by hand, see the ground rules. The
 pipeline itself (globalSetup steps + flow test
 files) lives in `examples/erc20-vault/integration-tests/`. Setup (compile,
@@ -133,8 +133,8 @@ vault with every circuit).
   `swap-e2e` **8**,
   `supply-redeem-e2e` **13**, `supply-refund-e2e` **9**,
   `swap-refund-e2e` **8**, `redeem-refund-e2e` **10**,
-  `admin-replace-nonce-e2e` **12**, then the ten unpinned offline specs
-  (**72**) last. 202 total. `race-e2e` **10** runs last in its own script,
+  `admin-replace-nonce-e2e` **12**, then the eleven unpinned offline specs
+  (**173**) last. 303 total. `race-e2e` **10** runs last in its own script,
   after `happy-day-e2e`. The three
   `arrange-*` specs are what a CI shard runs instead of happy-day or approve.
   After those in a full run they find the vault initialised and the
@@ -250,25 +250,25 @@ keeps happy-day's 8 initialise + deposit tests and skips its 7 withdraw tests).
   another deposit:
   `<RESUME_VAR>=<id> yarn test:erc20-vault:e2e tests/<spec-file>`.
   Resume vars (each spec prints its ids in banners as it goes):
-  - `happy-day-e2e`: `DEPOSIT_REQUEST_ID` / `WITHDRAW_REQUEST_ID`
+  - `happy-day-e2e`: `ERC20_DEPOSIT_REQUEST_ID` / `ERC20_WITHDRAW_REQUEST_ID`
   - `deposit-withdrawal-failure-refund`:
-    `FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `FAILURE_REFUND_WITHDRAW_REQUEST_ID`
+    `ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID`
   - `deposit-claimant-not-caller`:
-    `DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID`
-  - `false-claimer`: `FALSE_CLAIMER_DEPOSIT_REQUEST_ID`
-  - `bearer-transfer`: `BEARER_TRANSFER_DEPOSIT_REQUEST_ID` /
-    `BEARER_TRANSFER_WITHDRAW_REQUEST_ID`
-  - `approve-e2e`: `APPROVE_ROUTER_REQUEST_ID` / `APPROVE_STATA_REQUEST_ID`
-  - `swap-e2e`: `SWAP_E2E_DEPOSIT_REQUEST_ID` / `SWAP_E2E_SWAP_REQUEST_ID`
-  - `supply-redeem-e2e`: `SUPPLY_DEPOSIT_REQUEST_ID` / `SUPPLY_REQUEST_ID` /
-    `REDEEM_REQUEST_ID`
-  - `supply-refund-e2e`: `SUPPLY_REFUND_DEPOSIT_REQUEST_ID` /
-    `SUPPLY_REFUND_SUPPLY_REQUEST_ID`
-  - `swap-refund-e2e`: `SWAP_REFUND_DEPOSIT_REQUEST_ID` / `SWAP_REFUND_SWAP_REQUEST_ID`
-  - `redeem-refund-e2e`: `REDEEM_REFUND_DEPOSIT_REQUEST_ID` /
-    `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID`
-  - `admin-replace-nonce-e2e`: `REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
-    `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
+    `ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID`
+  - `false-claimer`: `ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID`
+  - `bearer-transfer`: `ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID` /
+    `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID`
+  - `approve-e2e`: `ERC20_APPROVE_ROUTER_REQUEST_ID` / `ERC20_APPROVE_STATA_REQUEST_ID`
+  - `swap-e2e`: `ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_E2E_SWAP_REQUEST_ID`
+  - `supply-redeem-e2e`: `ERC20_SUPPLY_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REQUEST_ID` /
+    `ERC20_REDEEM_REQUEST_ID`
+  - `supply-refund-e2e`: `ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID` /
+    `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID`
+  - `swap-refund-e2e`: `ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_REFUND_SWAP_REQUEST_ID`
+  - `redeem-refund-e2e`: `ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID` /
+    `ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID`
+  - `admin-replace-nonce-e2e`: `ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID` /
+    `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID`
   - `race-e2e` takes no resume variable: rerun it whole with
     `yarn test:erc20-vault:e2e:race`.
 

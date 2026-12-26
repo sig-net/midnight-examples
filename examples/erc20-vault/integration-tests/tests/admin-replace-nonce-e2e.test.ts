@@ -14,8 +14,8 @@
 // Run AFTER tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there, and
 // the session's identity must be the deployer's (the setup defaults
 // VAULT_DEPLOYER_SECRET_KEY to it). Recovery from a run that died mid-flow: rerun
-// this file with REPLACE_NONCE_DEPOSIT_REQUEST_ID, REPLACE_NONCE_WITHDRAW_REQUEST_ID
-// and REPLACE_NONCE_REPLACEMENT_REQUEST_ID set to the ids the failed run printed.
+// this file with ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID, ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID
+// and ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID set to the ids the failed run printed.
 // A CI shard without happy-day runs tests/arrange-initialise-e2e.test.ts first instead: the
 // same initialise.
 //
@@ -35,6 +35,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import {
@@ -62,6 +63,7 @@ import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startReplaceNonce } from "../src/flows/start-replace-nonce.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -200,14 +202,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const funded = DEPOSIT_AMOUNT + withdrawFee;
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
-          reuseRequestId: env.REPLACE_NONCE_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.ReplaceNonceDeposit),
         });
 
         banner([
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded vault tokens.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  REPLACE_NONCE_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -215,18 +217,19 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       2 * POLL_TIMEOUT_MS + 15 * MINUTE,
     );
 
-    // Populated by the withdraw leg (or REPLACE_NONCE_WITHDRAW_REQUEST_ID) for the
+    // Populated by the withdraw leg (or ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID) for the
     // subsequent stages.
     let withdrawRequestId: RequestIdHex;
 
     it(
       "withdraw: burn shielded vault tokens for a transfer that will never be broadcast",
       async () => {
-        if (env.REPLACE_NONCE_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.REPLACE_NONCE_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ReplaceNonceWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
-            `REPLACE_NONCE_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
+            `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
           );
           return;
         }
@@ -245,7 +248,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${withdrawRequestId}`,
           "",
           "The caller's shielded vault tokens are burned. If a later step dies,",
-          `resume with REPLACE_NONCE_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
+          `resume with ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
         ]);
       },
       5 * MINUTE,
@@ -287,7 +290,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       POLL_TIMEOUT_MS + 5 * MINUTE,
     );
 
-    // Populated by the replacement leg (or REPLACE_NONCE_REPLACEMENT_REQUEST_ID)
+    // Populated by the replacement leg (or ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID)
     // for the subsequent stages.
     let replacementRequestId: RequestIdHex;
 
@@ -295,11 +298,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       "startReplaceNonce: the vault account is stuck at the withdrawal's nonce, and the deployer replaces it",
       async () => {
         expect(withdrawNonce).toBeDefined();
-        if (env.REPLACE_NONCE_REPLACEMENT_REQUEST_ID) {
-          replacementRequestId = env.REPLACE_NONCE_REPLACEMENT_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.ReplaceNonceReplacement);
+        if (resumed !== undefined) {
+          replacementRequestId = resumed;
           logSkip(
             "startReplaceNonce",
-            `REPLACE_NONCE_REPLACEMENT_REQUEST_ID present, resuming replacement '${replacementRequestId}'`,
+            `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID present, resuming replacement '${replacementRequestId}'`,
           );
           return;
         }
@@ -320,7 +324,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           "",
           `  request id: ${replacementRequestId}`,
           "",
-          `If a later step dies, resume with REPLACE_NONCE_REPLACEMENT_REQUEST_ID=${replacementRequestId}`,
+          `If a later step dies, resume with ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID=${replacementRequestId}`,
         ]);
       },
       5 * MINUTE,

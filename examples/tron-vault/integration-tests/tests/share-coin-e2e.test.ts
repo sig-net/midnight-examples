@@ -45,7 +45,8 @@ const session = createVaultSession(env, "user");
 // The share token's factor: 18-decimal shares over the 6-decimal USDT-like token.
 const SHARE_FACTOR = 10n ** 12n;
 
-// USDT-like coin units the supply moves: two coins, above the setup's minimum supply of one.
+// USDT-like coin units the supply moves beyond the share token's withdraw and redeem fees: two
+// coins, above the setup's minimum supply of one.
 const SUPPLY_AMOUNT = 2_000_000n;
 
 // Share coin units the withdraw moves, a twentieth of what the supply mints at a price near one.
@@ -69,6 +70,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault share coin e2e",
   // The share coins this spec's supply minted, which the withdraw and the redeem spend.
   let mintedShareUnits = 0n;
 
+  // The USDT-like coin units this spec's supply moved, which the redeem returns more than.
+  let suppliedUnits = 0n;
+
   it(
     "a deposit and a completed supply give the wallet share coins",
     async () => {
@@ -78,20 +82,22 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault share coin e2e",
         context.providers.publicDataProvider,
         context.vaultContractAddress,
       );
-      expect(SUPPLY_AMOUNT, "the supply meets the vault's minimum").toBeGreaterThanOrEqual(
-        state.lendMinSupply,
-      );
       const usdt = vaultTokenConfig(state, t.usdtAddress);
       const share = vaultTokenConfig(state, t.shareTokenAddress);
       expect(share.factor).toBe(SHARE_FACTOR);
+      // At a share price near one, one share coin unit costs one USDT-like coin unit.
+      suppliedUnits = SUPPLY_AMOUNT + share.fees.withdraw + share.fees.redeem;
+      expect(suppliedUnits, "the supply meets the vault's minimum").toBeGreaterThanOrEqual(
+        state.lendMinSupply,
+      );
       await depositRoundTrip(session, t, {
         tokenAddress: t.usdtAddress,
-        amount: SUPPLY_AMOUNT + usdt.fees.supply,
+        amount: suppliedUnits + usdt.fees.supply,
       });
 
       const shareColour = vaultTokenType(share, context.vaultContractAddress);
       const sharesBefore = await coinBalance(shareColour);
-      const supplyId = await startSupply(context, t, { amount: SUPPLY_AMOUNT });
+      const supplyId = await startSupply(context, t, { amount: suppliedUnits });
       const supplied = await vaultSignedRoundTrip(context, t, {
         requestId: supplyId,
         requestsPath: VAULT_SUPPLY_REQUESTS_PATH,
@@ -217,7 +223,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault share coin e2e",
       );
       const redeemedUnits = attestedUnits(redeemed.serializedOutput, underlying.factor);
       expect(redeemedUnits, "the donation raised the price of each share").toBeGreaterThan(
-        SUPPLY_AMOUNT,
+        suppliedUnits,
       );
 
       await completeRedeem(context, redeemed);

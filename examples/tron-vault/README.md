@@ -778,6 +778,33 @@ it relies on. The whole
 suite runs locally, with `yarn test:tron-vault:e2e`, and in CI on a manual
 dispatch with `full-suite`.
 
+Against a deployed network, the setup reads the Midnight tip before the first
+request and starts every scan of the signet signer's notifications and the
+signet responder's responses there, so the shared contracts' long event history
+is skipped. A run that resumes a request with `TRON_DEPOSIT_REQUEST_ID` scans
+from the first event, since that request's events can sit below the tip, unless
+`MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` names a block at or before that request's.
+A value set by hand always wins.
+
+A happy-day run that died after its deposit was started resumes when
+`TRON_DEPOSIT_REQUEST_ID` is set to the id the `deposit <id> started.` banner
+printed and the happy-day spec runs again as above, with no test filter. A
+blank `TRON_DEPOSIT_REQUEST_ID` counts as unset, and one that is not a 32-byte
+hex request id fails the deposit test. The run skips `startDeposit` and takes the request
+through every later stage: the MPC's signature, the broadcast, the attestation
+and `completeDeposit`. A transfer already in a solidified block is not
+broadcast again. On a resumed request the broadcast test still requires the
+receipt to succeed, and skips the checks that the transfer landed in this run
+and paid the vault's Tron account `DEPOSIT_AMOUNT` after this run read its
+balance, since the earlier run may have broadcast it. Two cases cannot be
+resumed, and need a fresh deposit with `TRON_DEPOSIT_REQUEST_ID` unset:
+
+- A transfer that was never broadcast and whose window (`DEPOSIT_WINDOW_MS`,
+  one hour from its timestamp) has passed: the Tron node refuses it with
+  `TRANSACTION_EXPIRATION_ERROR` and the broadcast test fails.
+- A deposit that `completeDeposit` already consumed: its request has left the
+  vault's ledger, so the signature test fails to read it.
+
 ### A local vault without the suite
 
 ```sh

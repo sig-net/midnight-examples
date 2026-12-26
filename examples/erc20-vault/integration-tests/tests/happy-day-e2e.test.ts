@@ -49,6 +49,7 @@ import {
   logSkip,
   pollSignetNotification,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, JsonRpcProvider, parseEther, parseUnits, type Transaction } from "ethers";
@@ -69,6 +70,7 @@ import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startDeposit } from "../src/flows/start-deposit.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -204,7 +206,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the deposit test (or DEPOSIT_REQUEST_ID) for the
+  // Populated by the deposit test (or ERC20_DEPOSIT_REQUEST_ID) for the
   // subsequent deposit stages.
   let depositTransactionSignatureRequestId: RequestIdHex;
 
@@ -213,11 +215,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     async () => {
       // A request id given in the environment resumes a prior run (for
       // skipping steps during local development / OOM recovery).
-      if (env.DEPOSIT_REQUEST_ID) {
-        depositTransactionSignatureRequestId = env.DEPOSIT_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.Deposit);
+      if (resumed !== undefined) {
+        depositTransactionSignatureRequestId = resumed;
         logSkip(
           "deposit",
-          `DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
+          `ERC20_DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
         );
         return;
       }
@@ -533,7 +536,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the withdraw test (or WITHDRAW_REQUEST_ID) for the
+  // Populated by the withdraw test (or ERC20_WITHDRAW_REQUEST_ID) for the
   // subsequent withdraw stages.
   let withdrawTransactionSignatureRequestId: RequestIdHex;
 
@@ -542,11 +545,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     async () => {
       // A request id given in the environment resumes a prior run (for
       // skipping steps during local development / OOM recovery).
-      if (env.WITHDRAW_REQUEST_ID) {
-        withdrawTransactionSignatureRequestId = env.WITHDRAW_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.Withdraw);
+      if (resumed !== undefined) {
+        withdrawTransactionSignatureRequestId = resumed;
         logSkip(
           "withdraw",
-          `WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
+          `ERC20_WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
         );
         return;
       }

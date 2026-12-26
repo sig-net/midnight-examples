@@ -849,7 +849,16 @@ Only empty wallets require root funding. An unfunded root stops the run only whe
 transfer is required and prints its NIGHT address and faucet URL. Transfers divide
 root's NIGHT by weight across empty roles: three shares for the deployer and one
 for each other role. Root retains one share. `FUND_CHILD_NIGHT` can specify each
-transfer in NIGHT base units. Setup generates the zk keys, deploys the vault
+transfer in NIGHT base units. An indexer provider can cap the websocket
+connections of one key, and a wallet holds several: `WALLET_SYNC_CONCURRENCY`
+sets the most wallets this step holds open at once, working through the role
+wallets in groups of that size, one group after another. Setup reads the Midnight
+tip before the first request and starts every scan of the signet signer's notifications
+and the signet responder's responses there, so a shared network's long event history is
+skipped. A run that resumes a request with one of the resume variables in the e2e suite's
+table below scans from the first event, since that request's events can sit below the tip, unless
+`MIDNIGHT_SIGNET_EVENTS_FROM_BLOCK` names a block at or before that request's. A value set
+by hand always wins. Setup generates the zk keys, deploys the vault
 and carries on into the spec, where the first signature poll is the first
 exchange with the real MPC. The vault's address is appended to `.env` the
 moment its base deploy is submitted, so a run that dies during the circuit
@@ -1024,27 +1033,27 @@ ids in banners as it goes, for recovering a run that died mid-flow.
 
 | Spec | Tests | What it proves | Resume var(s) |
 |---|---|---|---|
-| `happy-day-e2e` | 15 | Initialise and allow the suites' ERC20s, then a full deposit round trip and a full withdraw round trip, every leg asserted (incl. the MPC-convention reads a responder does) | `DEPOSIT_REQUEST_ID` / `WITHDRAW_REQUEST_ID` |
+| `happy-day-e2e` | 15 | Initialise and allow the suites' ERC20s, then a full deposit round trip and a full withdraw round trip, every leg asserted (incl. the MPC-convention reads a responder does) | `ERC20_DEPOSIT_REQUEST_ID` / `ERC20_WITHDRAW_REQUEST_ID` |
 | `arrange-initialise-e2e` | 1 | Arrange only: initialise and allow the suites' ERC20s, as happy-day's first test does (a no-op on an initialised vault) | none |
 | `allowed-tokens-e2e` | 7 | Deposits and swaps refuse an ERC20 the vault does not allow, only the deployer can allow one, once allowed the ledger holds it, and only the deployer reprices the fees of tokens it allows | none |
-| `deposit-withdrawal-failure-refund` | 9 | A withdrawal whose EVM transfer reverts is attested failed, and `completeWithdraw` re-mints the burned vault tokens | `FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `FAILURE_REFUND_WITHDRAW_REQUEST_ID` |
-| `deposit-claimant-not-caller` | 6 | `completeDeposit` can direct the mint to a different wallet's coin public key, discovered from chain data alone | `DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
-| `false-claimer` | 6 | A deposit recorded for identity A is NOT claimable by identity B, even with the valid MPC attestation | `FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
-| `bearer-transfer` | 10 | Shielded vault tokens are bearer assets: a second wallet that receives them in a plain transfer withdraws them | `BEARER_TRANSFER_DEPOSIT_REQUEST_ID` / `BEARER_TRANSFER_WITHDRAW_REQUEST_ID` |
-| `approve-e2e` | 14 | The deployer's router and stata approvals run end to end, and the vault's account then grants each spender `unlimitedAllowance()` | `APPROVE_ROUTER_REQUEST_ID` / `APPROVE_STATA_REQUEST_ID` |
-| `arrange-router-approval-e2e` | 1 | Arrange only: the vault's account grants the router `unlimitedAllowance()` on the suite's ERC20 (skips when it already does) | `APPROVE_ROUTER_REQUEST_ID` |
-| `arrange-stata-approval-e2e` | 1 | Arrange only: the vault's account grants the stataToken wrapper `unlimitedAllowance()` on its underlying (skips when it already does) | `APPROVE_STATA_REQUEST_ID` |
-| `swap-e2e` | 8 | A swap mints the exact `amountOut` bought plus the unspent input as change | `SWAP_E2E_DEPOSIT_REQUEST_ID` / `SWAP_E2E_SWAP_REQUEST_ID` |
-| `supply-redeem-e2e` | 13 | A supply mints the attested shares, and redeeming them mints the attested underlying | `SUPPLY_DEPOSIT_REQUEST_ID` / `SUPPLY_REQUEST_ID` / `REDEEM_REQUEST_ID` |
-| `supply-refund-e2e` | 9 | A supply whose wrapper deposit reverts re-mints the burned underlying | `SUPPLY_REFUND_DEPOSIT_REQUEST_ID` / `SUPPLY_REFUND_SUPPLY_REQUEST_ID` |
-| `swap-refund-e2e` | 8 | A swap that reverts on its input cap re-mints the burned `amountInMaximum` | `SWAP_REFUND_DEPOSIT_REQUEST_ID` / `SWAP_REFUND_SWAP_REQUEST_ID` |
-| `redeem-refund-e2e` | 10 | A redeem whose wrapper redeem reverts re-mints the burned shares | `REDEEM_REFUND_DEPOSIT_REQUEST_ID` / `REDEEM_REFUND_SUPPLY_REQUEST_ID` / `REDEEM_REFUND_REDEEM_REQUEST_ID` |
-| `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
+| `deposit-withdrawal-failure-refund` | 9 | A withdrawal whose EVM transfer reverts is attested failed, and `completeWithdraw` re-mints the burned vault tokens | `ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID` |
+| `deposit-claimant-not-caller` | 6 | `completeDeposit` can direct the mint to a different wallet's coin public key, discovered from chain data alone | `ERC20_DEPOSIT_CLAIMANT_NOT_CALLER_DEPOSIT_REQUEST_ID` |
+| `false-claimer` | 6 | A deposit recorded for identity A is NOT claimable by identity B, even with the valid MPC attestation | `ERC20_FALSE_CLAIMER_DEPOSIT_REQUEST_ID` |
+| `bearer-transfer` | 10 | Shielded vault tokens are bearer assets: a second wallet that receives them in a plain transfer withdraws them | `ERC20_BEARER_TRANSFER_DEPOSIT_REQUEST_ID` / `ERC20_BEARER_TRANSFER_WITHDRAW_REQUEST_ID` |
+| `approve-e2e` | 14 | The deployer's router and stata approvals run end to end, and the vault's account then grants each spender `unlimitedAllowance()` | `ERC20_APPROVE_ROUTER_REQUEST_ID` / `ERC20_APPROVE_STATA_REQUEST_ID` |
+| `arrange-router-approval-e2e` | 1 | Arrange only: the vault's account grants the router `unlimitedAllowance()` on the suite's ERC20 (skips when it already does) | `ERC20_APPROVE_ROUTER_REQUEST_ID` |
+| `arrange-stata-approval-e2e` | 1 | Arrange only: the vault's account grants the stataToken wrapper `unlimitedAllowance()` on its underlying (skips when it already does) | `ERC20_APPROVE_STATA_REQUEST_ID` |
+| `swap-e2e` | 8 | A swap mints the exact `amountOut` bought plus the unspent input as change | `ERC20_SWAP_E2E_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_E2E_SWAP_REQUEST_ID` |
+| `supply-redeem-e2e` | 13 | A supply mints the attested shares, and redeeming them mints the attested underlying | `ERC20_SUPPLY_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REQUEST_ID` |
+| `supply-refund-e2e` | 9 | A supply whose wrapper deposit reverts re-mints the burned underlying | `ERC20_SUPPLY_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SUPPLY_REFUND_SUPPLY_REQUEST_ID` |
+| `swap-refund-e2e` | 8 | A swap that reverts on its input cap re-mints the burned `amountInMaximum` | `ERC20_SWAP_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_SWAP_REFUND_SWAP_REQUEST_ID` |
+| `redeem-refund-e2e` | 10 | A redeem whose wrapper redeem reverts re-mints the burned shares | `ERC20_REDEEM_REFUND_DEPOSIT_REQUEST_ID` / `ERC20_REDEEM_REFUND_SUPPLY_REQUEST_ID` / `ERC20_REDEEM_REFUND_REDEEM_REQUEST_ID` |
+| `admin-replace-nonce-e2e` | 12 | The deployer replaces an unbroadcast withdrawal's nonce with a self-transfer, and the withdrawal, attested unviable, re-mints its burned vault tokens | `ERC20_REPLACE_NONCE_DEPOSIT_REQUEST_ID` / `ERC20_REPLACE_NONCE_WITHDRAW_REQUEST_ID` / `ERC20_REPLACE_NONCE_REPLACEMENT_REQUEST_ID` |
 | `race-e2e` | 10 | With 40 other withdrawals of the user's left open, the user and bearer wallets each withdraw, and at the start, the send and the attestation they build their transactions side by side against one ledger state. The spec requires both of each pair to land. On a live local node both raced starts and both raced sends land, and the node refuses the second raced `recordAttestation` at pre-dispatch (`ran out of gas budget`), so the spec fails at its attestation race. Pinned last, as its concurrent load is the most likely to strain the local stack. By hand only | none |
 
 `yarn test:erc20-vault:e2e` runs 130 tests across its sixteen specs. The
-ten offline specs (72 tests, no stack needed) are not pinned and run after
-them, so a full run reports 202. The race script runs the 25 tests of
+eleven offline specs (173 tests, no stack needed) are not pinned and run after
+them, so a full run reports 303. The race script runs the 25 tests of
 `happy-day-e2e` and `race-e2e`. The contract package's simulator tests measure
 the same races without a node:
 [`contract/tests/replay.test.ts`](contract/tests/replay.test.ts) replays raced
@@ -1085,7 +1094,7 @@ To recover:
    request, not a fresh deposit:
 
    ```sh
-   DEPOSIT_REQUEST_ID=<id from the banner> \
+   ERC20_DEPOSIT_REQUEST_ID=<id from the banner> \
      yarn test:erc20-vault:e2e tests/happy-day-e2e.test.ts
    ```
 
