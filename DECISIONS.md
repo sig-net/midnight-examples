@@ -37,7 +37,7 @@ block. `recordAttestation` raises the counter in the same transaction that recor
 request closes only once its attestation is recorded, so an identical second request (the same
 request id) is stamped no lower than the first one's attestation, and a replay of that
 attestation is stale against it. `insertWithoutAdvancing` is the operation compactc
-0.38.0-rc.1 releases for exactly this: one ledger operation, where an insert followed by a
+0.38.0 provides for exactly this: one ledger operation, where an insert followed by a
 decrement would take two.
 
 ## Start and send apart for an ERC20 action at a fresh vault nonce, folded everywhere else
@@ -108,7 +108,7 @@ two. A call that returns nothing (the ERC20 vault's nonce replacement) attests e
 checks `verifyAttestedOutputV1<2>` on an executed verdict and `verifyAttestedOutputV1<0>` on
 the others.
 
-**Why.** compactc 0.38.0-rc.1 refuses `serialize` and `deserialize` at a width under the raw
+**Why.** compactc 0.38.0 refuses `serialize` and `deserialize` at a width under the raw
 size plus two, and the attestation's hash covers the bytes as the MPC serialised them, so the
 contract checks exactly what was signed, with no reshaping on either side.
 

@@ -141,18 +141,18 @@ exception for that specific case.
   adopting it. Before you install, confirm the release is not deprecated and
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
   pinned: install it as the README's "Installing the Compact compiler"
-  shows (0.38.0-rc.1, the exact version named in the README's
+  shows (0.38.0, the exact version named in the README's
   prerequisites), and CI installs exactly that version. The
   toolchain pin lives in several places that move TOGETHER, in EVERY workflow
   or composite action that installs the toolchain (the `example-setup` action
   under `.github/actions/`, and each example's `<example-dir>-publish.yml` and
   `<example-dir>-deploy.yml` all do): each one's launcher URL
-  (`compact-v0.5.3`) and compiler zip
+  (`compact-v0.6.0`) and compiler zip
   URL, the SHA-256 checksums it verifies for those two downloads (recompute
   each from a fresh download of the new URL), the workflow cache keys, and the
-  README's Prerequisites table, and `COMPACT_COMPILER_VERSION` in
-  `examples/erc20-vault/contract/src/zk-assets/compact-toolchain.ts` (the
-  release the shipped bin regenerates keys with). This trigger is bidirectional: a request to
+  README's Prerequisites table, and `COMPACT_COMPILER_VERSION` (the release
+  the shipped bin regenerates keys with) and `COMPACT_LAUNCHER_VERSION` in
+  `examples/erc20-vault/contract/src/zk-assets/compact-toolchain.ts`. This trigger is bidirectional: a request to
   "update the compact version" AND a request to edit the version in the README's
   table both mean updating every one of these sites in the same change. Grep
   `.github/` for the old version rather than editing the files you happen to

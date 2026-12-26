@@ -231,16 +231,16 @@ describe("missingServedEntries", () => {
 
 describe("compilerReleaseOf", () => {
   it.each([
-    { name: "a bare release", output: "0.38.0-rc.1\n", release: "0.38.0-rc.1" },
+    { name: "a bare release", output: "0.38.0\n", release: "0.38.0" },
     {
       name: "a release followed by its commit and date",
-      output: "0.38.0-rc.1 (cdf873dcc 2026-12-11)\n",
-      release: "0.38.0-rc.1",
+      output: "0.38.0 (d542da7d7 2026-12-18)\n",
+      release: "0.38.0",
     },
     {
       name: "the last line of several",
-      output: "first line\n0.38.0-rc.1 (cdf873dcc 2026-12-11)\n",
-      release: "0.38.0-rc.1",
+      output: "first line\n0.38.0 (d542da7d7 2026-12-18)\n",
+      release: "0.38.0",
     },
     { name: "empty output", output: "", release: "" },
   ])("reads $name", ({ output, release }) => {
