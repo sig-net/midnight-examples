@@ -218,7 +218,7 @@ For more detail on each example and on running its e2e suite, see its README: th
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22 | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node. The repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | launcher 0.6.0, compiler 0.38.0 | `compact --version` → `compact 0.6.0`, `compact compile --version` → `0.38.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
+| Compact toolchain | launcher 0.6.0, compiler 0.38.0 | `compact --version` → `compact 0.6.0`, `compact compile --version` → `0.38.0 (d542da7d7 2026-12-18)` | Install the `compact` launcher from its [compact-v0.6.0 release](https://github.com/midnightntwrk/compact/releases/tag/compact-v0.6.0), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop, plugin package on Linux |
 
