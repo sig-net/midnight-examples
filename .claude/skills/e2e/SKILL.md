@@ -28,7 +28,7 @@ Run everything from the repo root, in this order:
 ```sh
 corepack enable                # yarn 4 via the packageManager field
 yarn install                   # NEVER from inside a member package
-# install compactc 0.38.0-rc.1 first: see the toolchain note
+compact update 0.38.0          # the pinned compiler: see the toolchain note
 yarn compile                   # run before the e2e
 docker compose --profile evm up -d   # node :9944, indexer :8088, proof server :6300, anvil :8545
 yarn test:erc20-vault:e2e > e2e-run.log 2>&1 &        # BACKGROUND it, watch the log
@@ -42,13 +42,16 @@ regardless and you pay keygen twice. On a 16 GB machine one of CI's gate
 shards (happy-day plus up to three specs, keygen and fresh deploys included)
 takes 17–21 minutes from stack start, and the whole suite takes longer.
 
-**Toolchain note:** the compiler is pinned to 0.38.0-rc.1 (in
-`.github/actions/example-setup/action.yml` and `AGENTS.md`). A bare `compact
-update` installs whatever stable is latest, which drifts from the pin and
-changes every compiled key. Install the compiler as the root README's
-"Installing the Compact compiler" shows. If `compact` itself is missing, use the installer +
-direct-download recipe in `.github/actions/example-setup/action.yml` (the
-`Install the compact toolchain` step).
+**Toolchain note:** the compiler is pinned to 0.38.0 and the launcher to
+`compact-v0.6.0` (in `.github/actions/example-setup/action.yml` and
+`AGENTS.md`). A bare `compact update` installs whatever stable is latest, which
+drifts from the pin and changes every compiled key. `compact update 0.38.0`
+installs the pin as the root README's "Installing the Compact compiler" shows.
+If `compact` itself is missing, use the `Install the compact toolchain` step of
+`.github/actions/example-setup/action.yml`: it fetches the launcher installer
+and the compactc archive by exact URL with a sha256 check, unpacks the archive
+into the launcher's `versions/0.38.0`, then runs `compact update 0.38.0` and
+`compact compile --version`.
 
 One value MUST be in `.env` before the stack comes up: `SEPOLIA_FORK_RPC_URL`
 (an ARCHIVE Sepolia RPC, e.g. `https://sepolia.gateway.tenderly.co`). The
