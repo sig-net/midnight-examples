@@ -150,9 +150,9 @@ exception for that specific case.
   (`compact-v0.6.0`) and compiler zip
   URL, the SHA-256 checksums it verifies for those two downloads (recompute
   each from a fresh download of the new URL), the workflow cache keys, and the
-  README's Prerequisites table, and `COMPACT_COMPILER_VERSION` in
-  `examples/erc20-vault/contract/src/zk-assets/compact-toolchain.ts` (the
-  release the shipped bin regenerates keys with). This trigger is bidirectional: a request to
+  README's Prerequisites table, and `COMPACT_COMPILER_VERSION` (the release
+  the shipped bin regenerates keys with) and `COMPACT_LAUNCHER_VERSION` in
+  `examples/erc20-vault/contract/src/zk-assets/compact-toolchain.ts`. This trigger is bidirectional: a request to
   "update the compact version" AND a request to edit the version in the README's
   table both mean updating every one of these sites in the same change. Grep
   `.github/` for the old version rather than editing the files you happen to
