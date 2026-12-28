@@ -212,7 +212,9 @@ export function createCrossContractProofServerProvider(
   // The timeout raises midnight-js's 5-minute default: a cross-contract prove
   // takes minutes even unloaded, and on a busy host the default aborts proves
   // that would have completed ("'prove' returned an error: AbortError").
+  // The era must match the `@midnightntwrk/ledger-v9` this file builds its transactions with.
   const base = httpClientProvingProvider(
+    "v9",
     proofServerUrl,
     new ZKConfigRegistry([...zkConfigProviders]),
     { timeout: 15 * 60 * 1000 },

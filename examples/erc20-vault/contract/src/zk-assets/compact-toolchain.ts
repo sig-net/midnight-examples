@@ -15,10 +15,10 @@ import { join } from "node:path";
  * the workspace's toolchain pin, which moves together with the workflows'
  * launcher and compiler URLs and the README's prerequisites table.
  */
-export const COMPACT_COMPILER_VERSION = "0.38.0-rc.1";
+export const COMPACT_COMPILER_VERSION = "0.38.0";
 
 /** The launcher's own release, named in the fix printed when the compiler is missing. */
-export const COMPACT_LAUNCHER_VERSION = "compact-v0.5.3";
+export const COMPACT_LAUNCHER_VERSION = "compact-v0.6.0";
 
 /** The toolchain is absent, the wrong release, or refuses to run. */
 export class ToolchainError extends Error {}
@@ -56,9 +56,7 @@ export function locatePinnedCompiler(env: Record<string, string | undefined>): s
 /** How to install the pinned release, printed by every toolchain failure. */
 export const INSTALL_HINT =
   `install the compact launcher ${COMPACT_LAUNCHER_VERSION} and run ` +
-  `\`compact update ${COMPACT_COMPILER_VERSION}\`. The release is a prerelease the launcher's ` +
-  "channel may not list: download it from the Compact repository's release page into " +
-  `<compact dir>/versions/${COMPACT_COMPILER_VERSION}/<arch>/ and rerun \`compact update\`.`;
+  `\`compact update ${COMPACT_COMPILER_VERSION}\`.`;
 
 /**
  * Run `compact compile +<pin> <args>` with the launcher on `PATH`, streaming
@@ -117,7 +115,7 @@ export function runCompactCompile(
 }
 
 /**
- * The release string the pinned compiler reports, e.g. `0.38.0-rc.1`.
+ * The release string the pinned compiler reports, e.g. `0.38.0`.
  *
  * @param env - The environment the launcher runs under.
  * @returns The release `compact compile +<pin> --version` names.
@@ -143,7 +141,7 @@ export async function reportedCompilerVersion(
 /**
  * The release in the compiler's `--version` output: the first token of its
  * last line, which a build may follow with its commit and date, as in
- * `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. A manifest's `compiler-version` records
+ * `0.38.0 (d542da7d7 2026-12-18)`. A manifest's `compiler-version` records
  * the release alone.
  *
  * @param versionOutput - The captured stdout of `compact compile +<pin> --version`.
