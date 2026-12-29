@@ -1,17 +1,17 @@
 // The approve e2e flow: the vault's own EVM account grants its two contract-fixed
 // spenders an unlimited allowance, the Uniswap router on the suite's ERC20 (which a
 // swap out of that token needs) and the stataToken wrapper on its underlying (which a
-// supply needs). Each approval runs the six steps: the deployer starts it, a flush
-// assigns the vault nonce, the send records it for the MPC, then the MPC's
-// attestation is queued, flushed and settled by `completeApprove`, which closes the
-// request and mints nothing. The spec ends each approval by reading the allowance on
+// supply needs). Each approval runs its steps: the deployer starts it, which takes
+// the vault nonce, the send records it for the MPC, then the MPC's attestation is
+// recorded and settled by `completeApprove`, which closes the request and mints
+// nothing. The spec ends each approval by reading the allowance on
 // the EVM side.
 //
 // The starts are deployer-gated: the suite's user identity is the deployer (the
 // setup defaults VAULT_DEPLOYER_SECRET_KEY to it). Run AFTER
 // tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there. Recovery from a
 // run that died mid-flow (proof-server OOM): rerun this file with
-// APPROVE_ROUTER_REQUEST_ID / APPROVE_STATA_REQUEST_ID set to the ids the failed run
+// ERC20_APPROVE_ROUTER_REQUEST_ID / ERC20_APPROVE_STATA_REQUEST_ID set to the ids the failed run
 // printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -28,6 +28,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, type Transaction } from "ethers";
@@ -136,11 +137,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       let requestId: RequestIdHex;
 
       it(
-        `start: the deployer queues the ${name}, a flush assigns its vault nonce, and it is sent`,
+        `start: the deployer starts the ${name}, which takes its vault nonce, and it is sent`,
         async () => {
-          const resumeId = env[resumeVariable];
-          if (resumeId) {
-            requestId = resumeId as RequestIdHex;
+          const resumeId = resumedRequestId(env, resumeVariable);
+          if (resumeId !== undefined) {
+            requestId = resumeId;
             logSkip(name, `${resumeVariable} present, resuming request '${requestId}'`);
             return;
           }

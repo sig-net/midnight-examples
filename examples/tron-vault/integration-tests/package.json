@@ -11,10 +11,10 @@
     "setup-local": "tsx scripts/setup-local.ts"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@sig-net/midnight": "0.27.1-rc.0",
-    "@sig-net/midnight-contract-deploy": "0.27.1-rc.0",
+    "@midnightntwrk/compact-runtime-v1": "0.23.0",
+    "@midnightntwrk/midnight-js": "7.0.0-rc.1",
+    "@sig-net/midnight": "0.28.0-rc.3",
+    "@sig-net/midnight-contract-deploy": "0.28.0-rc.3",
     "@sig-net/midnight-examples-lib": "workspace:*",
     "@sig-net/midnight-examples-test-harness": "workspace:*",
     "@sig-net/midnight-examples-tron-vault-contract": "workspace:*",

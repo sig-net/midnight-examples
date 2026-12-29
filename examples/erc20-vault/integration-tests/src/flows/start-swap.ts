@@ -1,45 +1,22 @@
-// `startSwap` then `sendSwap`: surrender a shielded vault coin of the sold ERC20
-// worth the spend cap plus the swap fee (the contract burns it and mints the fee to
-// the fee recipient), flush the queued swap, which assigns it the vault account's
-// next EVM nonce, and record its SignBidirectionalEvent in the vault's
-// bidirectionalSwapMap. It asks the MPC to sign an EVM `exactOutputSingle` on the
-// pinned Uniswap router, sent from the VAULT's derived address (path "vault"). The
-// request id is recomputed off-chain with the library's TS twin of the request-id
-// circuit and asserted against the ledger map index before it is returned. The
-// settle side lives in complete-swap.ts.
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
+// `startSwap`: surrender a shielded vault coin of the sold ERC20 worth the spend cap plus
+// the swap fee (the contract burns it and mints the fee to the fee recipient) under a
+// fresh input index, which takes the vault account's next EVM nonce. The send lives in
+// send-swap.ts and the settle side in complete-swap.ts.
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
+import { hexToBytes } from "@sig-net/midnight";
 import {
-  calculateRequestId,
-  evmAddressAbiWord,
-  hexToBytes,
-  numericAbiWord,
-  type RequestIdHex,
-  requestIdHex,
-  type SignBidirectionalEvent,
-  SIGNET_DEFAULT_KEY_VERSION,
-  stripHexPrefix,
-  toSignBidirectionalEventIndex,
-  TxParamType,
-} from "@sig-net/midnight";
-import {
-  Action,
   evmAddressBytes,
   feeRecipientEncryptionMapping,
-  flushedRequestIndex,
   newInputIndex,
   readVaultLedger,
-  VAULT_PATH_BYTES,
   VAULT_PRIVATE_STATE_ID,
   vaultTokenFees,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { vaultCompiledContract } from "@sig-net/midnight-examples-erc20-vault-deploy";
 
-import { logEvmFeeCap, logTokenAmount } from "../evm-logging.ts";
-import { EXACT_OUTPUT_SINGLE_SELECTOR } from "../evm-swap.ts";
-import { SWAP_MPC_ROUTING } from "../mpc-routing.ts";
+import { logTokenAmount } from "../evm-logging.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { vaultTokenType } from "../vault-token.ts";
-import { flushUntil } from "./vault-queue.ts";
 
 /** Options for {@link startSwap}. The sold ERC20 is the context's `erc20Address`. */
 export interface StartSwapOptions {
@@ -54,8 +31,8 @@ export interface StartSwapOptions {
 }
 
 /**
- * Queue a swap with `startSwap` under a fresh input index, flush it into the
- * output buffer, send it with `sendSwap`, and return the resulting request id.
+ * Start a swap with `startSwap` under a fresh input index and return the
+ * index, which `sendSwap` takes.
  *
  * Surrenders a shielded vault coin of the context's ERC20 worth exactly
  * `amountInMaximum` plus the token's swap fee read from the ledger: its colour
@@ -65,24 +42,17 @@ export interface StartSwapOptions {
  * recipient's encryption key, so the recipient's wallet discovers the fee coin. The entry pins an ownership commitment of this wallet's
  * identity secret, so only this caller can complete the swap and take its
  * mints. The caller chooses only the swap itself: the vault's account signs,
- * so the contract copies the vault's gas settings at start and the flush
- * assigns the nonce. The expected record is reconstructed off-chain from the
- * flushed entry and its stored arguments, its id computed with the library's
- * `calculateRequestId` TS twin, and asserted present as a ledger map index after
- * the send.
+ * so the contract copies the vault's gas settings at start and the start takes
+ * the nonce.
  *
  * @param context - The flow context.
  * @param options - The swap arguments.
- * @returns The request id as 64-char lowercase hex.
+ * @returns The input index the swap is started under.
  * @throws {Error} If an option is invalid, the vault is uninitialised or does not
  *   allow the sold ERC20, the caller's shielded balance cannot cover
- *   `options.amountInMaximum` plus the fee, or the recomputed id does not appear on
- *   the ledger.
+ *   `options.amountInMaximum` plus the fee, or the circuit rejects the call.
  */
-export async function startSwap(
-  context: VaultContext,
-  options: StartSwapOptions,
-): Promise<RequestIdHex> {
+export async function startSwap(context: VaultContext, options: StartSwapOptions): Promise<bigint> {
   if (options.amountOut <= 0n) {
     throw new Error(`amountOut must be a positive integer; got ${String(options.amountOut)}.`);
   }
@@ -130,7 +100,7 @@ export async function startSwap(
   };
 
   const inIndex = newInputIndex();
-  const queued = await submitCallTx(context.providers, {
+  const started = await submitCallTx(context.providers, {
     ...createCallTxOptions(
       vaultCompiledContract,
       "startSwap",
@@ -151,85 +121,6 @@ export async function startSwap(
     ),
     privateStateId: VAULT_PRIVATE_STATE_ID,
   });
-  console.log(`swap queued in tx ${queued.public.txId}`);
-  const flushed = await flushUntil(context, (state) => !state.inputRequestBuffer.member(inIndex), {
-    inIndexes: [inIndex],
-    requestIds: [],
-  });
-  const outIndex = flushedRequestIndex(flushed, Action.swap, inIndex);
-  const { evmNonce } = flushed.outputRequestBuffer.lookup(outIndex).entry;
-  const { gas } = flushed.swapArgsMap.lookup(inIndex);
-  console.log(`vault EVM nonce: ${String(evmNonce)}`);
-
-  // The record the contract will store, reconstructed byte for byte: the event's
-  // own sender (the vault contract, kernel.self() in-circuit), the pinned chain
-  // and router, the nonce the flush assigned, the gas the start copied, the
-  // contract-built `exactOutputSingle((in, out, fee, recipient = the vault's EVM
-  // account, amountOut, amountInMaximum, no price limit))` calldata (the raw
-  // selector and the ABI-ready big-endian words, as broadcast), the vault's own
-  // 32-byte derivation path, and the contract-fixed routing with the swap's
-  // schemas.
-  const expectedRecord: SignBidirectionalEvent = {
-    sender: { bytes: hexToBytes(stripHexPrefix(context.vaultContractAddress)) },
-    keyVersion: SIGNET_DEFAULT_KEY_VERSION,
-    path: VAULT_PATH_BYTES,
-    ...SWAP_MPC_ROUTING,
-    txParamType: TxParamType.evmType2,
-    txParams: {
-      to: before.uniswapRouter,
-      chainId: before.evmChainId,
-      nonce: evmNonce,
-      gasLimit: gas.gasLimit,
-      maxFeePerGas: gas.maxFeePerGas,
-      maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
-      value: 0n,
-      accessListEntryCount: 0n,
-      accessList: [],
-      calldata: {
-        is_some: true,
-        value: {
-          selector: EXACT_OUTPUT_SINGLE_SELECTOR,
-          noWords: 7n,
-          words: [
-            evmAddressAbiWord(erc20AddressIn),
-            evmAddressAbiWord(erc20AddressOut),
-            numericAbiWord(options.fee),
-            evmAddressAbiWord(before.vaultEvmAddress),
-            numericAbiWord(options.amountOut),
-            numericAbiWord(options.amountInMaximum),
-            numericAbiWord(0n),
-          ],
-        },
-      },
-    },
-  };
-  const expectedIdHex = requestIdHex(calculateRequestId(expectedRecord));
-  logEvmFeeCap(
-    expectedIdHex,
-    context.evmVaultAddress,
-    expectedRecord.txParams.gasLimit,
-    expectedRecord.txParams.maxFeePerGas,
-    expectedRecord.txParams.maxPriorityFeePerGas,
-  );
-
-  const result = await context.vault.callTx.sendSwap(outIndex);
-  console.log(`swap sent in tx ${result.public.txId}`);
-
-  // The bidirectionalSwapMap index is the request id, a hash of the event's seven
-  // execution fields (the transaction enters as a digest of its used entries): finding
-  // the recomputed id on the ledger proves both sides agree on those fields, not on the
-  // output schema, signatureDest or params.
-  const after = await readVaultLedger(
-    context.providers.publicDataProvider,
-    context.vaultContractAddress,
-  );
-  const index = toSignBidirectionalEventIndex(after.bidirectionalSwapMap);
-  if (!index.has(expectedIdHex)) {
-    throw new Error(
-      `recomputed request id ${expectedIdHex} not found in the vault's swap map ` +
-        `(present ids: [${[...index.keys()].join(", ")}])`,
-    );
-  }
-  console.log(`request id:     ${expectedIdHex}`);
-  return expectedIdHex;
+  console.log(`swap started in tx ${started.public.txId}`);
+  return inIndex;
 }

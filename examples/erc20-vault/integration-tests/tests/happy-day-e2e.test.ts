@@ -49,6 +49,7 @@ import {
   logSkip,
   pollSignetNotification,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, JsonRpcProvider, parseEther, parseUnits, type Transaction } from "ethers";
@@ -65,9 +66,11 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startDeposit } from "../src/flows/start-deposit.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -203,7 +206,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the deposit test (or DEPOSIT_REQUEST_ID) for the
+  // Populated by the deposit test (or ERC20_DEPOSIT_REQUEST_ID) for the
   // subsequent deposit stages.
   let depositTransactionSignatureRequestId: RequestIdHex;
 
@@ -212,11 +215,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     async () => {
       // A request id given in the environment resumes a prior run (for
       // skipping steps during local development / OOM recovery).
-      if (env.DEPOSIT_REQUEST_ID) {
-        depositTransactionSignatureRequestId = env.DEPOSIT_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.Deposit);
+      if (resumed !== undefined) {
+        depositTransactionSignatureRequestId = resumed;
         logSkip(
           "deposit",
-          `DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
+          `ERC20_DEPOSIT_REQUEST_ID present in environment, skipping deposit call '${depositTransactionSignatureRequestId}'`,
         );
         return;
       }
@@ -383,7 +387,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
 
       // The output the attestation commits to travels off chain: the poll
       // obtains it from RESPOND_OUTPUT_SOURCE (under evm-node it traces the
-      // sweep's mined transaction for its raw output and Borsh-encodes it per
+      // sweep's mined transaction for its raw output and serialises it per
       // the schema, under mpc-cache it downloads the MPC's cached bytes) and
       // checks it against the posted events' attested width and hash, and their
       // signatures against the response key the vault pinned.
@@ -430,7 +434,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
         `Recomputed digest: 0x${bytesToHex(digest)}`,
         "",
         "The output stayed off chain: the bytes came from RESPOND_OUTPUT_SOURCE",
-        "(a debug_traceTransaction of the mined sweep transaction, Borsh-encoded",
+        "(a debug_traceTransaction of the mined sweep transaction, serialised",
         "here, or the MPC's output cache) and matched the posted attestation.",
       ]);
     },
@@ -532,7 +536,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     MINUTE,
   );
 
-  // Populated by the withdraw test (or WITHDRAW_REQUEST_ID) for the
+  // Populated by the withdraw test (or ERC20_WITHDRAW_REQUEST_ID) for the
   // subsequent withdraw stages.
   let withdrawTransactionSignatureRequestId: RequestIdHex;
 
@@ -541,11 +545,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     async () => {
       // A request id given in the environment resumes a prior run (for
       // skipping steps during local development / OOM recovery).
-      if (env.WITHDRAW_REQUEST_ID) {
-        withdrawTransactionSignatureRequestId = env.WITHDRAW_REQUEST_ID as RequestIdHex;
+      const resumed = resumedRequestId(env, ResumeVariable.Withdraw);
+      if (resumed !== undefined) {
+        withdrawTransactionSignatureRequestId = resumed;
         logSkip(
           "withdraw",
-          `WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
+          `ERC20_WITHDRAW_REQUEST_ID present in environment, skipping withdraw call '${withdrawTransactionSignatureRequestId}'`,
         );
         return;
       }
@@ -553,12 +558,12 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       const context = await session.vaultContext();
 
       // The withdraw tx sender is the VAULT's derived EVM account, at the nonce
-      // the flush assigns: the vault's next nonce, as no other vault request runs
+      // the start takes: the vault's next nonce, as no other vault request runs
       // beside this one. The destination is the user's derived account, so the
       // suite's funds cycle.
       const vaultNonceBefore = (
         await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress)
-      ).vaultAccountNonce;
+      ).vaultNonces.read();
 
       // The fee recipient's balance of the vault token before the start, so the
       // fee coin shows as a delta.
@@ -570,10 +575,11 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       const recipientBefore =
         (await recipientWallet.facade.waitForSyncedState()).shielded.balances[color] ?? 0n;
 
-      withdrawTransactionSignatureRequestId = await startWithdraw(context, {
+      const inIndex = await startWithdraw(context, {
         amount: WITHDRAW_AMOUNT,
         destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
       });
+      withdrawTransactionSignatureRequestId = await sendWithdraw(context, inIndex);
       await printVaultState(context.providers.publicDataProvider, context.vaultContractAddress);
 
       expect(withdrawTransactionSignatureRequestId).toMatch(/^[0-9a-f]{64}$/);
@@ -733,7 +739,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
       });
 
       // Happy-day flow: the broadcast step saw the transfer mine, so the MPC
-      // must attest success (the 1-byte 0x01 result), not a failure kind.
+      // must attest success (the two version bytes and a 0x01 byte), not a failure kind.
       expect(
         withdrawRespondBidirectional.succeeded,
         "the MPC must attest the withdraw transfer as succeeded",
@@ -752,8 +758,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault happy-day e2e",
     "completeWithdraw [erc-vault contract method call]: verify the MPC attestation in-circuit and settle the withdrawal",
     async () => {
       // Final leg of the withdraw round trip: the request is on the vault ledger
-      // and the MPC's response is posted (previous steps). Settling queues and
-      // flushes the attestation, re-checks the output against its digest
+      // and the MPC's response is posted (previous steps). Settling records
+      // the attestation, re-checks the output against its digest
       // IN-CIRCUIT and branches on the EVM result. This is the HAPPY path, so
       // the withdrawal closes with NO re-mint (the surrendered value stays
       // burned) and the request is CONSUMED (double-settle protection). The

@@ -1,12 +1,14 @@
-// Offline unit tests of the retry every vault-signed start shares and of a swap's change. No
+// Offline unit tests of the retry every vault-signed start shares, of an attested uint256 and of
+// a swap's change. No
 // stack, no env gate: they run in every `yarn test`. The Tron node is a stubbed `fetch`
 // answering the solidified head.
 
-import { bigintToBytes32 } from "@sig-net/midnight";
-import type { TxWindow } from "@sig-net/midnight-examples-tron-vault-contract";
+import { bigintToBytes32, serializeRespondOutput } from "@sig-net/midnight";
+import { pureCircuits, type TxWindow } from "@sig-net/midnight-examples-tron-vault-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  attestedUint256,
   REQUEST_WINDOW_MS,
   START_ATTEMPTS,
   startInWindow,
@@ -128,6 +130,18 @@ describe("startInWindow", () => {
   });
 });
 
+describe("attestedUint256", () => {
+  it("reads the word after the two version bytes", () => {
+    expect(attestedUint256(swapOutput(0x0102n))).toBe(0x0102n);
+  });
+
+  it("refuses a bare 32-byte word", () => {
+    expect(() => attestedUint256(bigintToBytes32(1n))).toThrow(
+      "an attested uint256 is 34 bytes long, got 32 bytes",
+    );
+  });
+});
+
 describe("swapChangeUnits", () => {
   it.each([
     { spent: 5000n, amountInMaximum: 5n, factor: 1000n, change: 0n },
@@ -139,13 +153,18 @@ describe("swapChangeUnits", () => {
   ])(
     "floors amountInMaximum $amountInMaximum at factor $factor less $spent spent to $change",
     ({ spent, amountInMaximum, factor, change }) => {
-      expect(swapChangeUnits(bigintToBytes32(spent), amountInMaximum, factor)).toBe(change);
+      expect(swapChangeUnits(swapOutput(spent), amountInMaximum, factor)).toBe(change);
     },
   );
 
   it("refuses an amount spent above amountInMaximum", () => {
-    expect(() => swapChangeUnits(bigintToBytes32(5001n), 5n, 1000n)).toThrow(
+    expect(() => swapChangeUnits(swapOutput(5001n), 5n, 1000n)).toThrow(
       "the swap spent 5001 base units, above its maximum of 5000",
     );
   });
 });
+
+/** The attested output of a swap that spent `amountIn` base units. */
+function swapOutput(amountIn: bigint): Uint8Array {
+  return serializeRespondOutput(pureCircuits.swapOutputSchema(), { amountIn });
+}

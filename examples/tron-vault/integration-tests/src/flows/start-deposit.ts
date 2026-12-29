@@ -15,11 +15,9 @@ import {
 import type { TronContext } from "../tron-context.ts";
 import { getTrc20Balance } from "../tron-http.ts";
 import type { VaultContext } from "../vault-context.ts";
-import { flushUntil } from "./vault-queue.ts";
 
 /**
- * Start a deposit and notify the MPC: call `startDeposit`, which returns the request id, flush
- * that request and call `sendDeposit` with the id.
+ * Start a deposit with `startDeposit`, which notifies the MPC.
  *
  * @param context - The flow context.
  * @param tron - The Tron context the user's balance and the reference block are read through.
@@ -75,16 +73,8 @@ export async function startDeposit(
     tokenAddress: options.tokenAddress,
     amount: options.amount,
   });
-  const requestId = started.private.result;
-  const requestIdText = requestIdHex(requestId);
+  const requestIdText = requestIdHex(started.private.result);
   console.log(`deposit started in tx ${started.public.txId}`);
-
-  await flushUntil(context, (state) => state.outputRequestBuffer.member(requestId), {
-    requestIds: [requestId],
-    attestationIds: [],
-  });
-  const sent = await context.vault.callTx.sendDeposit(requestId);
-  console.log(`deposit sent in tx ${sent.public.txId}`);
   console.log(`request id:        ${requestIdText}`);
   return requestIdText;
 }

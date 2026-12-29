@@ -46,7 +46,7 @@ export interface PollRespondBidirectionalOptions {
  * each attested width and hash against the bytes (see
  * `fetchAttestedRespondOutcome`): the event log is unauthenticated, and that
  * check is what makes a returned record meaningful off-chain.
- * `queueAttestation` runs the same signature check in-circuit and the
+ * `recordAttestation` runs the same signature check in-circuit and the
  * complete circuit checks the bytes against the attested width and hash,
  * which are the actual authentication gate. The output schema an `evm-node`
  * recomputation runs is the request record's own, read once here: it is what

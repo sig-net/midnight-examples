@@ -6,7 +6,7 @@
 // The circuit gates the call on the deployer identity sealed at deploy time,
 // which is what stops anyone else pointing a fresh vault at their own address.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import {
   deriveMidnightResponseKey,
   formatSecp256k1PublicKey,
@@ -59,15 +59,15 @@ export interface VaultInitialiseConfig {
   /** EIP-155 chain id of the Ethereum network the vault's transactions are signed for. */
   readonly evmChainId: bigint;
   /**
-   * The EVM block height the vault starts from: no attestation at or below it is
-   * accepted. `EVM_START_HEIGHT` when set, else the latest block `EVM_RPC_URL` reports,
+   * The EVM block height the vault starts from: an attestation at or below it is recorded
+   * unviable. `EVM_START_HEIGHT` when set, else the latest block `EVM_RPC_URL` reports,
    * else zero.
    */
   readonly evmStartHeight: bigint;
   /**
    * The MPC response key for THIS vault contract (SEC1 hex): `f(MPC root key,
-   * vault contract address)`, the vault's key of the `attestation` purpose. The queue circuit
-   * (`queueAttestation`) accepts only attestations ECDSA-signed by it.
+   * vault contract address)`, the vault's key of the `attestation` purpose.
+   * `recordAttestation` accepts only attestations ECDSA-signed by it.
    */
   readonly mpcResponseKey: string;
   /** The MPC signing key version the response key and every vault request are derived under. */

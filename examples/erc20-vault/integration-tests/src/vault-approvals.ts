@@ -1,11 +1,13 @@
 // The vault account's two approvals, as approve-e2e runs them and the arrange specs replay
-// one of them: the start that queues and sends each, and the allowance each grants.
+// one of them: the start and send of each, and the allowance each grants.
 import { bytesToHex, type RequestIdHex } from "@sig-net/midnight";
 import type { VaultLedgerState } from "@sig-net/midnight-examples-erc20-vault-contract";
 import type { ContractReadMethod } from "@sig-net/midnight-examples-test-harness";
 import { ethers } from "ethers";
 
+import { sendApprove } from "./flows/send-approve.ts";
 import { startApproveRouter, startApproveStata } from "./flows/start-approve.ts";
+import { ResumeVariable } from "./resume-variable.ts";
 import type { VaultContext } from "./vault-context.ts";
 
 /** The ERC20 an approval is sent to and the spender it grants, as 0x hex. */
@@ -16,14 +18,14 @@ export interface Allowance {
   readonly spender: string;
 }
 
-/** One approval the vault account runs through the six steps. */
+/** One approval the vault account runs through the seven steps. */
 export interface ApprovalStage {
   /** The approval, as the stage names read. */
   readonly name: string;
   /** The env variable that resumes this approval's open request. */
-  readonly resumeVariable: string;
+  readonly resumeVariable: ResumeVariable;
   /**
-   * Start, flush and send the approval, returning its request id.
+   * Start the approval and send it, returning its request id.
    *
    * @param context - The flow context.
    * @returns The request id as 64-char lowercase hex.
@@ -42,8 +44,9 @@ export interface ApprovalStage {
 /** The Uniswap router's allowance on the suite's ERC20, which a swap out of it needs. */
 export const ROUTER_APPROVAL: ApprovalStage = {
   name: "router approval",
-  resumeVariable: "APPROVE_ROUTER_REQUEST_ID",
-  start: (context) => startApproveRouter(context, { erc20Address: context.erc20Address }),
+  resumeVariable: ResumeVariable.ApproveRouter,
+  start: async (context) =>
+    sendApprove(context, await startApproveRouter(context, { erc20Address: context.erc20Address })),
   allowance: (context, state) => ({
     token: context.erc20Address,
     spender: `0x${bytesToHex(state.uniswapRouter)}`,
@@ -53,8 +56,8 @@ export const ROUTER_APPROVAL: ApprovalStage = {
 /** The stataToken wrapper's allowance on its underlying, which a supply needs. */
 export const STATA_APPROVAL: ApprovalStage = {
   name: "stata approval",
-  resumeVariable: "APPROVE_STATA_REQUEST_ID",
-  start: (context) => startApproveStata(context),
+  resumeVariable: ResumeVariable.ApproveStata,
+  start: async (context) => sendApprove(context, await startApproveStata(context)),
   allowance: (_context, state) => ({
     token: `0x${bytesToHex(state.stataUnderlying)}`,
     spender: `0x${bytesToHex(state.stataToken)}`,

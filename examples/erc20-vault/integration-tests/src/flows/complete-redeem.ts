@@ -1,8 +1,8 @@
-// Settle side of the redeem flow: queue the MPC's attestation of the vault's
-// stataToken redeem, flush it, then settle through `completeRedeem` with the
+// Settle side of the redeem flow: record the MPC's attestation of the vault's
+// stataToken redeem, then settle through `completeRedeem` with the
 // request id, the output bytes the attestation commits to, and a fresh RANDOM mint
 // nonce so the minted coin cannot be linked back to the request.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import {
   pureCircuits,
   VAULT_REDEEM_REQUESTS_PATH,
@@ -11,12 +11,12 @@ import {
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
- * Settle a resolved redeem outcome: {@link queueAndFlushAttestation}, then call
- * `completeRedeem` with the request id, the output bytes (32 zero bytes for
+ * Settle a resolved redeem outcome: {@link recordAttestation}, then call
+ * `completeRedeem` with the request id, the output bytes (34 zero bytes for
  * a failed or unviable redeem, whose output the circuit ignores) and a random
  * mint nonce. An executed redeem mints the attested assets as the
  * stataUnderlying vault coin. A failed or unviable one re-mints the surrendered
@@ -28,18 +28,20 @@ import type { RespondOutcome } from "./respond-output.ts";
  * @param outcome - The attested outcome from {@link pollRespondBidirectional}.
  */
 export async function settleRedeem(context: VaultContext, outcome: RespondOutcome): Promise<void> {
-  const executed = outcome.event.outputKind === OutputKind.executed;
   console.log(`vault contract:  ${context.vaultContractAddress}`);
   console.log(`request id:      ${requestIdHex(outcome.event.requestId)}`);
+
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
   console.log(
     executed
       ? `EVM redeem executed: completeRedeem mints ${String(pureCircuits.redeemAssets(outcome.serializedOutput))} of the underlying to this wallet (the redeemer)`
-      : `the MPC attested the redeem as ${OutputKind[outcome.event.outputKind]}: ` +
+      : `the vault recorded the redeem as ${OutputKind[recordedKind]}: ` +
           `completeRedeem re-mints the surrendered shares to this wallet (the redeemer)`,
   );
-
-  await queueAndFlushAttestation(context, outcome);
-  const serializedOutput = executed ? outcome.serializedOutput : new Uint8Array(32);
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.redeemOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the mint
   // verbatim, so randomness HERE is what keeps the minted coin unlinkable to the

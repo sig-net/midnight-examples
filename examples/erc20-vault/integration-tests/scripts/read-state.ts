@@ -4,7 +4,7 @@
 // indexer: no wallet, no proving keys. Run:
 //   yarn workspace @sig-net/midnight-examples-erc20-vault-integration-tests read-state
 
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
 import { printVaultState } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { buildBaseEnv } from "@sig-net/midnight-examples-lib";

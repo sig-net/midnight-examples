@@ -6,7 +6,7 @@
 // (RUN_INTEGRATION_TESTS unset) from ever touching the network. Everything
 // contract-specific (providers, joined contract handles, identity) is the
 // example's: it wraps {@link E2eSession.wallet} to build its own context.
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import { signetEventSourceFromIndexer, SignetRequestResponseReader } from "@sig-net/midnight";
 import {
   type AccountKeys,

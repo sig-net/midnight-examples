@@ -1,14 +1,15 @@
-// Settle side of the deposit flow: queue the MPC's attestation of the EVM sweep,
-// flush it, then settle through `completeDeposit` with the request id, the output
+// Settle side of the deposit flow: record the MPC's attestation of the EVM sweep,
+// then settle through `completeDeposit` with the request id, the output
 // bytes the attestation commits to, a fresh RANDOM mint nonce so the minted coin
 // cannot be linked back to the request, and the recipient wallet when the caller
 // names one.
 
-import { type CoinPublicKey, encodeCoinPublicKey } from "@midnight-ntwrk/compact-runtime";
-import { createCallTxOptions, submitCallTx } from "@midnight-ntwrk/midnight-js/contracts";
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { type CoinPublicKey, encodeCoinPublicKey } from "@midnightntwrk/compact-runtime-v1";
+import { createCallTxOptions, submitCallTx } from "@midnightntwrk/midnight-js/contracts";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import type { EncPublicKey } from "@sig-net/midnight-contract-deploy";
 import {
+  pureCircuits,
   VAULT_DEPOSIT_REQUESTS_PATH,
   VAULT_PRIVATE_STATE_ID,
 } from "@sig-net/midnight-examples-erc20-vault-contract";
@@ -17,7 +18,7 @@ import { vaultCompiledContract } from "@sig-net/midnight-examples-erc20-vault-de
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /**
@@ -35,9 +36,9 @@ export interface ShieldedTokenRecipient {
 }
 
 /**
- * Settle a resolved deposit outcome: {@link queueAndFlushAttestation}, then call
- * `completeDeposit` with the request id, the output bytes (one zero byte for a
- * failed or unviable sweep, whose output the circuit ignores), a random mint
+ * Settle a resolved deposit outcome: {@link recordAttestation}, then call
+ * `completeDeposit` with the request id, the output bytes (three zero bytes for
+ * a failed or unviable sweep, whose output the circuit ignores), a random mint
  * nonce, and the wallet the mint goes to: `recipient` when given, otherwise the
  * caller's own. A sweep that failed or returned false only closes the request.
  * The mint's coin handling is midnight-js's job: the callTx balances the
@@ -61,18 +62,19 @@ export async function settleDeposit(
     console.log(`recipient:       ${recipient.coinPublicKey}`);
   }
 
-  if (!outcome.succeeded) {
+  const requestIdOnLedger = outcome.event.requestId;
+  const recordedKind = await recordAttestation(context, outcome);
+  const executed = recordedKind === OutputKind.executed;
+  if (!(executed && outcome.succeeded)) {
     console.log(
-      `the MPC attested the sweep as ` +
-        `${outcome.event.outputKind === OutputKind.executed ? "returned false" : OutputKind[outcome.event.outputKind]}: ` +
+      `the vault recorded the sweep as ` +
+        `${executed ? "returned false" : OutputKind[recordedKind]}: ` +
         `completeDeposit closes the request and mints nothing`,
     );
   }
-
-  const requestIdOnLedger = outcome.event.requestId;
-  await queueAndFlushAttestation(context, outcome);
-  const serializedOutput =
-    outcome.event.outputKind === OutputKind.executed ? outcome.serializedOutput : new Uint8Array(1);
+  const serializedOutput = executed
+    ? outcome.serializedOutput
+    : new Uint8Array(respondOutputWidth(pureCircuits.vaultOutputSchema()));
 
   // A fresh random mint nonce per settle: the circuit threads it into the
   // shielded mint verbatim, so randomness HERE is what keeps the minted coin

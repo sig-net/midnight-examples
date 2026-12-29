@@ -19,7 +19,7 @@ import {
   ZK_MANIFEST_DIR,
   ZK_MANIFEST_FILE_NAME,
   type ZkArtifactManifest,
-} from "@midnight-ntwrk/midnight-js/utils";
+} from "@midnightntwrk/midnight-js/utils";
 
 import {
   COMPACT_COMPILER_VERSION,

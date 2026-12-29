@@ -19,7 +19,7 @@
 // src/flows/deposit-round-trip.ts's runDepositRoundTrip exists for. Run AFTER
 // tests/happy-day-e2e.test.ts (FILE_ORDER): initialise lives there. Recovery
 // from a run that died mid-flow (proof-server OOM): rerun this file with
-// FAILURE_REFUND_DEPOSIT_REQUEST_ID / FAILURE_REFUND_WITHDRAW_REQUEST_ID set to
+// ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID / ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID set to
 // the ids the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions
@@ -37,6 +37,7 @@ import {
   getEthBalance,
   logSkip,
   requireEnv as requireEnvOf,
+  resumedRequestId,
 } from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { formatEther, parseEther, parseUnits, type Transaction } from "ethers";
@@ -52,8 +53,10 @@ import {
   type RespondOutcome,
 } from "../src/flows/poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "../src/flows/poll-signature-response.ts";
+import { sendWithdraw } from "../src/flows/send-withdraw.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
+import { ResumeVariable } from "../src/resume-variable.ts";
 import { vaultFeesOf } from "../src/vault-fees.ts";
 import { createVaultSession } from "../src/vault-session.ts";
 import { vaultTokenType } from "../src/vault-token.ts";
@@ -175,14 +178,14 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
         const funded = DEPOSIT_AMOUNT + withdrawFee;
         const { requestId } = await runDepositRoundTrip(session, {
           amount: funded,
-          reuseRequestId: env.FAILURE_REFUND_DEPOSIT_REQUEST_ID as RequestIdHex | undefined,
+          reuseRequestId: resumedRequestId(env, ResumeVariable.FailureRefundDeposit),
         });
 
         banner([
           `Arrange deposit ${requestId} complete: the caller holds ${String(funded)} base units of shielded vault tokens.`,
           "",
           "If a later step dies (e.g. proof-server OOM), resume with",
-          `  FAILURE_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
+          `  ERC20_FAILURE_REFUND_DEPOSIT_REQUEST_ID=${requestId}`,
         ]);
 
         expect(requestId).toMatch(/^[0-9a-f]{64}$/);
@@ -214,30 +217,32 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       3 * MINUTE,
     );
 
-    // Populated by the request leg (or FAILURE_REFUND_WITHDRAW_REQUEST_ID) for
+    // Populated by the request leg (or ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID) for
     // the subsequent stages.
     let withdrawRequestId: RequestIdHex;
 
     it(
       "withdraw: burn shielded vault tokens for a transfer the vault cannot pay",
       async () => {
-        if (env.FAILURE_REFUND_WITHDRAW_REQUEST_ID) {
-          withdrawRequestId = env.FAILURE_REFUND_WITHDRAW_REQUEST_ID as RequestIdHex;
+        const resumed = resumedRequestId(env, ResumeVariable.FailureRefundWithdraw);
+        if (resumed !== undefined) {
+          withdrawRequestId = resumed;
           logSkip(
             "withdraw",
-            `FAILURE_REFUND_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
+            `ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID present, resuming withdraw '${withdrawRequestId}'`,
           );
           return;
         }
 
         const context = await session.vaultContext();
 
-        // The drain put the vault account's nonce back, so the nonce the flush
-        // assigns is the account's next expected tx.
-        withdrawRequestId = await startWithdraw(context, {
+        // The drain put the vault account's nonce back, so the nonce the start
+        // takes is the account's next expected tx.
+        const inIndex = await startWithdraw(context, {
           amount: WITHDRAW_AMOUNT,
           destEvmAddress: requireEnv("EVM_USER_ADDRESS"),
         });
+        withdrawRequestId = await sendWithdraw(context, inIndex);
         expect(withdrawRequestId).toMatch(/^[0-9a-f]{64}$/);
 
         banner([
@@ -246,7 +251,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
           `  request id: ${withdrawRequestId}`,
           "",
           "The caller's shielded vault tokens are burned. If a later step dies,",
-          `resume with FAILURE_REFUND_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
+          `resume with ERC20_FAILURE_REFUND_WITHDRAW_REQUEST_ID=${withdrawRequestId}`,
         ]);
       },
       5 * MINUTE,
@@ -351,8 +356,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)(
       "completeWithdraw: the failure attestation re-mints the burned tokens and consumes the request",
       async () => {
         // Final leg: the request is on the vault ledger and the MPC's FAILURE
-        // attestation is posted (previous steps). Settling queues it at width 0,
-        // flushes it, and completeWithdraw takes its failure branch: the
+        // attestation is posted (previous steps). Settling records it at width 0,
+        // and completeWithdraw takes its failure branch: the
         // transfer moved nothing, so it re-mints the surrendered shielded value
         // to the withdrawer (this session's wallet, which proves the pinned
         // ownership commitment) and consumes the request (double-settle

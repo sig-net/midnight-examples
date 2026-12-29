@@ -255,28 +255,46 @@ export function ensureTronAddresses(env: NodeJS.ProcessEnv): void {
   );
 }
 
-// Each derived account pays the energy of the transfers it signs, up to the fee limit each.
-const TRX_FLOORS = [
-  ["TRON_USER_ADDRESS", 2_000_000_000n],
-  ["TRON_VAULT_ADDRESS", 2_000_000_000n],
-] as const;
+// Covers the fee limits of every transfer the suite's specs have a derived account sign.
+const DEFAULT_TRX_FLOOR = 2_000_000_000n;
+
+/**
+ * The TRX floor {@link fundTronAccounts} tops each derived account up to: `TRON_TRX_FLOOR` in
+ * sun, else 2,000 TRX.
+ *
+ * @param env - The suite's env accumulator.
+ * @returns The floor in sun.
+ * @throws {Error} If `TRON_TRX_FLOOR` is set to anything but a positive integer.
+ */
+export function tronTrxFloor(env: NodeJS.ProcessEnv): bigint {
+  const raw = optionalEnv(env, "TRON_TRX_FLOOR");
+  if (raw === undefined) return DEFAULT_TRX_FLOOR;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`TRON_TRX_FLOOR must be a positive integer of sun, got "${raw}"`);
+  }
+  return BigInt(raw);
+}
 
 // 100 tokens of each 6-decimal test TRC-20.
 const USER_USDT_FLOOR = 100_000_000n;
 const USER_PLAIN_TOKEN_FLOOR = 100_000_000n;
 
+const TRX_FUNDED_ACCOUNTS = ["TRON_USER_ADDRESS", "TRON_VAULT_ADDRESS"] as const;
+
 /**
- * Top the user's and the vault's derived Tron accounts up from the funder to their TRX floors,
+ * Top the user's and the vault's derived Tron accounts up from the funder to {@link tronTrxFloor},
  * and the user's to its floors of the USDT-like and the plain test TRC-20 to deposit.
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If a funding transfer is refused or does not land.
+ * @throws {Error} If `TRON_TRX_FLOOR` is malformed, or a funding transfer is refused or does not
+ *   land.
  */
 export async function fundTronAccounts(env: NodeJS.ProcessEnv): Promise<void> {
   const rpcUrl = requireEnv(env, "TRON_RPC_URL");
   const funder = await resolveTronFunder(env);
 
-  for (const [name, floor] of TRX_FLOORS) {
+  const floor = tronTrxFloor(env);
+  for (const name of TRX_FUNDED_ACCOUNTS) {
     const account = tronAddressFromBase58(requireEnv(env, name));
     const trx = await getTrxBalance(rpcUrl, account);
     if (trx < floor) {

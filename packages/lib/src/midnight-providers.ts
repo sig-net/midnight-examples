@@ -7,6 +7,8 @@
 // provider set (indexer / proof server / zk-config / private-state store)
 // lives with each contract package, since it depends on that package's
 // compiled assets.
+import type { ProvingProvider } from "@midnightntwrk/ledger-v9";
+import { ContractCall, Transaction } from "@midnightntwrk/ledger-v9";
 import {
   createLedger9MidnightProvider,
   createLedger9ProofProvider,
@@ -16,10 +18,8 @@ import {
   type WalletProvider,
   type ZKConfigProvider,
   ZKConfigRegistry,
-} from "@midnight-ntwrk/midnight-js/types";
-import { httpClientProvingProvider } from "@midnight-ntwrk/midnight-js-http-client-proof-provider";
-import type { ProvingProvider } from "@midnightntwrk/ledger-v9";
-import { ContractCall, Transaction } from "@midnightntwrk/ledger-v9";
+} from "@midnightntwrk/midnight-js/types";
+import { httpClientProvingProvider } from "@midnightntwrk/midnight-js-http-client-proof-provider";
 import type { AccountKeys, NetworkId, WalletFacade } from "@sig-net/midnight-contract-deploy";
 
 import { withOperationProgress } from "./operation-progress.ts";
@@ -212,7 +212,9 @@ export function createCrossContractProofServerProvider(
   // The timeout raises midnight-js's 5-minute default: a cross-contract prove
   // takes minutes even unloaded, and on a busy host the default aborts proves
   // that would have completed ("'prove' returned an error: AbortError").
+  // The era must match the `@midnightntwrk/ledger-v9` this file builds its transactions with.
   const base = httpClientProvingProvider(
+    "v9",
     proofServerUrl,
     new ZKConfigRegistry([...zkConfigProviders]),
     { timeout: 15 * 60 * 1000 },

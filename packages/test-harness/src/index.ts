@@ -11,6 +11,7 @@ export * from "./mpc-keys.ts";
 export * from "./mpc-kind.ts";
 export * from "./output.ts";
 export * from "./preflight.ts";
+export * from "./resume-variable-scan.ts";
 export * from "./session.ts";
 export * from "./setup-pipeline.ts";
 export * from "./signet-notifications.ts";

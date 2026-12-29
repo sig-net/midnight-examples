@@ -10,7 +10,7 @@ import {
   ZK_MANIFEST_FILE_NAME,
   ZkArtifactIntegrityError,
   type ZkArtifactManifest,
-} from "@midnight-ntwrk/midnight-js/utils";
+} from "@midnightntwrk/midnight-js/utils";
 
 import { servedEntries } from "./layout.ts";
 

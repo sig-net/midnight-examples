@@ -3,7 +3,6 @@
 // source order and spend the coins the deposit mints.
 import {
   assembleCalldata,
-  bytesToBigint,
   bytesToBigintBE,
   bytesToHex,
   hexToBytes,
@@ -34,7 +33,7 @@ import { ExpectedOutput } from "../src/flows/poll-attestation.ts";
 import { startApprove } from "../src/flows/start-approve.ts";
 import { startSwap } from "../src/flows/start-swap.ts";
 import { startWithdraw } from "../src/flows/start-withdraw.ts";
-import { swapChangeUnits } from "../src/flows/vault-request.ts";
+import { attestedUint256, swapChangeUnits } from "../src/flows/vault-request.ts";
 import { vaultSignedRoundTrip } from "../src/flows/vault-signed-round-trip.ts";
 import { POLL_TIMEOUT_MS } from "../src/poll-timeout.ts";
 import { createTronContext, type TronContext } from "../src/tron-context.ts";
@@ -91,7 +90,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
         amount: DEPOSIT_AMOUNT,
       });
       expect(deposited.succeeded).toBe(true);
-      expect(deposited.serializedOutput).toEqual(Uint8Array.of(1));
+      expect(deposited.serializedOutput).toEqual(Uint8Array.of(0, 0, 1));
       expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
         vaultBefore + DEPOSIT_AMOUNT * PLAIN_FACTOR,
       );
@@ -121,7 +120,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(approved.succeeded).toBe(true);
-      expect(approved.serializedOutput).toEqual(Uint8Array.of(1));
+      expect(approved.serializedOutput).toEqual(Uint8Array.of(0, 0, 1));
 
       await completeApprove(context, approved);
 
@@ -195,7 +194,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(swapped.event.outputKind).toBe(OutputKind.executed);
-      const spent = bytesToBigint(swapped.serializedOutput);
+      const spent = attestedUint256(swapped.serializedOutput);
       expect(spent).toBeGreaterThan(0n);
       expect(spent).toBeLessThanOrEqual(signedMaximum);
       expect(await getTrc20Balance(t.tronRpcUrl, plain, t.tronVaultAddress.bytes)).toBe(
@@ -263,7 +262,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault plain token e2e"
         expectedExecution: TronExecutionResult.Succeeded,
       });
       expect(withdrawn.succeeded).toBe(true);
-      expect(withdrawn.serializedOutput).toEqual(Uint8Array.of(1));
+      expect(withdrawn.serializedOutput).toEqual(Uint8Array.of(0, 0, 1));
       expect(await getTrc20Balance(t.tronRpcUrl, plain, recipient)).toBe(
         WITHDRAW_AMOUNT * PLAIN_FACTOR,
       );

@@ -8,13 +8,13 @@
 // `process.env`, so one caller can deploy under an environment it composed.
 
 import { NodeContext } from "@effect/platform-node";
-import type { Contract } from "@midnight-ntwrk/compact-js/effect";
-import { CompiledContract, ContractExecutable } from "@midnight-ntwrk/compact-js/effect";
-import { ZKFileConfiguration } from "@midnight-ntwrk/compact-js-node/effect";
-import * as CoinPublicKey from "@midnight-ntwrk/platform-js/effect/CoinPublicKey";
-import * as Configuration from "@midnight-ntwrk/platform-js/effect/Configuration";
-import * as SigningKey from "@midnight-ntwrk/platform-js/effect/SigningKey";
+import type { Contract } from "@midnightntwrk/compact-js/effect";
+import { CompiledContract, ContractExecutable } from "@midnightntwrk/compact-js/effect";
+import { ZKFileConfiguration } from "@midnightntwrk/compact-js-node/effect";
 import * as ledger from "@midnightntwrk/ledger-v9";
+import * as CoinPublicKey from "@midnightntwrk/platform-js/effect/CoinPublicKey";
+import * as Configuration from "@midnightntwrk/platform-js/effect/Configuration";
+import * as SigningKey from "@midnightntwrk/platform-js/effect/SigningKey";
 import {
   type DeployTransaction,
   envOrUndefined,
@@ -86,7 +86,7 @@ export function installedCircuitIds(contractStateBytes: Uint8Array): string[] {
  * ONLY the circuits in `baseCircuitIds` in the initial contract state,
  * returning the REST so the caller can add them with
  * {@link buildMaintenanceInsertTransaction}. A contract whose full
- * verifier-key set overflows a block (the 27-circuit vault) deploys as a small base
+ * verifier-key set overflows a block deploys as a small base
  * plus a few maintenance adds, each carrying a {@link batchDeferredCircuits} group. Keep `baseCircuitIds` minimal (one small circuit
  * is enough) so the base tx is well under the block limit; every other circuit is
  * deferred. The constructor runs once over the full assets (every key must be present);

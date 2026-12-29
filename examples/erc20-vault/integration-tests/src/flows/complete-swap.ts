@@ -1,8 +1,8 @@
-// Settle side of the swap flow: queue the MPC's attestation of the vault's swap,
-// flush it, then settle through `completeSwap` with the request id, the output
+// Settle side of the swap flow: record the MPC's attestation of the vault's swap,
+// then settle through `completeSwap` with the request id, the output
 // bytes the attestation commits to, and two fresh RANDOM mint nonces so neither
 // minted coin can be linked back to the request or to the other.
-import { OutputKind, type RequestIdHex, requestIdHex } from "@sig-net/midnight";
+import { OutputKind, type RequestIdHex, requestIdHex, respondOutputWidth } from "@sig-net/midnight";
 import {
   pureCircuits,
   readVaultLedger,
@@ -13,7 +13,7 @@ import {
 import { POLL_TIMEOUT_MS } from "../poll-timeout.ts";
 import type { VaultContext } from "../vault-context.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import type { RespondOutcome } from "./respond-output.ts";
 
 /** What {@link settleSwap} settled. */
@@ -30,8 +30,8 @@ export interface SwapSettlement {
 }
 
 /**
- * Settle a resolved swap outcome: {@link queueAndFlushAttestation}, then call
- * `completeSwap` with the request id, the output bytes (32 zero bytes for a
+ * Settle a resolved swap outcome: {@link recordAttestation}, then call
+ * `completeSwap` with the request id, the output bytes (34 zero bytes for a
  * failed or unviable swap, whose output the circuit ignores) and two random mint
  * nonces. An executed swap mints the exact `amountOut` of the bought ERC20 and
  * the unspent change of the sold one. A failed or unviable swap re-mints the
@@ -43,7 +43,7 @@ export interface SwapSettlement {
  * @param outcome - The attested outcome from {@link pollRespondBidirectional}.
  * @returns The settled request and the input it spent.
  * @throws {Error} If the request is not open on the vault ledger, or an executed
- *   outcome's output is not 32 bytes.
+ *   outcome's output is not 34 bytes.
  */
 export async function settleSwap(
   context: VaultContext,
@@ -58,26 +58,31 @@ export async function settleSwap(
     context.providers.publicDataProvider,
     context.vaultContractAddress,
   );
-  if (!ledger.evictionMap.member(requestId)) {
+  if (!ledger.sentRequests.member(requestId)) {
     throw new Error(`swap ${requestIdHex(requestId)} is not open on the vault ledger`);
   }
-  const { entry } = ledger.outputRequestBuffer.lookup(ledger.evictionMap.lookup(requestId));
-  const { request } = ledger.swapArgsMap.lookup(entry.inIndex);
+  const { inIndex } = ledger.sentRequests.lookup(requestId);
+  if (!inIndex.is_some) {
+    throw new Error(`request ${requestIdHex(requestId)} carries no input index, so it is no swap`);
+  }
+  const { request } = ledger.swapArgsMap.lookup(inIndex.value);
 
+  const recordedKind = await recordAttestation(context, outcome);
   const amountIn =
-    outcome.event.outputKind === OutputKind.executed
+    recordedKind === OutputKind.executed
       ? pureCircuits.swapAmountIn(outcome.serializedOutput)
       : undefined;
   console.log(
     amountIn === undefined
-      ? `the MPC attested the swap as ${OutputKind[outcome.event.outputKind]}: ` +
+      ? `the vault recorded the swap as ${OutputKind[recordedKind]}: ` +
           `completeSwap re-mints the surrendered ${String(request.amountInMaximum)} to this wallet (the swapper)`
       : `the swap spent ${String(amountIn)}: completeSwap mints ${String(request.amountOut)} ` +
           `bought and ${String(request.amountInMaximum - amountIn)} change to this wallet (the swapper)`,
   );
-
-  await queueAndFlushAttestation(context, outcome);
-  const serializedOutput = amountIn === undefined ? new Uint8Array(32) : outcome.serializedOutput;
+  const serializedOutput =
+    amountIn === undefined
+      ? new Uint8Array(respondOutputWidth(pureCircuits.swapOutputSchema()))
+      : outcome.serializedOutput;
 
   // Fresh random nonces per settle: the circuit threads each into its mint
   // verbatim, so randomness HERE is what keeps the minted coins unlinkable to

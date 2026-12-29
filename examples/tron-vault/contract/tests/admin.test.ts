@@ -4,7 +4,7 @@ import {
   keccak256,
   transientHash,
   upgradeFromTransient,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { evmAddressAbiWord, hexToBytes } from "@sig-net/midnight";
 import { describe, expect, it } from "vitest";
 
@@ -31,14 +31,14 @@ import {
 } from "./vault-simulator.ts";
 
 describe("initialise", () => {
-  it("stores the vault's configuration and sets lastSeen to the start height", async () => {
+  it("stores the vault's configuration and raises lastSeen's counter to the start height", async () => {
     const { ctx } = await deployInitialisedVault();
     const state = ledgerOf(ctx);
     expect(state.initialised).toBe(true);
     expect(state.vaultTronAddress).toEqual(VAULT_TRON);
     expect(state.mpcResponseKey).toEqual(MPC_RESPONSE_KEY);
     expect(state.mpcKeyVersion).toBe(MPC_KEY_VERSION);
-    expect(state.lastSeen).toBe(TRON_START_HEIGHT);
+    expect(state.lastSeen.read()).toBe(TRON_START_HEIGHT);
     expect(state.usdtAddress).toEqual(USDT);
   });
 

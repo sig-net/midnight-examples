@@ -7,17 +7,17 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { computeSha256Hex } from "@midnight-ntwrk/midnight-js/utils";
+import * as ledger from "@midnightntwrk/ledger-v9";
+import { computeSha256Hex } from "@midnightntwrk/midnight-js/utils";
 import {
   type IndexerPublicDataProvider,
   indexerPublicDataProvider,
-} from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
-import * as ledger from "@midnightntwrk/ledger-v9";
+} from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import { contractAddressFromHex, redactUrlToOrigin } from "@sig-net/midnight";
 import {
+  calculateTransactionFeeBeforeBalancing,
   ensureFeeReady,
   envOrUndefined,
-  estimateUnprovenTransactionFee,
   formatDust,
   getDeployConfig,
   getFaucetUrl,
@@ -143,10 +143,10 @@ export async function deployVault(
       networkId,
       deployEnv,
       (transaction: Uint8Array): Promise<bigint> =>
-        estimateUnprovenTransactionFee(deployer.facade, transaction),
+        calculateTransactionFeeBeforeBalancing(deployer.facade, transaction),
     );
     console.log(
-      `estimated fee budget: ${formatDust(feeBudget)} DUST for ${String(transactionCount)} individually priced transactions (balancing fees additional)`,
+      `fee budget before balancing: ${formatDust(feeBudget)} DUST for ${String(transactionCount)} individually priced transactions`,
     );
     const state = await deployer.facade.waitForSyncedState();
     await ensureFeeReady(
@@ -515,7 +515,7 @@ function resolveMaintenanceEnv(
  * Install the circuits deferred from the base deploy by maintenance updates, one per
  * `batchDeferredCircuits` batch of the order given, waiting for the authority counter to advance between them so every update binds
  * to the current counter. Each update waits for the deployer's facade to hold that update's
- * estimated fee, and is signed by the `MAINTENANCE_SIGNING_KEY` authority sealed at deploy.
+ * fee before balancing, and is signed by the `MAINTENANCE_SIGNING_KEY` authority sealed at deploy.
  *
  * @param nodeConfig - The Midnight stack config (node and indexer endpoints, network id).
  * @param env - The environment carrying the `MAINTENANCE_SIGNING_KEY` that signs each update.
@@ -593,8 +593,11 @@ async function addDeferredCircuitsThrough(
       batch,
       current.serialized,
     );
-    const fee = await estimateUnprovenTransactionFee(deployer.facade, serializedTransaction);
-    console.log(`[${circuitIds}] estimated fee: ${formatDust(fee)} DUST`);
+    const fee = await calculateTransactionFeeBeforeBalancing(
+      deployer.facade,
+      serializedTransaction,
+    );
+    console.log(`[${circuitIds}] fee before balancing: ${formatDust(fee)} DUST`);
     const state = await deployer.facade.waitForSyncedState();
     await ensureFeeReady(
       deployer.facade,

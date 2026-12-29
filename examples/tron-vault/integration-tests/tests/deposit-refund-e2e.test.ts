@@ -90,7 +90,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("tron-vault deposit refund e
         amount: held / plain.factor + 1n,
         allowUnfunded: true,
       });
-      banner([`over-balance deposit ${requestId} sent.`]);
+      banner([`over-balance deposit ${requestId} started.`]);
       const outcome = await withTronBlockPusher(t.tronRpcUrl, t.funder, async () => {
         const signed = await pollSignedTransaction(context, {
           requestId,

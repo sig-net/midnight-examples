@@ -165,10 +165,7 @@ export circuit startSwap(
   // ...the existing request checks...
 
   const disclosedIndex = disclose(inIndex);
-  assert(
-    !inputRequestBuffer.member(disclosedIndex) && !swapArgsMap.member(disclosedIndex),
-    "Index already in use"
-  );
+  startVaultSignedRequest(disclosedIndex, Action.swap);
 
   assert(
     coin.color == tokenType(vaultTokenDomainSeparator(swapRequest.erc20AddressIn), kernel.self()),
@@ -190,7 +187,7 @@ export circuit startSwap(
     },
     fee: fee,
   });
-  // ...queue the request exactly as today...
+  swapArgsMap.insert(disclosedIndex, args);
 }
 ```
 

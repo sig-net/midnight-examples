@@ -3,7 +3,7 @@
 // unset one keeps the vault's value, so a rerun against a vault already at those limits submits
 // nothing.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { envOrUndefined, type WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {
   type DeployedVaultContract,

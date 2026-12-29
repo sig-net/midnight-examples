@@ -23,16 +23,16 @@
     "record-contract-address": "tsx scripts/record-contract-address.ts"
   },
   "dependencies": {
-    "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0",
-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0",
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0",
-    "@midnightntwrk/ledger-v9": "1.0.1",
-    "@sig-net/midnight": "0.27.1-rc.0",
-    "@sig-net/midnight-contract-deploy": "0.27.1-rc.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/midnight-js": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "7.0.0-rc.1",
+    "@sig-net/midnight": "0.28.0-rc.3",
+    "@sig-net/midnight-contract-deploy": "0.28.0-rc.3",
     "@sig-net/midnight-examples-lib": "workspace:*",
     "@sig-net/midnight-examples-tron-vault-contract": "workspace:*",
-    "@sig-net/midnight-signer": "0.27.1-rc.0"
+    "@sig-net/midnight-signer": "0.28.0-rc.3"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",

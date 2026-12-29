@@ -6,7 +6,7 @@ import {
   type ContractAddress,
   type RawTokenType,
   rawTokenType,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import type { AllowedTokenConfig } from "@sig-net/midnight-examples-tron-vault-contract";
 
 /**

@@ -4,7 +4,7 @@
 // gas and token prices. A token already at its fees is left alone, so a rerun
 // submits nothing.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { envOrUndefined } from "@sig-net/midnight-contract-deploy";
 import {
   type DeployedVaultContract,

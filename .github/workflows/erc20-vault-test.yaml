@@ -88,7 +88,7 @@ jobs:
       # happy-day (deposit+withdraw), the withdraw refund, the two approvals (the
       # allowances the swap and supply specs draw on), the swap success path, the Aave
       # lending round trip (supply USDC -> stataUSDC -> redeem), the supply, swap and
-      # redeem refunds, and the nonce replacement, the only exercise of the circuit that
+      # redeem refunds, the nonce replacement, the only exercise of the circuit that
       # unstalls the vault's EVM nonce sequence. One spec per refund branch, so a broken
       # refund fails the gate. happy-day and approve run in full in one shard each; every
       # other shard arranges only what its specs' headers declare: arrange-initialise for

@@ -4,7 +4,7 @@
 // added here before its first deposit or swap. The map only grows: no circuit
 // removes a token.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import type { WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {
   type DeployedVaultContract,

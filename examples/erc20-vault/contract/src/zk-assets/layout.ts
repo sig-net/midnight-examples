@@ -2,7 +2,7 @@
 // provider reads, and the directory layout it is served from. Pure: the
 // manifest in, relative paths out. Not part of the package's export surface.
 
-import type { ZkArtifactManifest } from "@midnight-ntwrk/midnight-js/utils";
+import type { ZkArtifactManifest } from "@midnightntwrk/midnight-js/utils";
 
 /** Subdirectory of the output holding the signet callee contract's tree. */
 export const SIGNET_TREE = "signet";

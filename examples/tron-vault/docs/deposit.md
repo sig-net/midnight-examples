@@ -45,12 +45,11 @@ carries the depositor's path, so two depositors never share a request id.
 ### No time check
 
 The vault reads no clock. `startDeposit` checks that the expiration follows the
-timestamp and fits Tron's 64-bit field, and anyone may call `sendDeposit` at any
-time. The MPC admits a request whatever its window, and attests a transaction
-unviable once no block up to the first solidified block at or past its
-expiration includes it. A deposit sent after its window closed is therefore
-answered unviable and mints nothing, which costs the depositor nothing because a
-deposit locks no coin.
+timestamp and fits Tron's 64-bit field, and lands at any time. The MPC admits a
+request whatever its window, and attests a transaction unviable once no block up
+to the first solidified block at or past its expiration includes it. A deposit
+started after its window closed is therefore answered unviable and mints
+nothing, which costs the depositor nothing because a deposit locks no coin.
 
 ### Tron USDT counts as a success whatever it returned
 
@@ -73,37 +72,37 @@ a `Uint<64>` API.
 ### Who receives the coins
 
 Only the depositor can complete: `settleRequest` checks the caller against the
-ownership commitment the start queued. `completeDeposit` mints to the recipient
+ownership commitment the start stored in `requests`. `completeDeposit` mints to the recipient
 it is given, or to the caller when it is given none. The ownership commitment,
 `ownershipCommitment(requestId, sk)`, differs from the path, so the record of who
 may complete a request does not repeat the depositor's path.
 
 ### A stale attestation settles as unviable
 
-An attestation whose block height is at or below the `lastSeen` that `flushQueue`
-recorded for the request is recorded unviable, whatever kind the MPC signed. The
-reasoning is on the [withdraw](withdraw.md#a-stale-attestation-settles-as-unviable)
-page. For a deposit it means a stale answer closes the request with nothing
+An attestation whose block height is at or below the number `startDeposit` gave
+the request in `lastSeen` is recorded unviable by `recordAttestation`, whatever
+kind the MPC signed. The reasoning is on the
+[withdraw](withdraw.md#a-stale-attestation-settles-as-unviable) page. For a deposit it means a stale answer closes the request with nothing
 minted.
 
 ## Risks and limitations
 
 - **Requests that are never answered stay in the ledger.** A deposit's entries
-  leave the ledger only at `completeDeposit`, which needs an attestation. A
-  deposit started and never sent, one whose expiration lies far ahead (Tron
-  includes a transaction only when its expiration is at most 24 hours past the
-  parent block, so the MPC can answer it only once that time has come), and one
-  whose executed transfer returns data that does not decode as a bool (the MPC
-  attests nothing for it) all stay open. They lock no funds and only take up
+  leave the ledger only at `completeDeposit`, which needs a recorded
+  attestation. A deposit whose expiration lies far ahead (Tron includes a
+  transaction only when its expiration is at most 24 hours past the parent
+  block, so the MPC can answer it only once that time has come) stays open
+  until then, and one whose executed transfer returns data that does not decode
+  as a bool (the MPC attests nothing for it) stays open for good. They lock no funds and only take up
   ledger space. No circuit removes them.
 - **Deposits of one depositor are linkable.** The path is public in the
   request, and every deposit by the same secret key in one vault names the same path, so all
   of them come from one derived Tron address. The token, the amount and the
   window are public too. See
   [Linkability](../README.md#linkability).
-- **A starting height above the chain stops every mint.** `initialise` seeds
-  `lastSeen` with a height it does not check, and only a flushed attestation
-  raises it. In a vault seeded above the Tron chain's height every attestation
+- **A starting height above the chain stops every mint.** `initialise` raises
+  the counter of `lastSeen` to a height it does not check, and only a recorded
+  attestation raises it further. In a vault seeded above the Tron chain's height every attestation
   is stale until the chain passes that height, so a deposit whose transfer
   executed mints nothing although its tokens reached the vault.
 - **`usdtAddress` is fixed and trusted.** `initialise` sets it and no circuit

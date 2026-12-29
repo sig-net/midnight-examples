@@ -7,13 +7,16 @@
 // Run AFTER tests/happy-day-e2e.test.ts or tests/arrange-initialise-e2e.test.ts (FILE_ORDER): the
 // starts are refused on an uninitialised vault. The suite's user identity is the deployer, who
 // alone may start an approval. Recovery from a run that died mid-flow: rerun this file with
-// APPROVE_ROUTER_REQUEST_ID set to the id the failed run printed.
+// ERC20_APPROVE_ROUTER_REQUEST_ID set to the id the failed run printed.
 //
 // Tests drive the vault THROUGH the example's typed flow functions (src/flows/), in-process, never
 // a subprocess.
-import type { RequestIdHex } from "@sig-net/midnight";
 import { pureCircuits, readVaultLedger } from "@sig-net/midnight-examples-erc20-vault-contract";
-import { logSkip, requireEnv as requireEnvOf } from "@sig-net/midnight-examples-test-harness";
+import {
+  logSkip,
+  requireEnv as requireEnvOf,
+  resumedRequestId,
+} from "@sig-net/midnight-examples-test-harness";
 import { injectE2eEnv, installFlowHooks } from "@sig-net/midnight-examples-test-harness/flow-hooks";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -59,7 +62,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("erc20-vault arrange: router
         logSkip(ROUTER_APPROVAL.name, "the vault account already grants unlimitedAllowance()");
       } else {
         // A run that died mid-round-trip resumes from the id it printed.
-        const resumeId = env[ROUTER_APPROVAL.resumeVariable] as RequestIdHex | undefined;
+        const resumeId = resumedRequestId(env, ROUTER_APPROVAL.resumeVariable);
         const requestId = await runApproveRoundTrip(session, ROUTER_APPROVAL, resumeId);
         console.log(`${ROUTER_APPROVAL.name} ${requestId} settled`);
       }

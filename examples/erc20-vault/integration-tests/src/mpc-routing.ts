@@ -59,7 +59,7 @@ export const TRANSFER_RESULT_MPC_ROUTING: VaultMpcRouting = {
 /**
  * The routing of a nonce replacement event: {@link TRANSFER_RESULT_MPC_ROUTING}'s
  * fields with the empty output schema, since a plain transfer returns nothing and
- * the MPC attests its execution over the empty output.
+ * the MPC attests its execution over the two version bytes alone.
  */
 export const REPLACE_NONCE_MPC_ROUTING: VaultMpcRouting = {
   ...TRANSFER_RESULT_MPC_ROUTING,
@@ -69,7 +69,7 @@ export const REPLACE_NONCE_MPC_ROUTING: VaultMpcRouting = {
 /**
  * The routing of a swap event: {@link TRANSFER_RESULT_MPC_ROUTING}'s fields with
  * the swap's own output schema, which decodes `exactOutputSingle`'s uint256
- * `amountIn`, attested whole as 32 little-endian bytes.
+ * `amountIn`, attested whole as 32 little-endian bytes after the two version bytes.
  */
 export const SWAP_MPC_ROUTING: VaultMpcRouting = {
   ...TRANSFER_RESULT_MPC_ROUTING,
@@ -79,7 +79,7 @@ export const SWAP_MPC_ROUTING: VaultMpcRouting = {
 /**
  * The routing of a supply event: {@link TRANSFER_RESULT_MPC_ROUTING}'s fields
  * with the supply's own output schema, which decodes the wrapper `deposit`'s
- * uint256 shares, attested whole as 32 little-endian bytes.
+ * uint256 shares, attested whole as 32 little-endian bytes after the two version bytes.
  */
 export const SUPPLY_MPC_ROUTING: VaultMpcRouting = {
   ...TRANSFER_RESULT_MPC_ROUTING,
@@ -89,7 +89,7 @@ export const SUPPLY_MPC_ROUTING: VaultMpcRouting = {
 /**
  * The routing of a redeem event: {@link TRANSFER_RESULT_MPC_ROUTING}'s fields
  * with the redeem's own output schema, which decodes the wrapper `redeem`'s
- * uint256 assets, attested whole as 32 little-endian bytes.
+ * uint256 assets, attested whole as 32 little-endian bytes after the two version bytes.
  */
 export const REDEEM_MPC_ROUTING: VaultMpcRouting = {
   ...TRANSFER_RESULT_MPC_ROUTING,

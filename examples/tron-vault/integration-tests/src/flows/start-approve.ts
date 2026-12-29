@@ -8,14 +8,12 @@ import {
 
 import type { TronContext } from "../tron-context.ts";
 import type { VaultContext } from "../vault-context.ts";
-import { flushUntil } from "./vault-queue.ts";
 import { startInWindow, type WindowOptions } from "./vault-request.ts";
 
 /**
- * Start the vault's approval of a spender on a token and notify the MPC: call `startApprove`,
- * which returns the request id, flush that request and call `sendApprove` with the id. The
- * start is deployer-gated, so this wallet's identity must be the deployer's, and only it can
- * complete the approval. The window is fresh unless `options.window` names one (see
+ * Start the vault's approval of a spender on a token with `startApprove`, which notifies the
+ * MPC. The start is deployer-gated, so this wallet's identity must be the deployer's, and only
+ * it can complete the approval. The window is fresh unless `options.window` names one (see
  * {@link startInWindow}).
  *
  * @param context - The flow context, holding the deployer's identity.
@@ -49,16 +47,8 @@ export async function startApprove(
   const { started } = await startInWindow(tron, options, (window) =>
     context.vault.callTx.startApprove(window, options.tokenAddress, options.spender),
   );
-  const requestId = started.private.result;
+  const requestIdText = requestIdHex(started.private.result);
   console.log(`approve started in tx ${started.public.txId}`);
-
-  await flushUntil(context, (flushed) => flushed.outputRequestBuffer.member(requestId), {
-    requestIds: [requestId],
-    attestationIds: [],
-  });
-  const sent = await context.vault.callTx.sendApprove(requestId);
-  console.log(`approve sent in tx ${sent.public.txId}`);
-  const requestIdText = requestIdHex(requestId);
   console.log(`request id:        ${requestIdText}`);
   return requestIdText;
 }

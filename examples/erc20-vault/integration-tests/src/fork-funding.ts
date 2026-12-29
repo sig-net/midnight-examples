@@ -110,16 +110,18 @@ async function dealErc20(
  *
  * @param provider - The fork's JSON-RPC provider (anvil with cheatcodes).
  * @param to - The recipient address.
+ * @param eth - The wei balance to set, as a hex quantity.
  * @param usdc - Circle USDC base units to deal (0 deals none).
  * @param aaveUsdc - Aave USDC base units to deal (0 deals none); the lending suite's underlying.
  */
 export async function dealFork(
   provider: ethers.JsonRpcProvider,
   to: string,
+  eth: string,
   usdc: bigint,
   aaveUsdc = 0n,
 ): Promise<void> {
-  await provider.send("anvil_setBalance", [to, ONE_ETH]);
+  await provider.send("anvil_setBalance", [to, eth]);
   if (usdc > 0n) await dealErc20(provider, SEPOLIA_USDC, to, usdc);
   if (aaveUsdc > 0n) await dealErc20(provider, AAVE_USDC, to, aaveUsdc);
 }
@@ -143,6 +145,9 @@ async function liftAaveUsdcSupplyCap(provider: ethers.JsonRpcProvider): Promise<
   await provider.send("anvil_stopImpersonatingAccount", [AAVE_POOL_ADMIN]);
   console.log("lifted Aave USDC supply cap on the fork (stataUSDC deposits now accepted)");
 }
+
+// The race spec's preflight requires the maximum gas fee of all its withdrawals, which exceeds 1 ETH.
+const TEN_ETH = "0x8AC7230489E80000";
 
 /**
  * Setup step: deal the derived EVM accounts their gas + tokens on the fork. The user gets ETH +
@@ -200,8 +205,8 @@ export async function dealForkEvmAccounts(env: NodeJS.ProcessEnv): Promise<void>
       (await swapQuotedCap(rpcUrl, SEPOLIA_USDC, SEPOLIA_EURC)) +
       (await swapRefundDoomedCap(rpcUrl, SEPOLIA_USDC, SEPOLIA_EURC));
     if (2n * swapCaps > userUsdc) userUsdc = 2n * swapCaps;
-    await dealFork(provider, user, userUsdc, userAaveUsdc);
-    await dealFork(provider, vault, 0n);
+    await dealFork(provider, user, ONE_ETH, userUsdc, userAaveUsdc);
+    await dealFork(provider, vault, TEN_ETH, 0n);
     if (aaveUsdcOnFork) await liftAaveUsdcSupplyCap(provider);
   } catch (error) {
     throw new Error(

@@ -2,7 +2,7 @@
 // names the smallest supply the vault admits, in underlying coin units. The circuit is one-shot,
 // so a vault already holding the pair is left alone, and one holding another pair fails the run.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { bytesToHex } from "@sig-net/midnight";
 import { envOrUndefined, type WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {

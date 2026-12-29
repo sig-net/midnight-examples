@@ -2,7 +2,7 @@
 // in that token's coin units, keeping its factor. A token already at its fees is left alone, so a
 // rerun submits nothing.
 
-import type { PublicDataProvider } from "@midnight-ntwrk/midnight-js/types";
+import type { PublicDataProvider } from "@midnightntwrk/midnight-js/types";
 import { envOrUndefined, type WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import {
   addressBytes,

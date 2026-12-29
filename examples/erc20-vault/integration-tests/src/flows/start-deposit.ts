@@ -1,6 +1,6 @@
-// `startDeposit` then `sendDeposit`: queue a deposit, flush it, and record its
-// SignBidirectionalEvent in the vault's bidirectionalDepositMap. It asks the MPC to sign an EVM `transfer(vault, amount)` on the ERC20, sent from the user's
-// derived address. The request id is recomputed off-chain with the library's TS twin of the
+// `startDeposit`: record a deposit's SignBidirectionalEvent in the vault's
+// bidirectionalDepositMap, which asks the MPC to sign an EVM `transfer(vault, amount)` on the
+// ERC20, sent from the user's derived address. The request id is recomputed off-chain with the library's TS twin of the
 // request-id circuit and asserted against the ledger map index before it is returned. The
 // settle side lives in complete-deposit.ts.
 import {
@@ -16,12 +16,7 @@ import {
   toSignBidirectionalEventIndex,
   TxParamType,
 } from "@sig-net/midnight";
-import {
-  evmAddressBytes,
-  newInputIndex,
-  queuedRequestIndex,
-  readVaultLedger,
-} from "@sig-net/midnight-examples-erc20-vault-contract";
+import { evmAddressBytes, readVaultLedger } from "@sig-net/midnight-examples-erc20-vault-contract";
 import { getErc20Balance } from "@sig-net/midnight-examples-test-harness";
 
 import { fundingSummary, logEvmFeeCap, logTokenAmount } from "../evm-logging.ts";
@@ -33,7 +28,6 @@ import {
 } from "../evm-transfer.ts";
 import { TRANSFER_RESULT_MPC_ROUTING } from "../mpc-routing.ts";
 import type { VaultContext } from "../vault-context.ts";
-import { flushUntil } from "./vault-queue.ts";
 
 /** Options for {@link startDeposit}. */
 export interface StartDepositOptions {
@@ -50,11 +44,10 @@ export interface StartDepositOptions {
 }
 
 /**
- * Queue a deposit with `startDeposit` under a fresh input index, flush it into
- * the output buffer, send it with `sendDeposit`, and return the resulting
- * request id.
+ * Start a deposit with `startDeposit`, which records it and notifies the MPC, and
+ * return its request id.
  *
- * The circuits take only what the caller genuinely chooses, all at start: their
+ * The circuit takes only what the caller genuinely chooses, all at start: their
  * derived account's nonce, the gas envelope (this flow uses the shared
  * `ERC20_TRANSFER_*` defaults, and the caller's account pays) and the deposit
  * itself. Everything else (chain, calldata, routing,
@@ -169,26 +162,18 @@ export async function startDeposit(
     expectedRecord.txParams.maxPriorityFeePerGas,
   );
 
-  const inIndex = newInputIndex();
-  const queued = await context.vault.callTx.startDeposit(
-    inIndex,
+  const started = await context.vault.callTx.startDeposit(
     options.evmNonce,
     { gasLimit, maxFeePerGas, maxPriorityFeePerGas },
     { erc20Address: erc20, amount: options.amount },
   );
-  console.log(`deposit queued in tx ${queued.public.txId}`);
-  const outIndex = queuedRequestIndex(
-    await readVaultLedger(context.providers.publicDataProvider, context.vaultContractAddress),
-    inIndex,
-  );
-  // Only the flush removes an entry from the input buffer. An identical open request
-  // holds outIndex already, so outputRequestBuffer membership would not show this one moved.
-  await flushUntil(context, (state) => !state.inputRequestBuffer.member(inIndex), {
-    inIndexes: [inIndex],
-    requestIds: [],
-  });
-  const result = await context.vault.callTx.sendDeposit(outIndex);
-  console.log(`deposit sent in tx ${result.public.txId}`);
+  console.log(`deposit started in tx ${started.public.txId}`);
+  const returnedIdHex = requestIdHex(started.private.result);
+  if (returnedIdHex !== expectedIdHex) {
+    throw new Error(
+      `startDeposit returned request id ${returnedIdHex}, not the recomputed ${expectedIdHex}`,
+    );
+  }
 
   // The bidirectionalDepositMap index is the request id, a hash of the event's seven
   // execution fields (the transaction enters as a digest of its used entries): finding
@@ -202,7 +187,7 @@ export async function startDeposit(
   if (!index.has(expectedIdHex)) {
     throw new Error(
       `recomputed request id ${expectedIdHex} not found in the vault's deposit map ` +
-        `(present ids: [${[...index.keys()].join(", ")}], was another request submitted concurrently?)`,
+        `(present ids: [${[...index.keys()].join(", ")}])`,
     );
   }
   console.log(`request id:        ${expectedIdHex}`);

@@ -11,7 +11,7 @@ import { broadcastEvm } from "./broadcast-evm.ts";
 import { settleDeposit, type ShieldedTokenRecipient } from "./complete-deposit.ts";
 import { pollRespondBidirectional } from "./poll-respond-bidirectional.ts";
 import { pollSignatureResponse } from "./poll-signature-response.ts";
-import { queueAndFlushAttestation } from "./queue-attestation.ts";
+import { recordAttestation } from "./record-attestation.ts";
 import { startDeposit } from "./start-deposit.ts";
 
 /** Options for {@link runDepositRoundTrip}. */
@@ -37,8 +37,8 @@ export interface DepositRoundTripOptions {
   readonly claimRecipient?: ShieldedTokenRecipient;
   /**
    * Stop before the claim, leaving the request on the ledger with its
-   * attestation queued and flushed by the session wallet: claimable by the
-   * depositor, and settleable without paying for the queue or the flush.
+   * attestation recorded by the session wallet: claimable by the depositor,
+   * and settleable without paying for the record.
    * For flows that own the claim step themselves (false-claimer); `claimed`
    * in the result is then always `false`.
    */
@@ -143,7 +143,7 @@ export async function runDepositRoundTrip(
 
   let claimed = false;
   if (opts.skipClaim) {
-    if (open) await queueAndFlushAttestation(context, outcome);
+    if (open) await recordAttestation(context, outcome);
     logSkip("completeDeposit", `skipClaim set: request ${requestId} left unclaimed on the ledger`);
     return { requestId, claimed };
   }
