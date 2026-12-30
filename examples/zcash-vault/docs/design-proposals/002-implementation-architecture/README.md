@@ -1150,17 +1150,20 @@ ordering, which would solve the first, is outside it.
 
 - **The proving race.** Whoever lands a flush first can keep landing flushes, and chooses who
   is served and when ([The proving race](#the-proving-race)). The gate limits small batches
-  and not full ones.
+  and not full ones
+  ([issue 1](design-issues.md#1-the-winner-of-the-race-to-flush-chooses-who-is-served)).
 - **No promise of service.** The vault promises no withdraw a flush. The owner of a pending
-  withdraw may flush it alone once the gap has passed, and there is no circuit to cancel it.
+  withdraw may flush it alone once the gap has passed, and there is no circuit to cancel it
+  ([issue 16](design-issues.md#16-no-promise-of-service)).
 - **A batch dead on arrival from a stale flush height.** The vault learns the Zcash height
   only from attestations, so on a quiet vault the flush height falls behind the chain and a
   batch flushed from it is attested `unviable` at once ([The height](#the-height)). Keeping
   activity going, and naming the most recent attestation at each flush, is the operator's
-  duty.
+  duty ([issue 17](design-issues.md#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
 - **The vault fee on an unviable batch.** The owner of a withdraw whose batch is unviable has
   the amount and the miner fee contribution back, and the vault fee is kept: the fee recipient
-  has held it since the withdraw started.
+  has held it since the withdraw started
+  ([issue 18](design-issues.md#18-the-vault-fee-kept-on-an-unviable-batch)).
 
 ## What is still open
 
