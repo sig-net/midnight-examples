@@ -801,6 +801,11 @@ each, and the candidates, are in [Design issues and solutions](design-issues.md)
   unable to serve it, when no 8 of its UTXOs cover the amount. Merging small UTXOs is then a
   need, and every withdraw behind the head waits until it is met.
 
+**Batching of withdraws** is open too, as a design still to be made. One Zcash payout would
+serve several withdraws, with an output for each, so a payout would no longer hold whole UTXOs
+for one withdraw until that withdraw's attestation. It needs a design of its own, above all
+for the expiry height the withdraws of one payout would share.
+
 The strategy by which a relayer chooses UTXOs for a flush, and the number of confirmations
 the MPC waits for, stay the open questions of
 [001](../001-unshielded-zcash/README.md#6-open-questions).

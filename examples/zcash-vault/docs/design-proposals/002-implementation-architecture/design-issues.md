@@ -26,6 +26,11 @@ the requirement stands and the solution is still to be chosen.
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
 
+Batching of withdraws is open as well, and carries no number because it is a design still to
+be made. One Zcash payout would serve several withdraws, with an output for each, so a payout
+would no longer hold whole UTXOs for one withdraw until that withdraw's attestation. It needs
+a design of its own, above all for the expiry height the withdraws of one payout would share.
+
 ## 1. The winner of the race to flush chooses who is served
 
 **Problem.** In 001 anyone may call `flushQueue`, and its caller passes the list of requests
@@ -34,6 +39,13 @@ changes that state before it lands. Whoever lands a flush therefore knows the ne
 first, can prove the next flush before anyone else, and so can keep landing flushes. With the
 list in the caller's hands, winning that proving race means choosing which withdraws are
 served and in which order: a withdraw started later can be served before an earlier one.
+
+Letting anyone flush does not protect a slower prover. Making a proof takes time, and each
+time a faster caller's flush lands first, the slower caller's proof no longer matches the
+ledger and is void. Say Alice and Bob both flush, and Bob proves faster: each proof Alice
+finishes arrives after one of Bob's flushes has changed the state, so only Bob's flushes land.
+In 001 a withdraw that Bob leaves off his lists therefore goes unserved for as long as he
+keeps winning.
 
 **Requirement.** Withdraws are served in the order they were started, whoever wins the race
 to flush.
@@ -70,12 +82,21 @@ anyone can broadcast it, and its attestation releases or spends the reservation.
 A deposit sweep reserves nothing of the vault, and a fee too low for it only lets the sweep
 expire, at the depositor's own cost, so it needs no floor.
 
-**Solution.** The flush computes the minimum fee of ZIP-317 for the number of inputs it was
-given and takes that fee from the payout. The withdraw's amount always covers it, as issue 10
-sets out. The revisions of
-ZIP-317 change two of its constants, the marginal fee and the standard input size, so both are
-settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never numbers
-fixed in a circuit.
+**Solution.** The miner fee is the marginal fee times the larger of 2 and the number of
+actions, computed at the flush from the inputs it was given. An action is roughly one input or
+one output, and the count is whichever of the two is larger
+([the formula](README.md#commitments-and-the-miner-fee)). The fee is therefore dynamic: it is
+the fee of the payout the flush builds, taken from that payout, and the withdraw's amount always
+covers it, as [issue 10](#10-a-withdraw-too-small-to-pay-its-miner-fee) sets out. The
+revisions of ZIP-317 change two of its constants, the marginal fee and the standard input size,
+so both are settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never
+numbers fixed in a circuit.
+
+The caller keeps one influence on the fee: more inputs mean more actions, and the larger fee
+costs the withdrawer, because it comes out of what the destination receives. That cost is
+bounded, as a payout takes at most eight inputs and
+[issue 3](#3-a-withdraw-can-reserve-more-than-it-needs) refuses an input the amount does not
+need.
 
 ## 3. A withdraw can reserve more than it needs
 
