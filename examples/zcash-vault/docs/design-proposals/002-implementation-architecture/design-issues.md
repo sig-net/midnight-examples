@@ -191,6 +191,9 @@ with a refund, a head whose amount no longer exceeds that fee under the settings
 - **When the `txid` is known.** 001 says the `txid` is known once the relayer has broadcast
   the transaction. Under ZIP-244 the `txid` of a version 5 transaction does not cover the
   signatures, so it is known as soon as the transaction is built.
+- **The order of the payout's outputs.** 001 leaves it open, and this proposal fixes it,
+  because the vault records its outputs by position:
+  [Where the vault's outputs sit](README.md#where-the-vaults-outputs-sit).
 - **The fee formula.** 001 states the minimum fee as `5 000 x max(2, inputs, outputs)`, which
   is ZIP-317 before its Revision 2, with one logical action per input and per output.
 - **The complete needs no output.** Once the `txid` is checked where the UTXO is recorded,
