@@ -22,6 +22,8 @@ the requirement stands and the solution is still to be chosen.
 | 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
 | 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
 | 13 | [An output too small for nodes to relay](#13-an-output-too-small-for-nodes-to-relay) | Nodes refuse a transaction with a dust output, so a payout with one stays reserved until its expiry. | design |
+| 14 | [An unfinished withdraw blocks an identical one](#14-an-unfinished-withdraw-blocks-an-identical-one) | An unviable withdraw never completed keeps its request id, so an identical withdraw cannot be flushed. | design |
+| 15 | [An identical deposit started again mints twice](#15-an-identical-deposit-started-again-mints-twice) | Attested at the latest block, a sweep already mined passes the new stamp and mints again. | design |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -290,6 +292,85 @@ node's policy and not a consensus rule, and zcashd
 The cost is that the head can wait when every choice the flush accepts leaves change below
 the floor, until the vault gains another UTXO. This is a case of
 [issue 9](#9-funds-split-over-too-many-utxos-block-the-queue).
+
+## 14. An unfinished withdraw blocks an identical one
+
+**Problem.** A withdraw's request id is computed from its payout, and the payout is fixed by
+the UTXOs the flush chooses, the destination, the amount and the expiry height. Two withdraws
+with the same destination, amount and expiry height, flushed with the same UTXOs, therefore
+have the same payout and the same request id. While the stamp stays until
+`completeZcashWithdraw`, they can block the queue:
+
+1. Withdraw A reaches the head of the queue. The flush reserves the vault's UTXO `(t1, 0)`
+   for its payout and stamps the payout's request id `r` in `lastSeen`.
+2. A's payout is never mined: its expiry height passes. The MPC attests it `unviable`, and
+   `recordAttestation` returns `(t1, 0)` to `zcashAvailableUtxos`.
+3. A's owner never calls `completeZcashWithdraw`. Nothing obliges them to, so `r` stays in
+   `lastSeen`.
+4. Withdraw B, with A's destination, amount and expiry height, reaches the head, and
+   `(t1, 0)` is the only choice of UTXOs the flush accepts for it. Its payout is A's payout,
+   its request id is `r`, and every flush of it fails with `Request already open`.
+5. Only a flush moves the cursor past the head, so every withdraw behind B waits for as long
+   as A stays open.
+
+**Requirement.** A withdraw's recorded verdict frees its request id, whether or not its owner
+completes it.
+
+**Solution.** `recordAttestation` removes a withdraw's stamp from `lastSeen` in the
+transaction that records its verdict, on both verdicts, a stale attestation counting as
+`unviable`. `completeZcashWithdraw` removes no stamp. The id can open again only in one case,
+and that case is safe:
+
+- On `executed` the reserved UTXOs are spent and leave the vault's UTXO set, so no flush can
+  build the same payout again.
+- On `unviable` the same UTXOs return, and B can be flushed under `r`. The record that
+  removed A's stamp raised the height to A's attested height in the same transaction, so B's
+  stamp is at or above it. A's attestation submitted again for B is stale and records B as
+  `unviable`: B's UTXOs return, B is re-minted at its complete, and nothing is paid twice.
+  B's payout is A's transaction, which that verdict already closed.
+
+The removal cannot stay in the complete: once B is flushed, A's complete would remove `r`,
+which is B's stamp, and B's attestation would then fail with `Request not sent` and leave its
+UTXOs reserved for good.
+
+A deposit keeps its stamp until `completeZcashDeposit`. The stamp is the deposit's only guard
+against the same request being started again over a recorded verdict: removed at the record,
+it would let the depositor start the identical deposit again and overwrite an `executed`
+verdict in `zcashDepositRequests` before the mint.
+
+## 15. An identical deposit started again mints twice
+
+**Problem.** An MPC that attested at the height of the latest block when the verdict was
+decided would let a depositor mint twice from one sweep:
+
+1. The depositor's sweep is mined in the block at height `h`. The MPC attests it `executed`,
+   and `recordAttestation` puts `(txid, 0)` in `zcashAvailableUtxos` and raises the height to
+   at least `h`.
+2. `completeZcashDeposit` mints the amount and removes the request from
+   `zcashDepositRequests` and from `lastSeen`.
+3. The depositor calls `startZcashDeposit` again with the same UTXOs, amount, expiry height
+   and counter. The sweep is the same, so the request id is the same. It is no longer in
+   `lastSeen`, so the start is accepted and stamped at the height the vault has seen, at
+   least `h`.
+4. The sweep is already mined, so the MPC attests it `executed` at the height of its latest
+   block, which is above the new stamp. `recordAttestation` accepts it and inserts
+   `(txid, 0)` again, a UTXO the vault may have spent since in a payout.
+5. `completeZcashDeposit` mints the amount a second time.
+
+**Requirement.** An attestation of a transaction the vault has already recorded is never
+accepted for a request started again.
+
+**Solution.** The MPC attests an `executed` verdict at the height of the block that holds the
+transaction, and an `unviable` verdict at the height at which it was decided. In step 4 the
+attestation is then at height `h`, at or below the new stamp, so it is recorded stale and
+`unviable`: nothing is inserted and nothing is minted. A first attestation is never stale
+for this reason: the transaction is signed only after its request is stamped, so the block
+that holds it is above every height the vault had recorded by then.
+
+The ERC20 vault rests on the same rule
+([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), and it leaves
+whole the check that every attestation passes against its request's stamp. No circuit
+changes.
 
 ## Rejected: a single queue for every UTXO operation
 

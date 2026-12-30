@@ -167,14 +167,21 @@ and up to 499 999 999 is accepted: zero would mean the transaction never expires
 and recommends 120 blocks from NU7, which is the margin a wallet would add to the current
 height.
 
-An attestation carries the Zcash block height it was made at. The vault keeps the highest
-height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20 vault
-([Contention handling](../../../../erc20-vault/docs/contention-handling.md)):
+An attestation carries a Zcash block height: for `executed` the height of the block that
+holds the transaction, and for `unviable` the height at which the verdict was decided
+([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)). The vault keeps
+the highest height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20
+vault ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)):
 
 - A request is stamped when it is sent, with `insertWithoutAdvancing`: its id is numbered with
   the height the vault has seen, and the height stays.
 - `recordAttestation` records an attestation at or below the request's stamp as `unviable`, as
   it cannot be about this request, and raises the height with `raiseTo`.
+- A withdraw's stamp is removed by `recordAttestation`, on either verdict, so an identical
+  withdraw whose payout is the same transaction can be flushed after it
+  ([issue 14](design-issues.md#14-an-unfinished-withdraw-blocks-an-identical-one)). A
+  deposit's stamp is removed by `completeZcashDeposit`: until then it is what refuses the
+  identical deposit started again over a recorded verdict.
 - `insertWithoutAdvancing` and `raiseTo` change the counter without reading it, so two
   requests or two attestations never contend for it.
 - No circuit reads the counter, and the flush is no exception.
@@ -306,16 +313,21 @@ As illustrated, the flow comprises 7 steps:
 - **6.** recordAttestation(...) releases the reservation and records the change
   - [recordAttestation](#recordattestation) verifies the MPC's signature with
     `mpcResponseKey`, finds the withdraw through its reservation, records the verdict on it
-    (`unviable` when the attestation is stale), removes the reservation and raises the height.
+    (`unviable` when the attestation is stale), removes the reservation and the request's
+    stamp in `lastSeen`, and raises the height.
   - On `executed` the reserved UTXOs are spent, and the change `(txid, 1)` goes into
     `zcashAvailableUtxos`, at the position
     [where the vault's outputs sit](#where-the-vaults-outputs-sit). On `unviable` nothing was spent, and the reserved UTXOs go back to
     `zcashAvailableUtxos`.
   - The change and the released UTXOs are written as the attestation is recorded, never
     through the queue, so the head of the queue never waits on something queued behind it.
+  - The stamp goes on both verdicts, so a later withdraw whose payout is the same
+    transaction is not refused as already open
+    ([issue 14](design-issues.md#14-an-unfinished-withdraw-blocks-an-identical-one)).
 - **7.** completeZcashWithdraw(...) settles the withdraw and re-mints when it was unviable
   - [completeZcashWithdraw](#completezcashwithdraw) proves ownership of `inIndex`, requires a
-    verdict, and removes every entry of the withdraw, its place in the queue included.
+    verdict, and removes the withdraw from `zcashWithdrawRequests` and its place in the
+    queue.
   - On `unviable` it re-mints the amount to the user. The withdraw fee is kept on every
     verdict.
 
@@ -551,6 +563,8 @@ export circuit recordAttestation(attestation: RespondBidirectionalEvent, txid: B
     assert(zcashReservedUtxos.member(requestId), "Attestation already recorded");
     const reservation = zcashReservedUtxos.lookup(requestId);
     zcashReservedUtxos.remove(requestId);
+    // On either verdict, so that an identical payout can be flushed again.
+    lastSeen.remove(requestId);
     const withdraw = zcashWithdrawRequests.lookup(reservation.inIndex);
     zcashWithdrawRequests.insert(
       reservation.inIndex,
@@ -723,9 +737,6 @@ export circuit completeZcashWithdraw(
 
   zcashWithdrawRequests.remove(inIndex);
   zcashWithdrawQueue.remove(inIndex);
-  if (withdraw.requestId.is_some) {
-    lastSeen.remove(withdraw.requestId.value);
-  }
   // Of the two verdicts only executed paid the destination.
   if (withdraw.verdict.value != OutputKind.executed) {
     mintShieldedToken(
@@ -777,11 +788,19 @@ Attesting:
   by another transaction, confirmed, the transaction can never be mined, and the MPC attests
   it `unviable` without waiting for its expiry height. The
   [deployer replacement](#what-is-still-open) relies on this.
-- **What the attestation signs.** The request id, the verdict, the Zcash block height the
-  attestation was made at, and the hash of the `txid` that `attestedOutputHash` computes,
-  signed with the response key `mpcResponseKey`, version and purpose `2:attestation`. The
-  height is that of the latest block when the verdict was decided, never a lower one: the
-  vault records an attestation at or below the request's stamp in `lastSeen` as `unviable`.
+- **What the attestation signs.** The request id, the verdict, the attested height, and the
+  hash of the `txid` that `attestedOutputHash` computes, signed with the response key
+  `mpcResponseKey`, version and purpose `2:attestation`.
+- **The attested height.** An `executed` verdict is attested at the height of the
+  block that holds the transaction, whenever the MPC attests it. An `unviable` verdict is attested at
+  the height of the latest block when it was decided. The vault records an attestation at or
+  below the request's stamp in `lastSeen` as `unviable`. A request started again after the
+  vault recorded its transaction as `executed`, as an identical deposit can be, is then
+  stamped at or above the height of that transaction's block, and closes as `unviable` with
+  nothing minted
+  ([issue 15](design-issues.md#15-an-identical-deposit-started-again-mints-twice)). The ERC20
+  vault rests on the same rule
+  ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)).
 
 ## What is still open
 
