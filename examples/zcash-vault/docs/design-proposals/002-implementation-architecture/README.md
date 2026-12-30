@@ -61,6 +61,12 @@ Seven actors take part.
 - **Zcash Blockchain.** Holds the user's deposit address, the vault's own address and the
   destination address of a withdraw.
 
+Anyone may call `flushZcashWithdraw` and `recordAttestation`: they take no secret, and every
+value they are given is checked. Any user may call `startZcashDeposit` and
+`startZcashWithdraw`, which bind the request to the caller's own secret key. Only the owner
+of a request may call `completeZcashDeposit` or `completeZcashWithdraw`: each needs the secret
+key whose ownership commitment the start recorded.
+
 Twelve lines connect them: the user starts and completes deposits and withdraws on the vault,
 and pays ZEC to the deposit address. The relayer flushes the withdraw queue. The vault
 notifies the MPC through the signer, and the MPC reads the request from the vault. The MPC
@@ -120,6 +126,15 @@ sits. The circuits that build the vault's two transactions therefore fix their l
 
 An executed deposit therefore puts `(txid, 0)` in `zcashAvailableUtxos`, and an executed
 withdraw with change puts `(txid, 1)` there.
+
+No output of either transaction is **dust**, an output worth less than three times the fee of
+spending it, which zcashd
+([`CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67-L81))
+refuses to relay. The deployer sets the floor as `zcashDustThreshold`: a deposit's amount is
+at least it, a withdraw's amount exceeds the largest miner fee by at least it, and the flush
+refuses UTXOs whose change is above zero and below it. Issue 13 of
+[Design issues and solutions](design-issues.md#13-an-output-too-small-for-nodes-to-relay)
+says why.
 
 **Example.** A user deposits 1.0 ZEC, and the sweep's `txid` is `t1`. Its attestation puts
 `(t1, 0) -> 1.0` in `zcashAvailableUtxos`: the UTXO is available. A withdraw of 0.4 ZEC
@@ -202,8 +217,9 @@ As illustrated, the flow comprises 7 steps:
 - **2.** startZcashDeposit(...) builds the sweep, stamps the request and notifies the MPC
   - [startZcashDeposit](#startzcashdeposit) computes the path from the user's secret key, the
     vault and `cnt`, and builds the **sweep**: every named UTXO of the deposit address in, one
-    output of `amount` to the vault's own address at position 0, and the expiry height. The
-    rest of the UTXOs' value is the miner fee, which the user chooses.
+    output of `amount`, at least the dust floor `zcashDustThreshold`, to the vault's own
+    address at position 0, and the expiry height. The rest of the UTXOs' value is the miner
+    fee, which the user chooses.
   - It computes the request id, refuses one that is already open, stamps it in `lastSeen` and
     records the request and its amount in `zcashDepositRequests`, with the ownership
     commitment that makes completing the deposit depositor-only.
@@ -250,8 +266,9 @@ As illustrated, the flow comprises 7 steps:
     wallet as the destination, and surrenders a vault ZEC coin worth the amount plus the
     vault's withdraw fee.
   - The amount must exceed the [ZIP-317](https://zips.z.cash/zip-0317) miner fee of the
-    largest payout a flush can build, 8 inputs and two outputs, so every flush of it can pay
-    its fee whichever UTXOs are chosen.
+    largest payout a flush can build, 8 inputs and two outputs, by at least the dust floor
+    `zcashDustThreshold`, so every flush of it can pay its fee and leave a destination output
+    that is not dust, whichever UTXOs are chosen.
   - [startZcashWithdraw](#startzcashwithdraw) burns the coin, mints the withdraw fee to the
     fee recipient, records the destination, amount and expiry height under `inIndex` in
     `zcashWithdrawRequests` with the ownership commitment, and takes the next place in
@@ -261,14 +278,14 @@ As illustrated, the flow comprises 7 steps:
     and a choice of available UTXOs. It refuses any withdraw but the one at the place the
     cursor `zcashNextWithdraw` names, and moves the cursor on.
   - **Closed.** When the withdraw's amount no longer exceeds the miner fee of the largest
-    payout under the fee settings in force, a payout might not cover its fee. The flush then
-    records the withdraw as `unviable`, reserves nothing and sends nothing, and the flow goes
-    to step 7.
+    payout under the fee settings in force by the dust floor, a payout might not cover its fee
+    or might leave a dust output. The flush then records the withdraw as `unviable`, reserves
+    nothing and sends nothing, and the flow goes to step 7.
   - **Served.** Otherwise it checks the chosen UTXOs: each is available, together they cover
-    the amount and none is superfluous. It moves them from `zcashAvailableUtxos` to
-    `zcashReservedUtxos` and builds the **payout**: the amount less the ZIP-317 miner fee for
-    that many inputs to the destination at output 0, the change to the vault's own address at
-    output 1.
+    the amount, none is superfluous, and their change is zero or at least the dust floor. It
+    moves them from `zcashAvailableUtxos` to `zcashReservedUtxos` and builds the **payout**:
+    the amount less the ZIP-317 miner fee for that many inputs to the destination at output
+    0, the change to the vault's own address at output 1.
   - The flush reads no height, so it serves a withdraw whose expiry height has passed as any
     other ([The height](#the-height) says why). Its payout cannot be mined, the MPC attests
     it `unviable` in step 5, and steps 6 and 7 return its UTXOs and re-mint its amount.
@@ -378,6 +395,7 @@ export ledger zcashVaultPkh: Bytes<20>;
 export ledger zcashWithdrawFee: Uint<64>;        // the vault's fee on a withdraw, in zatoshis
 export ledger zcashMarginalFee: Uint<64>;        // ZIP-317 marginal_fee, in zatoshis
 export ledger zcashStandardInputSize: Uint<64>;  // ZIP-317 p2pkh_standard_input_size, in bytes
+export ledger zcashDustThreshold: Uint<64>;      // the smallest output value nodes relay, in zatoshis
 
 // The UTXO set.
 export ledger zcashAvailableUtxos: Map<ZcashOutpoint, Uint<64>>;
@@ -476,7 +494,7 @@ export circuit startZcashDeposit(
   expiryHeight: Uint<32>,
   cnt: Uint<64>                        // private
 ): RequestId {
-  assert(amount > 0, "Amount must be positive");
+  assert(amount >= zcashDustThreshold, "The amount is dust");
   assert(expiryHeight > 0 && expiryHeight <= 499999999, "Expiry height out of range");
   assert(sumOf(utxos) > amount, "The UTXOs must pay the amount and a miner fee");
 
@@ -592,7 +610,10 @@ export circuit startZcashWithdraw(
 ): [] {
   assert(destPkh != 0, "Destination cannot be zero");
   // The fee of the largest payout a flush can build: 8 inputs, the destination and the change.
-  assert(amount > zcashConventionalFee(8, 2), "The amount does not cover the largest miner fee");
+  assert(
+    amount >= zcashConventionalFee(8, 2) + zcashDustThreshold,
+    "The amount does not cover the largest miner fee and the dust floor"
+  );
   assert(expiryHeight > 0 && expiryHeight <= 499999999, "Expiry height out of range");
   assert(!zcashWithdrawQueue.member(inIndex), "Index already in use");
 
@@ -633,7 +654,7 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   // A head past its expiry height is served too: reading the lastSeen counter here would make
   // every attestation contend with the flush.
   // The fee settings may have risen since the start, so its check is made again here.
-  const tooSmall = withdraw.amount <= zcashConventionalFee(8, 2);
+  const tooSmall = withdraw.amount < zcashConventionalFee(8, 2) + zcashDustThreshold;
   if (tooSmall) {
     zcashWithdrawRequests.insert(
       inIndex,
@@ -657,7 +678,8 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   }
 
   const change = sum - withdraw.amount;
-  // The miner fee is below the amount, as tooSmall is false.
+  assert(change == 0 || change >= zcashDustThreshold, "The change is dust");
+  // The destination's output is at least the dust floor, as tooSmall is false.
   const minerFee = zcashConventionalFee(countOf(utxos), change > 0 ? 2 : 1);
   const payout = zcashTransparentTx(
     utxos,
