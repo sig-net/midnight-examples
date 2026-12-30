@@ -71,7 +71,11 @@ vault.
 Three keys are derived from the MPC's root key and the vault, shown as dashed lines. The MPC
 derives the key of the user's **deposit address** with the path
 `zcashUserCommitment(sk, vault, cnt)`, so every deposit has an address of its own and two
-deposits of one user are unrelated on chain. It derives the key of the **vault's own
+deposits of one user are unrelated on chain. The path hashes the fixed domain tag
+`"zcash-vault:user:"` with `sk`, `vault` and `cnt`. The MPC already keys every derivation by
+the calling contract, and the tag keeps this hash apart from any other hash of the same secret
+key, the ownership commitment `zcashOwnershipCommitment` with its tag `"zcash-vault:owner:"`
+included. It derives the key of the **vault's own
 address** with the fixed path `"vault"`. Its **response key**, pinned in the vault as
 `mpcResponseKey`, signs every attestation the vault accepts. The actor map draws each key as a
 `keyDerivation(...)` box with one input per line, whose first line names the MPC key version
@@ -637,7 +641,7 @@ export circuit completeZcashWithdraw(
   if (withdraw.requestId.is_some) {
     lastSeen.remove(withdraw.requestId.value);
   }
-  // Of the three verdicts only executed paid the destination.
+  // Of the two verdicts only executed paid the destination.
   if (withdraw.verdict.value != OutputKind.executed) {
     mintShieldedToken(zcashVaultTokenDomainSeparator(), withdraw.amount, mintNonce, left(ownPublicKey()));
   }
