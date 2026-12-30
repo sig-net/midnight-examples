@@ -157,8 +157,8 @@ possible. The MPC attests one of two:
 The Signet verdicts include a third, `failed`, which
 [001](../001-unshielded-zcash/README.md#change-3-smaller-changes) finds a transparent Zcash
 transaction never receives. The vault itself records `unviable` in two cases: for an
-attestation too old to be about the request, and for a withdraw it closes before sending it,
-both below.
+attestation decided before the request was sent, and for a withdraw it closes before sending
+it, both below.
 
 The user chooses the expiry height when a deposit or a withdraw starts. Any height above zero
 and up to 499 999 999 is accepted: zero would mean the transaction never expires
@@ -175,8 +175,10 @@ vault ([Contention handling](../../../../erc20-vault/docs/contention-handling.md
 
 - A request is stamped when it is sent, with `insertWithoutAdvancing`: its id is numbered with
   the height the vault has seen, and the height stays.
-- `recordAttestation` records an attestation at or below the request's stamp as `unviable`, as
-  it cannot be about this request, and raises the height with `raiseTo`.
+- `recordAttestation` records an attestation at or below the request's stamp as `unviable`,
+  and raises the height with `raiseTo`. Such an attestation was decided before the request was
+  sent, so it is the verdict of an earlier sending of the same request id, one the vault has
+  already recorded.
 - A withdraw's stamp is removed by `recordAttestation`, on either verdict, so an identical
   withdraw whose payout is the same transaction can be flushed after it
   ([issue 14](design-issues.md#14-an-unfinished-withdraw-blocks-an-identical-one)). A
@@ -255,8 +257,11 @@ As illustrated, the flow comprises 7 steps:
   - [completeZcashDeposit](#completezcashdeposit) proves the caller holds the secret key of the
     ownership commitment, requires a recorded verdict and removes the request's entries.
   - On `executed` it mints `amount` vault ZEC coins to the recipient the user names. On
-    `unviable` nothing was swept, and the user can retry with the same counter and a new
-    expiry height.
+    `unviable` it mints nothing, and this request swept nothing. The deposit address keeps
+    every UTXO no sweep has spent, and the user can sweep them with the same counter and a
+    new expiry height. A deposit started again over a sweep the vault had already recorded
+    as `executed` also ends here, with nothing left to sweep
+    ([issue 15](design-issues.md#15-an-identical-deposit-started-again-mints-twice)).
 
 ## The withdraw
 
@@ -541,7 +546,7 @@ export circuit recordAttestation(attestation: RespondBidirectionalEvent, txid: B
   const requestId = attestation.requestId;
   assert(lastSeen.member(requestId), "Request not sent");
 
-  // At or below the stamp, the attestation predates the request.
+  // At or below the stamp, the attestation was decided before this sending of the request id.
   const stale = attestation.blockHeight <= lastSeen.lookup(requestId);
   const verdict = stale ? OutputKind.unviable : attestation.outputKind;
   const executed = verdict == OutputKind.executed;
@@ -560,7 +565,6 @@ export circuit recordAttestation(attestation: RespondBidirectionalEvent, txid: B
       zcashAvailableUtxos.insert(ZcashOutpoint { txid: txid, vout: 0 }, deposit.amount);
     }
   } else {
-    assert(zcashReservedUtxos.member(requestId), "Attestation already recorded");
     const reservation = zcashReservedUtxos.lookup(requestId);
     zcashReservedUtxos.remove(requestId);
     // On either verdict, so that an identical payout can be flushed again.
@@ -774,7 +778,16 @@ Signing:
 Attesting:
 
 - **One verdict per request, `executed` or `unviable`.** The MPC attests each request it has
-  read exactly once, and never both verdicts.
+  read, and never both verdicts for one request id.
+- **A request id sent a second time.** Once the vault has recorded a verdict, it can send the
+  same request id again: an identical withdraw flushed with the same UTXOs after the record,
+  or an identical deposit started again after its complete. The transaction is the one
+  already attested, and the vault records the second sending `unviable` whatever the MPC
+  does. The first attestation, submitted again, is stale, as its record raised the height the
+  new stamp takes to its own height,
+  an `executed` attested again carries the height of the same block and is stale too, and an
+  `unviable` attested again is `unviable`. The MPC may therefore attest the second sending
+  again or leave it to the first attestation.
 - **`executed`**: the transaction is mined in a block at or below its expiry height, and
   that block has the confirmations the MPC waits for.
 - **`unviable` at expiry**: the chain has passed the expiry height by those confirmations and
@@ -817,8 +830,13 @@ each, and the candidates, are in [Design issues and solutions](design-issues.md)
   to attest the original request `unviable` once one of its inputs is spent elsewhere, as
   [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc) states.
 - **Consolidation.** The vault can hold enough ZEC for the head of the queue and still be
-  unable to serve it, when no 8 of its UTXOs cover the amount. Merging small UTXOs is then a
-  need, and every withdraw behind the head waits until it is met.
+  unable to serve it, when no 8 of its UTXOs cover the amount, or when every choice that
+  covers it holds a superfluous input or leaves change below the dust floor. With UTXOs of 5,
+  3 and 2 ZEC and a head of 5 ZEC less 10 zatoshis, the vault holds 10 ZEC and no flush of the
+  head succeeds under a floor of 54 zatoshis: 5 alone and 3 with 2 each leave 10 zatoshis of
+  change, and every other choice
+  holds a superfluous input. Merging UTXOs is then a need, and every withdraw behind the head
+  waits until it is met.
 
 **Batching of withdraws** is open too, as a design still to be made. One Zcash payout would
 serve several withdraws, with an output for each, so a payout would no longer hold whole UTXOs
