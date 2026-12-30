@@ -75,12 +75,12 @@ deposits of one user are unrelated on chain. The path hashes the fixed domain ta
 `"zcash-vault:user:"` with `sk`, `vault` and `cnt`. The MPC already keys every derivation by
 the calling contract, and the tag keeps this hash apart from any other hash of the same secret
 key, the ownership commitment `zcashOwnershipCommitment` with its tag `"zcash-vault:owner:"`
-included. It derives the key of the **vault's own
-address** with the fixed path `"vault"`. Its **response key**, pinned in the vault as
-`mpcResponseKey`, signs every attestation the vault accepts. The actor map draws each key as a
-`keyDerivation(...)` box with one input per line, whose first line names the MPC key version
-and the purpose: `2:bidirectional` marks version 2 of a key that signs Zcash transactions,
-and `2:attestation` marks version 2 of the response key, which takes no path.
+included. It derives the key of the **vault's own address** with the fixed path `"vault"`. Its
+**response key**, pinned in the vault as `mpcResponseKey`, signs every attestation the vault
+accepts. The actor map draws each key as a `keyDerivation(...)` box with one input per line,
+whose first line names the MPC key version and the purpose: `2:bidirectional` marks version 2
+of a key that signs Zcash transactions, and `2:attestation` marks version 2 of the response
+key, which takes no path.
 
 ## The vault's UTXO set
 
@@ -122,9 +122,9 @@ possible. The MPC attests one of two:
 
 The Signet verdicts include a third, `failed`, which
 [001](../001-unshielded-zcash/README.md#change-3-smaller-changes) finds a transparent Zcash
-transaction never receives. The vault itself records `unviable` in two cases:
-for an attestation too old to be about the request, and for a withdraw it closes before
-sending it, both below.
+transaction never receives. The vault itself records `unviable` in two cases: for an
+attestation too old to be about the request, and for a withdraw it closes before sending it,
+both below.
 
 The user chooses the expiry height when a deposit or a withdraw starts. Any height above zero
 and up to 499 999 999 is accepted: zero would mean the transaction never expires
@@ -352,7 +352,8 @@ verifying an attestation) without writing them out. Their names are the proposal
 ```compact
 // Configuration, set by the deployer.
 export ledger mpcResponseKey: Secp256k1Point;
-export ledger zcashVaultPkh: Bytes<20>;          // the vault's own address, derived from the path "vault"
+// The vault's own address, derived from the path "vault".
+export ledger zcashVaultPkh: Bytes<20>;
 export ledger zcashWithdrawFee: Uint<64>;        // the vault's fee on a withdraw, in zatoshis
 export ledger zcashMarginalFee: Uint<64>;        // ZIP-317 marginal_fee, in zatoshis
 export ledger zcashStandardInputSize: Uint<64>;  // ZIP-317 p2pkh_standard_input_size, in bytes
@@ -417,7 +418,11 @@ has one map.
 
 ```compact
 // The MPC derivation path of the deposit address of counter value cnt in this vault.
-export pure circuit zcashUserCommitment(sk: Bytes<32>, vault: ContractAddress, cnt: Uint<64>): Bytes<32> {
+export pure circuit zcashUserCommitment(
+  sk: Bytes<32>,
+  vault: ContractAddress,
+  cnt: Uint<64>
+): Bytes<32> {
   return upgradeFromTransient(transientHash(sk, vault.bytes, cnt, pad(32, "zcash-vault:user:")));
 }
 
@@ -455,7 +460,11 @@ export circuit startZcashDeposit(
   assert(sumOf(utxos) > amount, "The UTXOs must pay the amount and a miner fee");
 
   const path = zcashUserCommitment(callerSecretKey(), kernel.self(), cnt);
-  const sweep = zcashTransparentTx(utxos, [ZcashOutput { pkh: zcashVaultPkh, value: amount }], expiryHeight);
+  const sweep = zcashTransparentTx(
+    utxos,
+    [ZcashOutput { pkh: zcashVaultPkh, value: amount }],
+    expiryHeight
+  );
   const event = zcashSignEvent(path, sweep);
   const requestId = zcashRequestId(event);
 
@@ -492,7 +501,10 @@ export circuit recordAttestation(attestation: RespondBidirectionalEvent, txid: B
   if (zcashDepositRequests.member(requestId)) {
     const deposit = zcashDepositRequests.lookup(requestId);
     assert(deposit.verdict.is_none, "Attestation already recorded");
-    zcashDepositRequests.insert(requestId, ZcashDepositRequest { ...deposit, verdict: some(verdict) });
+    zcashDepositRequests.insert(
+      requestId,
+      ZcashDepositRequest { ...deposit, verdict: some(verdict) }
+    );
     if (executed) {
       zcashAvailableUtxos.insert(ZcashOutpoint { txid: txid, vout: 0 }, deposit.amount);
     }
@@ -501,10 +513,16 @@ export circuit recordAttestation(attestation: RespondBidirectionalEvent, txid: B
     const reservation = zcashReservedUtxos.lookup(requestId);
     zcashReservedUtxos.remove(requestId);
     const withdraw = zcashWithdrawRequests.lookup(reservation.inIndex);
-    zcashWithdrawRequests.insert(reservation.inIndex, ZcashWithdrawRequest { ...withdraw, verdict: some(verdict) });
+    zcashWithdrawRequests.insert(
+      reservation.inIndex,
+      ZcashWithdrawRequest { ...withdraw, verdict: some(verdict) }
+    );
     if (executed) {
       if (reservation.sum > withdraw.amount) {
-        zcashAvailableUtxos.insert(ZcashOutpoint { txid: txid, vout: 1 }, reservation.sum - withdraw.amount);
+        zcashAvailableUtxos.insert(
+          ZcashOutpoint { txid: txid, vout: 1 },
+          reservation.sum - withdraw.amount
+        );
       }
     } else {
       for (const u of reservation.utxos) {
@@ -527,7 +545,10 @@ export circuit completeZcashDeposit(
 ): [] {
   assert(zcashDepositRequests.member(requestId), "Request not started");
   const deposit = zcashDepositRequests.lookup(requestId);
-  assert(deposit.commitment == zcashOwnershipCommitment(callerSecretKey(), requestId), "Not the depositor");
+  assert(
+    deposit.commitment == zcashOwnershipCommitment(callerSecretKey(), requestId),
+    "Not the depositor"
+  );
   assert(deposit.verdict.is_some, "Attestation not recorded");
 
   zcashDepositRequests.remove(requestId);
@@ -554,9 +575,13 @@ export circuit startZcashWithdraw(
   assert(expiryHeight > 0 && expiryHeight <= 499999999, "Expiry height out of range");
   assert(!zcashWithdrawQueue.member(inIndex), "Index already in use");
 
-  assert(coin.color == tokenType(zcashVaultTokenDomainSeparator(), kernel.self()), "Not a vault ZEC coin");
+  assert(
+    coin.color == tokenType(zcashVaultTokenDomainSeparator(), kernel.self()),
+    "Not a vault ZEC coin"
+  );
   assert(coin.value == amount + zcashWithdrawFee, "Coin value must equal the amount plus the fee");
-  takeFee(coin, zcashWithdrawFee);  // burns the coin and mints the fee, as the ERC20 vault's takeFee
+  // Burns the coin and mints the fee, as the ERC20 vault's takeFee.
+  takeFee(coin, zcashWithdrawFee);
 
   zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest {
     destPkh: destPkh,
@@ -577,15 +602,22 @@ export circuit startZcashWithdraw(
 // Permissionless: the caller chooses the UTXOs, the queue chooses the withdraw.
 export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<ZcashUtxo>>): [] {
   assert(zcashWithdrawQueue.member(inIndex), "Withdraw not queued");
-  assert(zcashWithdrawQueue.lookup(inIndex) == zcashNextWithdraw.read(), "Not the head of the queue");
+  assert(
+    zcashWithdrawQueue.lookup(inIndex) == zcashNextWithdraw.read(),
+    "Not the head of the queue"
+  );
   zcashNextWithdraw.increment(1);
   const withdraw = zcashWithdrawRequests.lookup(inIndex);
 
-  // A head past its expiry height is served too: reading the lastSeen counter here would make every attestation contend with the flush.
+  // A head past its expiry height is served too: reading the lastSeen counter here would make
+  // every attestation contend with the flush.
   // The fee settings may have risen since the start, so its check is made again here.
   const tooSmall = withdraw.amount <= zcashConventionalFee(8, 2);
   if (tooSmall) {
-    zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest { ...withdraw, verdict: some(OutputKind.unviable) });
+    zcashWithdrawRequests.insert(
+      inIndex,
+      ZcashWithdrawRequest { ...withdraw, verdict: some(OutputKind.unviable) }
+    );
     return;
   }
 
@@ -604,12 +636,13 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   }
 
   const change = sum - withdraw.amount;
-  const minerFee = zcashConventionalFee(countOf(utxos), change > 0 ? 2 : 1);  // below the amount, as tooSmall is false
+  // The miner fee is below the amount, as tooSmall is false.
+  const minerFee = zcashConventionalFee(countOf(utxos), change > 0 ? 2 : 1);
   const payout = zcashTransparentTx(
     utxos,
     [
       ZcashOutput { pkh: withdraw.destPkh, value: withdraw.amount - minerFee },  // output 0
-      ZcashOutput { pkh: zcashVaultPkh, value: change },                         // output 1, left out when zero
+      ZcashOutput { pkh: zcashVaultPkh, value: change },  // output 1, left out when zero
     ],
     withdraw.expiryHeight
   );
@@ -618,8 +651,14 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
 
   assert(!lastSeen.member(requestId), "Request already open");
   lastSeen.insertWithoutAdvancing(requestId);
-  zcashReservedUtxos.insert(requestId, ZcashReservation { inIndex: inIndex, utxos: utxos, sum: sum });
-  zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest { ...withdraw, requestId: some(requestId), event: some(event) });
+  zcashReservedUtxos.insert(
+    requestId,
+    ZcashReservation { inIndex: inIndex, utxos: utxos, sum: sum }
+  );
+  zcashWithdrawRequests.insert(
+    inIndex,
+    ZcashWithdrawRequest { ...withdraw, requestId: some(requestId), event: some(event) }
+  );
   signetSigner.signBidirectional(requestId, zcashNotification(zcashWithdrawRequests));
 }
 ```
@@ -633,7 +672,10 @@ export circuit completeZcashWithdraw(
 ): [] {
   assert(zcashWithdrawRequests.member(inIndex), "Withdraw not started");
   const withdraw = zcashWithdrawRequests.lookup(inIndex);
-  assert(withdraw.commitment == zcashOwnershipCommitment(callerSecretKey(), inIndex), "Not the withdrawer");
+  assert(
+    withdraw.commitment == zcashOwnershipCommitment(callerSecretKey(), inIndex),
+    "Not the withdrawer"
+  );
   assert(withdraw.verdict.is_some, "Withdraw not settled");
 
   zcashWithdrawRequests.remove(inIndex);
@@ -643,7 +685,12 @@ export circuit completeZcashWithdraw(
   }
   // Of the two verdicts only executed paid the destination.
   if (withdraw.verdict.value != OutputKind.executed) {
-    mintShieldedToken(zcashVaultTokenDomainSeparator(), withdraw.amount, mintNonce, left(ownPublicKey()));
+    mintShieldedToken(
+      zcashVaultTokenDomainSeparator(),
+      withdraw.amount,
+      mintNonce,
+      left(ownPublicKey())
+    );
   }
 }
 ```
