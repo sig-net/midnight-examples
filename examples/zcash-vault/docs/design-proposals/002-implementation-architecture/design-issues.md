@@ -4,34 +4,39 @@ The problems found in [001: Unshielded Zcash](../001-unshielded-zcash/README.md)
 implementation architecture was worked out, and those found in the solutions of this proposal,
 each with the requirement it gives rise to and where its solution stands.
 
-A status of **design** means this proposal adopts the solution. A status of **open** means
-the requirement stands and the solution is still to be chosen.
+Each issue has one of four statuses:
+
+- **design**: this proposal adopts the solution, and the requirement holds.
+- **open**: the requirement stands and the solution is still to be chosen.
+- **not addressed in this version**: the requirement stands, and this version accepts the
+  problem as a known limitation and seeks no solution to it. The README lists each under
+  [Known limitations](README.md#known-limitations).
+- **removed**: the problem cannot arise in the design of this proposal. The issue keeps its
+  number, because its number is part of its anchor.
 
 | # | Issue | Summary | Status |
 |---|---|---|---|
-| 1 | [The winner of the race to flush chooses who is served](#1-the-winner-of-the-race-to-flush-chooses-who-is-served) | Whoever lands a flush can keep landing them, and in 001 picks which withdraws are served. | design |
+| 1 | [The winner of the race to flush chooses who is served](#1-the-winner-of-the-race-to-flush-chooses-who-is-served) | Whoever lands a flush can keep landing them, and picks which withdraws are served. | not addressed in this version |
 | 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | Many small inputs push a fee fixed at the start below the relay minimum. | design |
 | 3 | [A withdraw can reserve more than it needs](#3-a-withdraw-can-reserve-more-than-it-needs) | The flush sets no upper limit, so a small withdraw can reserve every UTXO. | design |
-| 4 | [A withdraw at the head of the queue that is already dead](#4-a-withdraw-at-the-head-of-the-queue-that-is-already-dead) | An expired head reserves UTXOs for a payout that can never be mined. | design |
+| 4 | [A withdraw already dead when it is flushed](#4-a-withdraw-already-dead-when-it-is-flushed) | A withdraw whose own expiry height has passed reserves UTXOs for a payout that can never be mined. | removed |
 | 5 | [The height does not need the flush](#5-the-height-does-not-need-the-flush) | Every request and attestation passes through the flush only to update `zcashLastSeen`. | design |
-| 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | An unmined payout keeps its UTXOs reserved until an expiry of up to 499 999 999. | open |
+| 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | An unmined payout keeps its UTXOs reserved until an expiry of up to 499 999 999. | design |
 | 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | The vault learns the height only from attestations, so a quiet vault falls behind. | open |
 | 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | 001 gives the deployer no way to free the UTXOs of an unmined transaction. | open |
-| 9 | [No choice of UTXOs pays the head though the vault holds enough](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough) | No choice of the vault's UTXOs that the flush accepts pays the head, so the queue waits. | open |
-| 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | An amount that does not exceed its payout's fee never passes the flush and stops the queue. | design |
+| 9 | [No choice of UTXOs serves a withdraw though the vault holds enough](#9-no-choice-of-utxos-serves-a-withdraw-though-the-vault-holds-enough) | No choice of the vault's UTXOs that the flush accepts serves the withdraw, so it waits. | open |
+| 10 | [A miner fee that grows with the inputs the flusher picks](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks) | The fee is known only at the flush, and someone must be able to pay it whichever UTXOs are picked. | design |
 | 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
 | 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
 | 13 | [An output too small for nodes to relay](#13-an-output-too-small-for-nodes-to-relay) | Nodes refuse a transaction with a dust output, so a payout with one stays reserved until its expiry. | design |
-| 14 | [An unfinished withdraw blocks an identical one](#14-an-unfinished-withdraw-blocks-an-identical-one) | An unviable withdraw never completed keeps its request id, so an identical withdraw cannot be flushed. | design |
+| 14 | [An unfinished withdraw blocks an identical one](#14-an-unfinished-withdraw-blocks-an-identical-one) | An unviable batch whose withdraws are never completed keeps its request id, so an identical batch cannot be flushed. | design |
 | 15 | [An identical deposit started again mints twice](#15-an-identical-deposit-started-again-mints-twice) | Attested at the latest block, a sweep already mined passes the new stamp and mints again. | design |
+| 16 | [No promise of service](#16-no-promise-of-service) | Nothing obliges any flusher to serve a given pending withdraw, and its owner cannot cancel it. | not addressed in this version |
+| 17 | [A batch dead on arrival from a stale flush height](#17-a-batch-dead-on-arrival-from-a-stale-flush-height) | On a quiet vault the flush height falls behind, and a batch flushed from it has expired before it is signed. | not addressed in this version |
+| 18 | [The vault fee kept on an unviable batch](#18-the-vault-fee-kept-on-an-unviable-batch) | The owner of a withdraw whose batch is unviable has the amount back, and pays the vault fee for nothing. | not addressed in this version |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
-
-Batching of withdraws is open as well, and carries no number because it is a design still to
-be made. One Zcash payout would serve several withdraws, with an output for each, so a payout
-would no longer hold whole UTXOs for one withdraw until that withdraw's attestation. It needs
-a design of its own, above all for the expiry height the withdraws of one payout would share.
 
 ## 1. The winner of the race to flush chooses who is served
 
@@ -46,24 +51,30 @@ Letting anyone flush does not protect a slower prover. Making a proof takes time
 time a faster caller's flush lands first, the slower caller's proof no longer matches the
 ledger and is void. Say Alice and Bob both flush, and Bob proves faster: each proof Alice
 finishes arrives after one of Bob's flushes has changed the state, so only Bob's flushes land.
-In 001 a withdraw that Bob leaves off his lists therefore goes unserved for as long as he
-keeps winning.
+A withdraw that Bob leaves off his lists therefore goes unserved for as long as he keeps
+winning.
+
+This proposal's `flushZcashWithdraw` takes the list from its caller as 001's flush does, and
+every flush writes `zcashLastFlushTime` and `zcashFlushHeight`, so the race is the same:
+[The proving race](README.md#the-proving-race) works it through.
 
 **Requirement.** Withdraws are served in the order they were started, whoever wins the race
 to flush.
 
-**Solution.** `startZcashWithdraw` numbers each withdraw with its place in the queue
-`zcashWithdrawQueue`, a `NumberedSet`, with `insert`, which reads no counter, so two starts
-never contend. The cursor `zcashNextWithdraw` holds the place to serve next.
-`flushZcashWithdraw` is given one withdraw and asserts that it holds exactly that place. The
-flush has no list to choose from, and the order is first in, first out.
+**Status: not addressed in this version.** Serving withdraws in order is outside this version.
+What the winner gains is bounded by the flush's assertions: it cannot pay a withdraw less than
+its amount, pay anyone else, or reserve a superfluous UTXO
+([issue 3](#3-a-withdraw-can-reserve-more-than-it-needs)). What it holds is the choice of who
+is served, when, in which batches and from which UTXOs.
 
-The caller still chooses the UTXOs that pay the head, so winning the race buys that choice
-alone. It is bounded by [issue 3](#3-a-withdraw-can-reserve-more-than-it-needs): no chosen
-UTXO may be superfluous. Whether any choice the flush accepts pays the head at all is
-[issue 9](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough).
+The flush gate mitigates the race for small batches only. A batch of fewer than
+`zcashBatchMin` withdraws passes on time alone, so the winner can flush one at most once per
+`zcashFlushGap` less `zcashFlushTolerance`, and cannot pick pending withdraws off one or two
+at a time in quick succession. A batch of `zcashBatchMin` withdraws or more passes at any
+time, and against such batches the gate does nothing. A withdraw the winner never serves is
+[issue 16](#16-no-promise-of-service).
 
-Only withdraws queue. A deposit, the change of a withdraw and the release of a reservation
+Only withdraws are batched. A deposit, the change of a batch and the release of a reservation
 each write a key that no other operation writes, so they never compete and are written as
 their attestation is recorded. Transparent Zcash has no contracts to call, so a withdraw is
 the only action a user asks the vault's own key to sign.
@@ -84,21 +95,21 @@ anyone can broadcast it, and its attestation releases or spends the reservation.
 A deposit sweep reserves nothing of the vault, and a fee too low for it only lets the sweep
 expire, at the depositor's own cost, so it needs no floor.
 
-**Solution.** The miner fee is the marginal fee times the larger of 2 and the number of
-actions, computed at the flush from the inputs it was given. An action is roughly one input or
-one output, and the count is whichever of the two is larger
-([the formula](README.md#commitments-and-the-miner-fee)). The fee is therefore dynamic: it is
-the fee of the payout the flush builds, taken from that payout, and the withdraw's amount always
-covers it, as [issue 10](#10-a-withdraw-too-small-to-pay-its-miner-fee) sets out. The
+**Solution.** The miner fee of a batch's payout is the marginal fee times the larger of 2 and
+the number of actions, computed at the flush from the inputs it was given and the outputs it
+builds, one per withdraw and the change. An action is roughly one input or one output, and the
+count is whichever of the two is larger
+([the formula](README.md#commitments-and-the-miner-fee)). The fee is therefore the fee of the
+payout the flush builds, and the flush asserts that the batch's miner fee contributions cover
+it, as [issue 10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks) sets out. The
 revisions of ZIP-317 change two of its constants, the marginal fee and the standard input size,
 so both are settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never
 numbers fixed in a circuit.
 
-The caller keeps one influence on the fee: more inputs mean more actions, and the larger fee
-costs the withdrawer, because it comes out of what the destination receives. That cost is
-bounded, as a payout takes at most eight inputs and
-[issue 3](#3-a-withdraw-can-reserve-more-than-it-needs) refuses an input the amount does not
-need.
+The caller keeps one influence on the fee: more inputs mean more actions. The contributions
+bound it, since the flush refuses a payout whose fee they do not cover, and so do the limit of
+eight inputs a payout takes and [issue 3](#3-a-withdraw-can-reserve-more-than-it-needs), which
+refuses an input the batch does not need.
 
 ## 3. A withdraw can reserve more than it needs
 
@@ -106,28 +117,29 @@ need.
 covers the amount. It sets no upper limit. A caller can reserve every UTXO of the vault for a
 small withdraw, and no other withdraw can be served until that one settles.
 
-**Requirement.** A withdraw reserves no more UTXOs than it needs.
+**Requirement.** A batch reserves no more UTXOs than it needs.
 
 **Solution.** The flush refuses a superfluous input: for every chosen UTXO, the sum without
-it must fall below the amount.
+it must fall below the batch's amounts plus its miner fee. Batches that share no UTXO may be
+open together, so a UTXO a batch does not need is left for another batch.
 
-## 4. A withdraw at the head of the queue that is already dead
+## 4. A withdraw already dead when it is flushed
 
-**Problem.** With an ordered queue, the withdraw at the head is the only one that can be
-served. If its expiry height has already passed, serving it reserves UTXOs for a transaction
-that can never be mined, and a withdraw behind it that needs those UTXOs waits for that to be
-attested.
+**Problem.** In 001 each withdraw carries the expiry height its user chose at the start, and a
+flush can serve one whose expiry height has already passed. It then reserves UTXOs for a
+transaction that can never be mined, and a withdraw that needs those UTXOs waits for that
+transaction to be attested.
 
-**Requirement.** A withdraw that can no longer execute holds up the queue for no longer than
-one round of the MPC.
+**Requirement.** A withdraw that can no longer execute holds up others for no longer than one
+round of the MPC.
 
-**Solution.** The flush serves a head whose expiry height has passed as any other, because it
-reads no height ([issue 12](#12-every-attestation-contends-with-the-flush)). The cursor moves
-on at the flush, and the MPC attests a request already expired `unviable` at once
-([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)), which
-returns its UTXOs and refunds the withdraw. The flush closes, with a refund, a head whose
-amount no longer exceeds the fee of the largest payout under the fee settings in force by
-the dust floor (issues 10 and 13): it reserves nothing and the cursor moves on.
+**Status: removed.** A withdraw of this proposal carries no expiry height. It holds no UTXO
+while it is pending, and the vault sets the expiry height of the payout that serves it at the
+flush, from the flush height
+([The height](README.md#the-height)). A batch whose payout has expired before the MPC reads it
+can still be flushed, from a stale flush height: the MPC attests it `unviable` at once and its
+UTXOs return, so the requirement holds, and the cost to its withdraws is
+[issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height).
 
 ## 5. The height does not need the flush
 
@@ -140,8 +152,8 @@ the flush for its sake.
 **Solution.** The height is the counter of `lastSeen`, a `NumberedSet`, as in the ERC20 and
 Tron vaults.
 A request is stamped with `insertWithoutAdvancing` and an attestation raises the counter with
-`raiseTo`, and neither reads the counter in the circuit. The flush exists for the UTXO queue
-alone, and reads no height either
+`raiseTo`, and neither reads the counter in the circuit. The flush exists for the UTXO set
+alone, and reads no value an attestation changes
 ([issue 12](#12-every-attestation-contends-with-the-flush)).
 
 ## 6. The expiry height has no upper bound
@@ -153,16 +165,23 @@ produce, but a change of the network's fee rules could.
 
 **Requirement.** A reservation ends in bounded time.
 
-**Status: open.** For now the contract and the MPC accept any expiry height. A bound needs a
-clock, which is issue 7.
+**Solution.** The vault sets the expiry height of a batch's payout to
+`zcashFlushHeight + zcashExpiryWindow`, where the deployer sets the window in blocks and the
+flush height is an attested height ([The height](README.md#the-height)). A payout therefore
+expires within the window of a height the chain has reached, and its reservation ends one
+round of the MPC after that.
+
+A deposit's expiry height stays the user's choice, up to 499 999 999. A sweep reserves no
+UTXO of the vault, so this requirement does not bind it, and a bound on it is listed under
+[What is still open](README.md#what-is-still-open).
 
 ## 7. The vault has no Zcash clock while it is idle
 
 **Problem.** The vault learns the Zcash height only from attestations. With no attestation
 arriving, the height it holds falls behind the chain. A rule that compares an expiry height
-with the vault's height, such as any bound for issue 6, is therefore late on a quiet vault,
-and an upper bound of the form "the vault's height plus a window" would refuse honest
-withdraws.
+with the vault's height is therefore late on a quiet vault. The flush height is such a rule:
+a payout's expiry height is the flush height plus a window, so on a quiet vault a batch can
+expire before it is signed ([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
 
 **Requirement.** The vault's view of the Zcash height keeps up with the chain closely enough
 for the rules that read it.
@@ -172,8 +191,8 @@ deployer circuit that raises the height.
 
 ## 8. No recovery path for a stuck reservation
 
-**Problem.** If a reserved transaction is never mined and its expiry is far away, 001 gives
-the deployer no way to free its UTXOs.
+**Problem.** If a reserved transaction is never mined and its expiry is not yet reached, 001
+gives the deployer no way to free its UTXOs.
 
 **Requirement.** The deployer can free a reservation whose transaction will not be mined.
 
@@ -182,45 +201,59 @@ the deployer no way to free its UTXOs.
 reserved UTXOs back to the vault. It needs the MPC to attest the original request `unviable`
 once one of its inputs is spent by another transaction, as
 [What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc) states.
+The expiry window ([issue 6](#6-the-expiry-height-has-no-upper-bound)) bounds how long such a
+reservation lasts, and the replacement would end it sooner.
 
-## 9. No choice of UTXOs pays the head though the vault holds enough
+## 9. No choice of UTXOs serves a withdraw though the vault holds enough
 
-**Problem.** The vault can hold enough ZEC for the withdraw at the head and still be unable to
-serve it, because no choice of its UTXOs passes the flush. Two rules cause it:
+**Problem.** The vault can hold enough ZEC for a pending withdraw and still be unable to serve
+it, because no choice of its UTXOs passes the flush. Two rules cause it:
 
 - A transaction takes a limited number of inputs, so when the vault's ZEC is split over many
   small UTXOs, no allowed number of them covers the amount.
 - The flush refuses a superfluous input
   ([issue 3](#3-a-withdraw-can-reserve-more-than-it-needs)) and change below the dust floor
   ([issue 13](#13-an-output-too-small-for-nodes-to-relay)). With
-  UTXOs of 5, 3 and 2 ZEC, a head of 5 ZEC less 10 zatoshis and a floor of 54 zatoshis, the
-  vault holds 10 ZEC and no choice passes: 5 alone and 3 with 2 each leave 10 zatoshis of
-  change, and every other choice holds a superfluous input.
+  UTXOs of 5, 3 and 2 ZEC, a withdraw flushed alone whose amount and miner fee come to 5 ZEC
+  less 10 zatoshis, and a floor of 54 zatoshis, the vault holds 10 ZEC and no choice passes:
+  5 alone and 3 with 2 each leave 10 zatoshis of change, and every other choice holds a
+  superfluous input.
 
-In an ordered queue every later withdraw then waits.
+A flusher may serve the withdraw in a batch with others whose amounts take up the change, or
+leave it pending and serve other withdraws, so it holds up no other withdraw. When no such
+batch exists, it waits.
 
-**Requirement.** The withdraw at the head can be served whenever the vault holds its amount.
+**Requirement.** A pending withdraw can be served whenever the vault holds its amount.
 
 **Status: open.** This makes consolidation, question Q7 of 001, a need and not an
-optimisation.
+optimisation. This version has no consolidation circuit, and
+[Consolidation](README.md#consolidation) sets out the challenges of one.
 
-## 10. A withdraw too small to pay its miner fee
+## 10. A miner fee that grows with the inputs the flusher picks
 
-**Problem.** The miner fee of a payout grows with the number of inputs the flush is given, and
-this proposal's solution to [issue 2](#2-a-reserved-transaction-that-can-never-be-mined) takes
-that fee from the payout. A withdraw whose amount does not exceed that fee can never pass the
-flush. At the head of an ordered queue it stops every withdraw behind it until its expiry
-height, which can be far away, at the price of one withdraw fee.
+**Problem.** The miner fee of a payout grows with the number of inputs the flush is given
+([issue 2](#2-a-reserved-transaction-that-can-never-be-mined)), and those inputs are chosen by
+the flusher, after every withdraw of the batch has started. Whoever pays the fee must be able
+to pay it whichever UTXOs the flusher picks. Taken from a withdraw's amount, it would leave a
+withdraw whose amount does not exceed it unable to pass any flush. Paid by the vault from its
+own holdings, it would bring the ZEC the vault holds below the vault coins in circulation.
 
-**Requirement.** The flush can pay the miner fee of every withdraw it must serve, whichever
-UTXOs it is given.
+**Requirement.** The flush can pay the miner fee of every batch it builds, whichever UTXOs it
+is given, from what the batch's withdraws paid.
 
-**Solution.** `startZcashWithdraw` requires the amount to exceed the conventional fee of the
-largest payout a flush can build, `zcashConventionalFee(8, 2)`: the most inputs a transaction
-takes, the destination and the change. The limit does not depend on the inputs a flusher
-picks. The deployer can raise the fee settings after a withdraw starts, so the flush closes,
-with a refund, a head whose amount no longer exceeds that fee under the settings in force.
-[Issue 13](#13-an-output-too-small-for-nodes-to-relay) raises both limits by the dust floor.
+**Solution.** `startZcashWithdraw` takes a flat contribution to the batch's miner fee,
+`zcashMinerFeeContribution`, set by the deployer, beside the vault fee, and records it on the
+withdraw. The flush asserts that the contributions of the batch cover the
+[ZIP-317](https://zips.z.cash/zip-0317) fee of the payout it builds, and whatever they hold
+beyond the fee stays in the change. The destination receives the amount whole, so no amount
+is too small for its fee: the floor on an amount is the dust floor alone
+([issue 13](#13-an-output-too-small-for-nodes-to-relay)). The contributions cap the inputs a
+batch can take, as [Off-chain coin selection](README.md#off-chain-coin-selection) works out.
+
+The deployer can raise the fee settings after a withdraw starts. A withdraw whose recorded
+contribution no longer pays its share is then served only in a batch whose other contributions
+make up the difference, and otherwise stays pending
+([issue 16](#16-no-promise-of-service)).
 
 ## 11. Smaller corrections to 001
 
@@ -246,20 +279,27 @@ with a refund, a head whose amount no longer exceeds that fee under the settings
 
 ## 12. Every attestation contends with the flush
 
-**Problem.** A flush that closed a head whose expiry height had passed would compare that
-height with the counter of `lastSeen`, and so read it. A transaction fails when a value it
-read changed before it landed, and every attestation raises the counter with `raiseTo`, those
-of deposits included. A flush would then fail whenever an attestation landed between its
-proof and its landing, and a steady stream of attestations could starve the flush, so that no
-withdraw is served while the vault is busy.
+**Problem.** The flush sets the expiry height of the payout it builds, and so needs a Zcash
+height. A flush that read the counter of `lastSeen` for it would contend with every
+attestation. A transaction fails when a value it read changed before it landed, and every
+attestation raises the counter with `raiseTo`, those of deposits included. A flush would then
+fail whenever an attestation landed between its proof and its landing, and a steady stream of
+attestations could starve the flush, so that no withdraw is served while the vault is busy.
 
 **Requirement.** No attestation contends with the flush.
 
-**Solution.** The flush reads no height. A head whose expiry height has passed is served,
-its payout is signed and cannot be mined, the MPC attests it `unviable`, and its UTXOs return
-to `zcashAvailableUtxos` (issue 4). The cost is one wasted round for an expired withdraw.
-Queueing attestations behind the flush would also end the contention, but would make every
-attestation wait for a flush.
+**Solution.** The flush reads no value an attestation changes. It takes its height from
+`zcashFlushHeight`, which only `flushZcashWithdraw` writes, and raises that to the height
+recorded in `zcashAttestedHeights` under a request id the flusher names. `recordAttestation`
+writes each entry of that map once and never changes it
+([The height](README.md#the-height)). The cost is a flush height that lags the chain on a
+quiet vault ([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)). Queueing
+attestations behind the flush would also end the contention, but would make every attestation
+wait for a flush.
+
+Two flushes still contend with each other, since each writes `zcashLastFlushTime` and
+`zcashFlushHeight`: that is the race of
+[issue 1](#1-the-winner-of-the-race-to-flush-chooses-who-is-served).
 
 ## 13. An output too small for nodes to relay
 
@@ -275,10 +315,10 @@ and refuses a transaction with an output below it with the reason `dust` in
 For a P2PKH output its comment works the floor out as 54 zatoshis. Whether other Zcash nodes,
 Zebra among them, apply the same floor was not established.
 
-A payout has two outputs, and nothing in issues 2, 3 and 10 keeps either from being dust. A
-destination output of the amount less the miner fee can be a few zatoshis, and so can the
-change. Either makes the payout one that is never relayed, so its UTXOs stay reserved until
-its expiry height, against the requirement of
+A payout has one output per withdraw of its batch and the change, and nothing in issues 2, 3
+and 10 keeps any of them from being dust. A withdraw's amount can be a few zatoshis, and so
+can the change. Either makes the payout one that is never relayed, so its UTXOs stay reserved
+until its expiry height, against the requirement of
 [issue 2](#2-a-reserved-transaction-that-can-never-be-mined). A sweep whose one output is
 dust is never relayed either, and its deposit can only expire.
 
@@ -290,60 +330,57 @@ node's policy and not a consensus rule, and zcashd
 
 - `startZcashDeposit` requires the amount to be at least the floor, so the sweep's output and
   the vault's new UTXO are never dust.
-- `startZcashWithdraw` requires the amount to exceed the fee of the largest payout,
-  `zcashConventionalFee(8, 2)`, by at least the floor, so the destination output is never
-  dust whichever UTXOs the flush is given. The flush makes the same check again under the
-  settings in force, and closes with a refund a head that fails it, as issue 10 does.
-- The flush refuses a choice of UTXOs whose change is above zero and below the floor. The
-  caller picks another set. Folding such change into the miner fee would also give a payout
-  that relays, but the vault would lose those zatoshis each time and its ZEC would fall below
-  the vault coins in circulation.
+- `startZcashWithdraw` requires the amount to be at least the floor. The destination receives
+  the amount whole ([issue 10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks)),
+  so its output is never dust whichever UTXOs the flush is given.
+- The flush refuses a choice of UTXOs whose change is above zero and below the floor, before
+  anything is reserved. The flusher picks other UTXOs or another set of withdraws. Folding
+  such change into the miner fee would also give a payout that relays, but the vault would
+  lose those zatoshis each time and its ZEC would fall below the vault coins in circulation.
 
-The cost is that the head can wait although the vault holds enough, for as long as every
-choice that covers it holds a superfluous input or leaves change below the floor. With UTXOs
-of 5, 3 and 2 ZEC and a head of 5 ZEC less 10 zatoshis, no choice passes the flush, and a
-new UTXO ends the wait only when it makes a choice whose change is zero or at least the floor.
-This is a case of
-[issue 9](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough).
+The cost is that a withdraw can wait although the vault holds enough, for as long as every
+choice that covers it holds a superfluous input or leaves change below the floor, and no other
+pending withdraw can join its batch to take up that change. This is a case of
+[issue 9](#9-no-choice-of-utxos-serves-a-withdraw-though-the-vault-holds-enough).
 
 ## 14. An unfinished withdraw blocks an identical one
 
-**Problem.** A withdraw's request id is computed from its payout, and the payout is fixed by
-the UTXOs the flush chooses, the destination, the amount and the expiry height. Two withdraws
-with the same destination, amount and expiry height, flushed with the same UTXOs, therefore
-have the same payout and the same request id. While the stamp stays until
-`completeZcashWithdraw`, they can block the queue:
+**Problem.** A batch's request id is computed from its payout, and the payout is fixed by the
+UTXOs the flush chooses, the destinations and amounts of its withdraws in their order, and the
+expiry height, which is the flush height plus the window. Two batches with the same
+destinations and amounts, flushed with the same UTXOs from the same flush height, therefore
+have the same payout and the same request id. Were the stamp to stay until the batch's
+withdraws were completed, the second could never be flushed:
 
-1. Withdraw A reaches the head of the queue. The flush reserves the vault's UTXO `(t1, 0)`
-   for its payout and stamps the payout's request id `r` in `lastSeen`.
-2. A's payout is never mined: its expiry height passes. The MPC attests it `unviable`, and
+1. A batch serves withdraw A. The flush reserves the vault's UTXO `(t1, 0)` for its payout
+   and stamps the payout's request id `r` in `lastSeen`.
+2. The payout is never mined: its expiry height passes. The MPC attests it `unviable`, and
    `recordAttestation` returns `(t1, 0)` to `zcashAvailableUtxos`.
-3. A's owner never calls `completeZcashWithdraw`. Nothing obliges them to, so `r` stays in
-   `lastSeen`.
-4. Withdraw B, with A's destination, amount and expiry height, reaches the head, and
-   `(t1, 0)` is the only choice of UTXOs the flush accepts for it. Its payout is A's payout,
-   its request id is `r`, and every flush of it fails with `Request already open`.
-5. Only a flush moves the cursor past the head, so every withdraw behind B waits for as long
-   as A stays open.
+3. A's owner never calls `completeZcashWithdraw`. Nothing obliges them to, so `r` would stay
+   in `lastSeen`.
+4. Withdraw B, with A's destination and amount, is flushed alone with `(t1, 0)` before the
+   flush height moves. Its payout is A's payout, its request id is `r`, and the flush fails
+   with `Request already open`.
 
-**Requirement.** A withdraw's recorded verdict frees its request id, whether or not its owner
-completes it.
+**Requirement.** A batch's recorded verdict frees its request id, whether or not the owners of
+its withdraws complete them.
 
-**Solution.** `recordAttestation` removes a withdraw's stamp from `lastSeen` in the
-transaction that records its verdict, on both verdicts, a stale attestation counting as
-`unviable`. The id can open again only in one case, and that case is safe:
+**Solution.** `recordAttestation` removes a batch's stamp from `lastSeen` in the transaction
+that records its verdict, on both verdicts, a stale attestation counting as `unviable`. The id
+can open again only in one case, and that case is safe:
 
 - On `executed` the reserved UTXOs are spent and leave the vault's UTXO set, so no flush can
   build the same payout again.
-- On `unviable` the same UTXOs return, and B can be flushed under `r`. The record that
-  removed A's stamp raised the height to A's attested height in the same transaction, so B's
-  stamp is at or above it. A's attestation submitted again for B is stale and records B as
-  `unviable`: B's UTXOs return, B is re-minted at its complete, and nothing is paid twice.
-  B's payout is A's transaction, which that verdict already closed.
+- On `unviable` the same UTXOs return, and B's batch can be flushed under `r`. The record that
+  removed the stamp of A's batch raised the height to its attested height in the same
+  transaction, so the stamp of B's batch is at or above it. That attestation submitted again
+  for B's batch is stale and records it `unviable`: its UTXOs return, B's owner has the amount
+  and the contribution back at the complete, and nothing is paid twice. B's payout is the
+  transaction of A's batch, which that verdict already closed.
 
-`completeZcashWithdraw` must not remove the stamp as well as the record. Once B is flushed,
-`r` in `lastSeen` is B's stamp: A's complete would remove it, and B's attestation would then
-fail with `Request not sent` and leave its UTXOs reserved for good.
+`completeZcashWithdraw` must not remove the stamp. Once B's batch is flushed, `r` in
+`lastSeen` is its stamp: A's complete would remove it, and the attestation of B's batch would
+then fail with `Request not sent` and leave its UTXOs reserved for good.
 
 A deposit keeps its stamp until `completeZcashDeposit`. The stamp is the deposit's only guard
 against the same request being started again over a recorded verdict: removed at the record,
@@ -384,6 +421,63 @@ The ERC20 vault rests on the same rule
 ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), and it leaves
 whole the check that every attestation passes against its request's stamp. No circuit
 changes.
+
+## 16. No promise of service
+
+**Problem.** `flushZcashWithdraw` serves whichever pending withdraws its caller names, and
+nothing obliges anyone to name a given one. A withdraw that no flusher serves stays pending
+for as long as that lasts, and the winner of the race of
+[issue 1](#1-the-winner-of-the-race-to-flush-chooses-who-is-served) can leave a withdraw out
+of every batch it lands. The owner has burnt the vault coin at the start, and no circuit
+cancels a pending withdraw, so its value is held in the input buffer until a batch serves it.
+
+**Requirement.** Every pending withdraw is served in bounded time, or its owner can have its
+value back.
+
+**Status: not addressed in this version.** The owner may flush the withdraw alone, which
+passes the gate on time once `zcashFlushGap` has passed since `zcashLastFlushTime`. Every
+flush writes `zcashLastFlushTime` whichever way it passed the gate, so a flusher landing full
+batches more often than the gap keeps the owner's lone flush from passing on time, and the
+owner's flush is subject to the race as any other. The README lists this under
+[Known limitations](README.md#known-limitations).
+
+## 17. A batch dead on arrival from a stale flush height
+
+**Problem.** A batch's payout expires at `zcashFlushHeight + zcashExpiryWindow`, and the flush
+height rises only to the height of an attestation the vault has recorded
+([The height](README.md#the-height)). On a quiet vault no recent attestation exists to name,
+the flush height falls behind the chain
+([issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle)), and a batch flushed from it can
+have expired before the MPC reads it. The MPC attests it `unviable` at once, its UTXOs return
+to `zcashAvailableUtxos`, and each of its owners has the amount and the contribution back and
+must start the withdraw again. The flush cannot see this coming, because it knows no height
+fresher than the attestations recorded. A flusher may also name no attestation, or an old
+one, and so flush a batch dead on arrival whenever the height the vault holds is stale.
+
+**Requirement.** Every batch the vault flushes can be mined.
+
+**Status: not addressed in this version.** A good operator keeps activity going on a quiet
+vault, so that a recent attestation is always there to name, and names the most recent one at
+every flush. A longer window survives a quieter vault and holds the UTXOs of a payout that is
+never mined for longer, as [The height](README.md#the-height) works through. Each dead batch
+costs its owners the vault fee
+([issue 18](#18-the-vault-fee-kept-on-an-unviable-batch)). The README lists this under
+[Known limitations](README.md#known-limitations).
+
+## 18. The vault fee kept on an unviable batch
+
+**Problem.** `startZcashWithdraw` mints the vault fee `zcashWithdrawFee` to the fee recipient
+when the withdraw starts. When its batch is unviable, `completeZcashWithdraw` mints the amount
+and the miner fee contribution back to the owner and keeps the vault fee. A batch can be
+unviable through no act of its owners, dead on arrival from a stale flush height
+([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)) among the causes, and each
+owner who starts the withdraw again pays the vault fee again.
+
+**Requirement.** A withdraw whose batch is unviable costs its owner no vault fee.
+
+**Status: not addressed in this version.** The fee recipient holds the fee from the start, so
+the complete has nothing to return it from. The README lists this under
+[Known limitations](README.md#known-limitations).
 
 ## Rejected: a single queue for every UTXO operation
 
