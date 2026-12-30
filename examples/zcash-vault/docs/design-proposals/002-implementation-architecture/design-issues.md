@@ -18,7 +18,8 @@ the requirement stands and the solution is still to be chosen.
 | 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | open |
 | 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | open |
 | 9 | [Funds split over too many UTXOs block the queue](#9-funds-split-over-too-many-utxos-block-the-queue) | open |
-| 10 | [Smaller corrections to 001](#10-smaller-corrections-to-001) | design |
+| 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | design |
+| 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | design |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -54,10 +55,14 @@ transaction is then never mined, and its UTXOs stay reserved until its expiry he
 A transaction that can be mined does not have this problem. Its signature is public, so
 anyone can broadcast it, and its attestation releases or spends the reservation.
 
-**Requirement.** Every transaction the vault asks the MPC to sign can be mined.
+**Requirement.** Every transaction that reserves UTXOs of the vault can be mined.
+
+A deposit sweep reserves nothing of the vault, and a fee too low for it only lets the sweep
+expire, at the depositor's own cost, so it needs no floor.
 
 **Solution.** The flush computes the minimum fee of ZIP-317 for the number of inputs it was
-given and takes that fee from the payout. The withdraw's amount must cover it. The revisions of
+given and takes that fee from the payout. The withdraw's amount always covers it, as issue 10
+sets out. The revisions of
 ZIP-317 change two of its constants, the marginal fee and the standard input size, so both are
 settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never numbers
 fixed in a circuit.
@@ -83,7 +88,10 @@ that can never be mined, and everything behind it waits for that to be attested.
 anything.
 
 **Solution.** The flush closes, with a refund, a head whose expiry height is at or below the
-highest Zcash height the vault has seen. It reserves nothing and the cursor moves on.
+highest Zcash height the vault has seen, which assumes that a circuit can read the counter of
+`lastSeen`. It closes the same way a head whose amount no longer exceeds the fee of the
+largest payout under the fee settings in force (issue 10). It reserves nothing and the cursor
+moves on.
 
 ## 5. The height does not need the flush
 
@@ -96,8 +104,10 @@ the flush for its sake.
 **Solution.** The height is the counter of `lastSeen`, a `NumberedSet`, as in the ERC20 and
 Tron vaults.
 A request is stamped with `insertWithoutAdvancing` and an attestation raises the counter with
-`raiseTo`, and neither reads the counter in the circuit. The flush then exists for the UTXO
-queue alone.
+`raiseTo`, and neither reads the counter in the circuit. The flush exists for the UTXO queue
+alone. It reads the counter to close an expired head (issue 4), so a flush fails and is
+proven again when an attestation that raises the height lands between its proof and its
+landing.
 
 ## 6. The expiry height has no upper bound
 
@@ -148,7 +158,23 @@ its UTXOs covers the amount. In an ordered queue every later withdraw then waits
 **Status: open.** This makes consolidation, question Q7 of 001, a need and not an
 optimisation.
 
-## 10. Smaller corrections to 001
+## 10. A withdraw too small to pay its miner fee
+
+**Problem.** The miner fee of a payout grows with the number of inputs the flush is given. A
+withdraw whose amount does not exceed that fee can never pass the flush. At the head of an
+ordered queue it stops every withdraw behind it until its expiry height, which can be far
+away, at the price of one withdraw fee.
+
+**Requirement.** The flush can pay the miner fee of every withdraw it must serve, whichever
+UTXOs it is given.
+
+**Solution.** `startZcashWithdraw` requires the amount to exceed the conventional fee of the
+largest payout a flush can build, `zcashConventionalFee(8, 2)`: the most inputs a transaction
+takes, the destination and the change. The limit does not depend on the inputs a flusher
+picks. The deployer can raise the fee settings after a withdraw starts, so the flush closes,
+with a refund, a head whose amount no longer exceeds that fee under the settings in force.
+
+## 11. Smaller corrections to 001
 
 - **The ownership commitment has two argument orders.** The deposit computes
   `H(sk, "vault:request:", requestId)` and the withdraw `H(sk, inIndex, "vault:request:")`.

@@ -48,9 +48,10 @@ Seven actors take part.
   counter `cnt`. The secret key never leaves the user's machine: circuits read it through the
   witness `callerSecretKey`.
 - **Vault dApp/Relayer.** Anyone running the vault's off-chain code. It flushes the withdraw
-  queue, picks up the MPC's signatures and attestations, broadcasts the signed transactions to
-  Zcash and records each attestation on the vault. It is trusted with nothing: every value it
-  passes is checked in a circuit.
+  queue, which means it calls the circuit that pays the oldest open withdraw from UTXOs of the
+  vault. It picks up the MPC's signatures and attestations, broadcasts the signed transactions
+  to Zcash and records each attestation on the vault. It is trusted with nothing: every value
+  it passes is checked in a circuit.
 - **Zcash Vault Contract**, **Sig Network Signer Contract** and **Sig Network Responder
   Contract**, all three on Midnight. The vault holds the ledger fields and the six circuits of
   this proposal. The signer receives the vault's notification that a request awaits a
@@ -102,12 +103,18 @@ MPC's attestation signs a hash of the `txid`, and the vault records a UTXO only 
 
 ## The height
 
-Every request ends with exactly one verdict from the MPC, and the expiry height is what makes
-that possible.
+Every request ends with exactly one verdict, and the expiry height is what makes that
+possible. The MPC attests one of two:
 
 - **`executed`**: mined in a block at or below its expiry height, with enough confirmations.
 - **`unviable`**: the expiry height has passed, with enough confirmations, and it was not
   mined. Nothing was spent.
+
+The Signet verdicts include a third, `failed`, which
+[001](../001-unshielded-zcash/README.md#change-3-smaller-changes) finds a transparent Zcash
+transaction never receives. The vault itself records `unviable` in two cases:
+for an attestation too old to be about the request, and for a withdraw it closes before
+sending it, both below.
 
 The user chooses the expiry height when a deposit or a withdraw starts. Any height above zero
 and up to 499 999 999 is accepted: zero would mean the transaction never expires
@@ -125,17 +132,20 @@ height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20 vau
 - `recordAttestation` records an attestation at or below the request's stamp as `unviable`, as
   it cannot be about this request, and raises the height with `raiseTo`.
 - `insertWithoutAdvancing` and `raiseTo` change the counter without reading it, so two
-  requests or two attestations never contend for it. The one circuit that reads the counter
-  is the flush, to close a withdraw whose expiry the vault has seen pass. The flush runs one
-  at a time anyway, and it is assumed that a circuit can read the counter: the
-  [contention page](../../../../erc20-vault/docs/contention-handling.md) names its read only
+  requests or two attestations never contend for it.
+- The one circuit that reads the counter is the flush, to close a withdraw whose expiry the
+  vault has seen pass. A transaction fails when a value it read changed before it landed
+  ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), so a flush
+  fails and is proven again whenever an attestation that raises the height lands between its
+  proof and its landing.
+- It is assumed that a circuit can read the counter: the contention page names its read only
   as an off-chain call.
 
 ## The deposit
 
-A deposit takes three transactions on Midnight and has no flush. Nothing in it competes for
-the vault's UTXOs: the deposit spends the user's own UTXOs, and the one it creates for the
-vault has an outpoint no other operation writes.
+A deposit takes three transactions on Midnight, and none of them waits in the withdraw queue.
+Nothing in it competes for the vault's UTXOs: the deposit spends the user's own UTXOs, and the
+one it creates for the vault has an outpoint no other operation writes.
 
 ![Deposit flow](deposit.drawio.png)
 
@@ -144,9 +154,12 @@ As illustrated, the flow comprises 7 steps:
 - **1.** pay ZEC to a fresh deposit address
   - The user's wallet takes the next value of its deposit counter `cnt` and computes the
     deposit address the MPC will derive for it. The counter is private: it lives in the
-    wallet, which reuses a value only to retry a deposit that failed.
-  - The user pays any number of UTXOs to that address from their Zcash wallet, and notes each
-    one's outpoint and value.
+    wallet, which reuses a value only to retry a deposit that failed or to sweep what an
+    earlier deposit left at the address.
+  - The user pays ZEC to that address from their Zcash wallet, in one or more UTXOs, and notes
+    each one's outpoint and value.
+  - A sweep takes at most 8 UTXOs. An address that holds more is emptied by further deposits
+    started with the same counter, each naming the UTXOs it sweeps, and each its own request.
 - **2.** startZcashDeposit(...) builds the sweep, stamps the request and notifies the MPC
   - [startZcashDeposit](#startzcashdeposit) computes the path from the user's secret key, the
     vault and `cnt`, and builds the **sweep**: every named UTXO of the deposit address in, one
@@ -194,23 +207,27 @@ As illustrated, the flow comprises 7 steps:
   - The user picks a random 32-byte `inIndex` and a fresh transparent address of their own
     wallet as the destination, and surrenders a vault ZEC coin worth the amount plus the
     vault's withdraw fee.
+  - The amount must exceed the [ZIP-317](https://zips.z.cash/zip-0317) miner fee of the
+    largest payout a flush can build, 8 inputs and two outputs, so every flush of it can pay
+    its fee whichever UTXOs are chosen.
   - [startZcashWithdraw](#startzcashwithdraw) burns the coin, mints the withdraw fee to the
     fee recipient, records the destination, amount and expiry height under `inIndex` in
     `zcashWithdrawRequests` with the ownership commitment, and takes the next place in
     `zcashWithdrawQueue`.
-- **2.** flushZcashWithdraw(...) serves the head of the queue, closing it when expired and reserving its UTXOs otherwise
+- **2.** flushZcashWithdraw(...) serves the head of the queue, closing it when it can no longer be paid and reserving its UTXOs otherwise
   - Anyone may call [flushZcashWithdraw](#flushzcashwithdraw) with the `inIndex` at the head
     and a choice of available UTXOs. It refuses any withdraw but the one at the place the
     cursor `zcashNextWithdraw` names, and moves the cursor on.
-  - **Expired.** When the withdraw's expiry height is at or below the height in `lastSeen`,
-    the payout could never be mined. The flush records the withdraw as `unviable`, reserves
-    nothing and sends nothing, and the flow goes to step 7.
+  - **Closed.** When the withdraw's expiry height is at or below the height in `lastSeen`, the
+    payout could never be mined. When its amount no longer exceeds the miner fee of the
+    largest payout under the fee settings in force, a payout might not cover its fee. In
+    either case the flush records the withdraw as `unviable`, reserves nothing and sends
+    nothing, and the flow goes to step 7.
   - **Served.** Otherwise it checks the chosen UTXOs: each is available, together they cover
-    the amount, none is superfluous, and the amount covers the
-    [ZIP-317](https://zips.z.cash/zip-0317) miner fee for that many inputs. It moves them
-    from `zcashAvailableUtxos` to `zcashReservedUtxos` and builds the **payout**: the amount
-    less the miner fee to the destination at output 0, the change to the vault's own address
-    at output 1.
+    the amount and none is superfluous. It moves them from `zcashAvailableUtxos` to
+    `zcashReservedUtxos` and builds the **payout**: the amount less the ZIP-317 miner fee for
+    that many inputs to the destination at output 0, the change to the vault's own address at
+    output 1.
   - It computes the request id, stamps it in `lastSeen`, records it on the withdraw and
     notifies the MPC through the signer.
 - **3.** the MPC signs the payout with the vault's key
@@ -221,8 +238,9 @@ As illustrated, the flow comprises 7 steps:
 - **5.** the MPC attests the payout's verdict
   - As for the deposit: the verdict, its block height and a hash of the `txid`.
 - **6.** recordAttestation(...) releases the reservation and records the change
-  - [recordAttestation](#recordattestation) verifies and records the verdict as for the
-    deposit, finds the withdraw through its reservation, and removes the reservation.
+  - [recordAttestation](#recordattestation) verifies the MPC's signature with
+    `mpcResponseKey`, finds the withdraw through its reservation, records the verdict on it
+    (`unviable` when the attestation is stale), removes the reservation and raises the height.
   - On `executed` the reserved UTXOs are spent, and the change `(txid, 1)` goes into
     `zcashAvailableUtxos`. On `unviable` nothing was spent, and the reserved UTXOs go back to
     `zcashAvailableUtxos`.
@@ -262,16 +280,20 @@ The diagram below has two users race. The vault holds two UTXOs, `u1` of 4 ZEC a
 As illustrated, the flow comprises 6 steps:
 
 - **1.** Alice's startZcashWithdraw(...) takes place 0 in the queue
+  - [startZcashWithdraw](#startzcashwithdraw) numbers Alice's withdraw with place 0.
   - Both starts land in the same block, in either order, and neither reads the queue's
     counter, so neither fails. Alice's landed first.
   - Available: `u1` 4, `u2` 1. Reserved: none.
 - **2.** Bob's startZcashWithdraw(...) takes place 1 in the queue
+  - [startZcashWithdraw](#startzcashwithdraw) numbers Bob's withdraw with place 1.
   - Available: `u1` 4, `u2` 1. Reserved: none.
 - **3.** a flushZcashWithdraw(...) of Bob's withdraw is refused while the cursor names place 0
   - [flushZcashWithdraw](#flushzcashwithdraw) serves only the place the cursor names, so no
     caller can serve Bob before Alice.
   - Available: `u1` 4, `u2` 1. Reserved: none.
 - **4.** flushZcashWithdraw(...) serves Alice with `u1` and moves the cursor to place 1
+  - [flushZcashWithdraw](#flushzcashwithdraw) is given Alice's withdraw, which holds the
+    place the cursor names.
   - `u2` alone does not cover 3 ZEC, and `u1` with `u2` holds a superfluous input, so `u1`
     alone is the one choice the flush accepts. Alice's payout leaves 1 ZEC of change.
   - Available: `u2` 1. Reserved: Alice's request, `u1` 4.
@@ -284,6 +306,8 @@ As illustrated, the flow comprises 6 steps:
     `cA` at output 1 of Alice's payout. It does not wait on the queue.
   - Available: `u2` 1, `cA` 1. Reserved: none.
 - **6.** flushZcashWithdraw(...) serves Bob with `u2` and Alice's change
+  - [flushZcashWithdraw](#flushzcashwithdraw) is given Bob's withdraw, now at the place the
+    cursor names.
   - Together they cover 2 ZEC exactly and neither is superfluous.
   - Available: none. Reserved: Bob's request, `u2` 1 and `cA` 1.
 
@@ -392,7 +416,7 @@ of a signed P2PKH input, the size the fee must cover before the signatures exist
 
 ```compact
 export circuit startZcashDeposit(
-  utxos: Vector<8, Maybe<ZcashUtxo>>,  // every UTXO of the deposit address
+  utxos: Vector<8, Maybe<ZcashUtxo>>,  // the UTXOs of the deposit address this sweep takes
   amount: Uint<64>,
   expiryHeight: Uint<32>,
   cnt: Uint<64>                        // private
@@ -496,7 +520,8 @@ export circuit startZcashWithdraw(
   coin: ShieldedCoinInfo
 ): [] {
   assert(destPkh != 0, "Destination cannot be zero");
-  assert(amount > 0, "Amount must be positive");
+  // The fee of the largest payout a flush can build: 8 inputs, the destination and the change.
+  assert(amount > zcashConventionalFee(8, 2), "The amount does not cover the largest miner fee");
   assert(expiryHeight > 0 && expiryHeight <= 499999999, "Expiry height out of range");
   assert(!zcashWithdrawQueue.member(inIndex), "Index already in use");
 
@@ -528,7 +553,10 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   const withdraw = zcashWithdrawRequests.lookup(inIndex);
 
   // Assumed: a circuit can read the lastSeen counter (the contention page names only an off-chain read).
-  if (withdraw.expiryHeight <= lastSeen.read()) {
+  const expired = withdraw.expiryHeight <= lastSeen.read();
+  // The fee settings may have risen since the start, so its check is made again here.
+  const tooSmall = withdraw.amount <= zcashConventionalFee(8, 2);
+  if (expired || tooSmall) {
     zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest { ...withdraw, verdict: some(OutputKind.unviable) });
     return;
   }
@@ -548,8 +576,7 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   }
 
   const change = sum - withdraw.amount;
-  const minerFee = zcashConventionalFee(countOf(utxos), change > 0 ? 2 : 1);
-  assert(withdraw.amount > minerFee, "The amount does not cover the miner fee");
+  const minerFee = zcashConventionalFee(countOf(utxos), change > 0 ? 2 : 1);  // below the amount, as tooSmall is false
   const payout = zcashTransparentTx(
     utxos,
     [
@@ -586,7 +613,7 @@ export circuit completeZcashWithdraw(
   if (withdraw.requestId.is_some) {
     lastSeen.remove(withdraw.requestId.value);
   }
-  // 001 finds that a transparent Zcash transaction is never attested failed, so unviable is the one refund.
+  // Of the three verdicts only executed paid the destination.
   if (withdraw.verdict.value != OutputKind.executed) {
     mintShieldedToken(zcashVaultTokenDomainSeparator(), withdraw.amount, mintNonce, left(ownPublicKey()));
   }
