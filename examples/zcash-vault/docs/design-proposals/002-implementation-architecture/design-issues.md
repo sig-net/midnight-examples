@@ -9,7 +9,7 @@ the requirement stands and the solution is still to be chosen.
 
 | # | Issue | Summary | Status |
 |---|---|---|---|
-| 1 | [The flush serves requests in any order](#1-the-flush-serves-requests-in-any-order) | The flush's caller picks which withdraw is served and which UTXOs it gets. | design |
+| 1 | [The winner of the race to flush chooses who is served](#1-the-winner-of-the-race-to-flush-chooses-who-is-served) | Whoever lands a flush can keep landing them, and in 001 picks which withdraws are served. | design |
 | 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | Many small inputs push a fee fixed at the start below the relay minimum. | design |
 | 3 | [A withdraw can reserve more than it needs](#3-a-withdraw-can-reserve-more-than-it-needs) | The flush sets no upper limit, so a small withdraw can reserve every UTXO. | design |
 | 4 | [A withdraw at the head of the queue that is already dead](#4-a-withdraw-at-the-head-of-the-queue-that-is-already-dead) | An expired head reserves UTXOs for a payout that can never be mined. | design |
@@ -21,24 +21,33 @@ the requirement stands and the solution is still to be chosen.
 | 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | An amount that does not exceed its payout's fee never passes the flush and stops the queue. | design |
 | 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
 | 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
+| 13 | [An output too small for nodes to relay](#13-an-output-too-small-for-nodes-to-relay) | Nodes refuse a transaction with a dust output, so a payout with one stays reserved until its expiry. | design |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
 
-## 1. The flush serves requests in any order
+## 1. The winner of the race to flush chooses who is served
 
-**Problem.** In 001 the caller of `flushQueue` passes the list of requests to flush. The
-caller therefore decides which withdraw is served first, and which UTXOs each one gets. A
-withdraw started later can be served before an earlier one, and an earlier one can be left
-waiting for as long as callers choose.
+**Problem.** In 001 anyone may call `flushQueue`, and its caller passes the list of requests
+to flush. A flush is proved against the ledger state it reads, and it fails when another flush
+changes that state before it lands. Whoever lands a flush therefore knows the next state
+first, can prove the next flush before anyone else, and so can keep landing flushes. With the
+list in the caller's hands, winning that proving race means choosing which withdraws are
+served and in which order: a withdraw started later can be served before an earlier one.
 
-**Requirement.** Withdraws are served in the order they were started.
+**Requirement.** Withdraws are served in the order they were started, whoever wins the race
+to flush.
 
 **Solution.** `startZcashWithdraw` numbers each withdraw with its place in the queue
 `zcashWithdrawQueue`, a `NumberedSet`, with `insert`, which reads no counter, so two starts
 never contend. The cursor `zcashNextWithdraw` holds the place to serve next.
 `flushZcashWithdraw` is given one withdraw and asserts that it holds exactly that place. The
 flush has no list to choose from, and the order is first in, first out.
+
+The caller still chooses the UTXOs that pay the head, so winning the race buys that choice
+alone. It is bounded by [issue 3](#3-a-withdraw-can-reserve-more-than-it-needs): no chosen
+UTXO may be superfluous. Whether any choice covers the head at all is
+[issue 9](#9-funds-split-over-too-many-utxos-block-the-queue).
 
 Only withdraws queue. A deposit, the change of a withdraw and the release of a reservation
 each write a key that no other operation writes, so they never compete and are written as
@@ -94,8 +103,8 @@ reads no height ([issue 12](#12-every-attestation-contends-with-the-flush)). The
 on at the flush, and the MPC attests a request already expired `unviable` at once
 ([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)), which
 returns its UTXOs and refunds the withdraw. The flush closes, with a refund, a head whose
-amount no longer exceeds the fee of the largest payout under the fee settings in force
-(issue 10): it reserves nothing and the cursor moves on.
+amount no longer exceeds the fee of the largest payout under the fee settings in force by
+the dust floor (issues 10 and 13): it reserves nothing and the cursor moves on.
 
 ## 5. The height does not need the flush
 
@@ -178,6 +187,7 @@ largest payout a flush can build, `zcashConventionalFee(8, 2)`: the most inputs 
 takes, the destination and the change. The limit does not depend on the inputs a flusher
 picks. The deployer can raise the fee settings after a withdraw starts, so the flush closes,
 with a refund, a head whose amount no longer exceeds that fee under the settings in force.
+[Issue 13](#13-an-output-too-small-for-nodes-to-relay) raises both limits by the dust floor.
 
 ## 11. Smaller corrections to 001
 
@@ -217,6 +227,48 @@ its payout is signed and cannot be mined, the MPC attests it `unviable`, and its
 to `zcashAvailableUtxos` (issue 4). The cost is one wasted round for an expired withdraw.
 Queueing attestations behind the flush would also end the contention, but would make every
 attestation wait for a flush.
+
+## 13. An output too small for nodes to relay
+
+**Problem.** A zcashd node refuses a transaction that creates an output worth less than three
+times the fee of spending it, at a fixed rate per byte. Such an output is called **dust**: it
+costs more to spend than it is worth to keep. A transaction with one is not standard, and on
+Mainnet and Testnet zcashd
+[keeps it out of its mempool](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L1868-L1871), so it is never relayed and never
+mined. zcashd sets the floor in
+[`CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67-L81)
+and refuses a transaction with an output below it with the reason `dust` in
+[`IsStandardTx`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/policy/policy.cpp#L58-L126).
+For a P2PKH output its comment works the floor out as 54 zatoshis. Whether other Zcash nodes,
+Zebra among them, apply the same floor was not established.
+
+A payout has two outputs, and nothing in issues 2, 3 and 10 keeps either from being dust. A
+destination output of the amount less the miner fee can be a few zatoshis, and so can the
+change. Either makes the payout one that is never relayed, so its UTXOs stay reserved until
+its expiry height, against the requirement of
+[issue 2](#2-a-reserved-transaction-that-can-never-be-mined). A sweep whose one output is
+dust is never relayed either, and its deposit can only expire.
+
+**Requirement.** No output of a transaction the vault builds is dust.
+
+**Solution.** The floor is a setting the deployer sets, `zcashDustThreshold`, because it is a
+node's policy and not a consensus rule, and zcashd
+[expects to change it](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/policy/policy.h#L79-L88).
+
+- `startZcashDeposit` requires the amount to be at least the floor, so the sweep's output and
+  the vault's new UTXO are never dust.
+- `startZcashWithdraw` requires the amount to exceed the fee of the largest payout,
+  `zcashConventionalFee(8, 2)`, by at least the floor, so the destination output is never
+  dust whichever UTXOs the flush is given. The flush makes the same check again under the
+  settings in force, and closes with a refund a head that fails it, as issue 10 does.
+- The flush refuses a choice of UTXOs whose change is above zero and below the floor. The
+  caller picks another set. Folding such change into the miner fee would also give a payout
+  that relays, but the vault would lose those zatoshis each time and its ZEC would fall below
+  the vault coins in circulation.
+
+The cost is that the head can wait when every choice the flush accepts leaves change below
+the floor, until the vault gains another UTXO. This is a case of
+[issue 9](#9-funds-split-over-too-many-utxos-block-the-queue).
 
 ## Rejected: a single queue for every UTXO operation
 
