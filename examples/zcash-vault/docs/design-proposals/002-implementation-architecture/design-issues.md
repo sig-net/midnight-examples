@@ -479,10 +479,10 @@ one, and so flush a batch dead on arrival whenever the height the vault holds is
 **Status: not addressed in this version.** The flush height falls behind on a quiet vault
 because of [issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle), which is open. A good
 operator keeps activity going on a quiet vault, so that a recent attestation is always there
-to name, and names the most recent one at every flush. A longer window survives a quieter vault and holds the UTXOs of a payout that is
-never mined for longer, as [The height](README.md#the-height) works through. Each dead batch
-costs its owners the vault fee
-([issue 18](#18-the-vault-fee-kept-on-an-unviable-batch)). The README lists this under
+to name, and names the most recent one at every flush. A longer window survives a quieter
+vault and holds the UTXOs of a payout that is never mined for longer, as
+[The height](README.md#the-height) works through. Each dead batch costs its owners the vault
+fee ([issue 18](#18-the-vault-fee-kept-on-an-unviable-batch)). The README lists this under
 [Known limitations](README.md#known-limitations).
 
 ## 18. The vault fee kept on an unviable batch
