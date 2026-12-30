@@ -791,8 +791,8 @@ Attesting:
 - **What the attestation signs.** The request id, the verdict, the attested height, and the
   hash of the `txid` that `attestedOutputHash` computes, signed with the response key
   `mpcResponseKey`, version and purpose `2:attestation`.
-- **The attested height.** An `executed` verdict is attested at the height of the block that
-  holds the transaction, whenever the MPC attests it. An `unviable` verdict is attested at
+- **The attested height.** An `executed` verdict is attested at the height of the
+  block that holds the transaction, whenever the MPC attests it. An `unviable` verdict is attested at
   the height of the latest block when it was decided. The vault records an attestation at or
   below the request's stamp in `lastSeen` as `unviable`. A request started again after the
   vault recorded its transaction as `executed`, as an identical deposit can be, is then
