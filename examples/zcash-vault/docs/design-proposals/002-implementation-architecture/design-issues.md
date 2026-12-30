@@ -452,8 +452,11 @@ value back.
 **Status: not addressed in this version.** The owner may flush the withdraw alone, which
 passes the gate on time once `zcashFlushGap` has passed since `zcashLastFlushTime`, the `now`
 of the last flush on time. A batch of `zcashBatchMin` withdraws or more leaves that time as
-it is, so full batches do not delay the owner's lone flush. Another flush on time that lands
-first does, and the owner's flush is subject to the race as any other. A lone flush pays only
+it is, so full batches never move later the time at which the gate admits the owner's lone
+flush. A full batch given `heightFrom` still raises `zcashFlushHeight`, which every flush
+reads, and so voids a lone flush proved before it landed
+([The proving race](README.md#the-proving-race)). Another flush on time that lands first moves
+the gate, and the owner's flush is subject to the race as any other. A lone flush pays only
 for the inputs its one contribution covers
 ([The batch flush](README.md#the-batch-flush)), so a withdraw that needs more waits for a
 batch with others. The owner can also start withdraws of its own to make up `zcashBatchMin`,

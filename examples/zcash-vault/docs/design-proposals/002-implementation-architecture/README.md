@@ -385,8 +385,8 @@ asserts that the call passes the **gate**:
 - the batch holds fewer, and passes **on time**: the caller's time `now` is at least
   `zcashFlushGap` seconds after `zcashLastFlushTime`, the `now` of the last flush on time.
 
-A batch of `zcashBatchMin` withdraws or more takes no `now`, and neither reads nor writes
-`zcashLastFlushTime`. A flush on time writes its `now` there. The circuit cannot read the
+The circuit takes `now` on every call, but for a batch of `zcashBatchMin` withdraws or more
+the flush reads no `now`, and neither reads nor writes `zcashLastFlushTime`. A flush on time writes its `now` there. The circuit cannot read the
 block time, only compare a value with it, so `now` is the caller's. A flush on time asserts
 `blockTimeGte(now)` and `blockTimeLt(now + zcashFlushTolerance)`: `now` is at most the block
 time and less than `zcashFlushTolerance` seconds before it, so a caller shifts it by the
@@ -460,7 +460,7 @@ As illustrated, the flow comprises 7 steps:
   - Available: `u1` 4, `u2` 1. Reserved: none.
 - **5.** flushZcashWithdraw(...) serves Alice and Carol in batch A with `u1`
   - [flushZcashWithdraw](#flushzcashwithdraw) is given two withdraws, so it passes the gate
-    on their number. It takes no `now` and leaves `zcashLastFlushTime` as it is.
+    on their number. The flush reads no `now` for it and leaves `zcashLastFlushTime` as it is.
   - The payout pays 3 ZEC to Alice at output 0 and 0.5 ZEC to Carol at output 1. Its fee is
     15 000 zatoshis for three outputs, within the 20 000 the two contributions hold, and the
     change of 0.49985 ZEC goes to the vault at output 2. The 5 000 zatoshis the contributions
@@ -590,9 +590,9 @@ time itself, only that its `now` lies in the window.
 
 The tolerance therefore trades two things. A larger tolerance leaves a flusher longer to prove
 and land its transaction after it fixes `now`, and lets the real gap fall further below
-`zcashFlushGap`. A batch of `zcashBatchMin` withdraws or more passes on its number alone,
-takes no `now` and leaves `zcashLastFlushTime` as it is, so full batches landing between two
-flushes on time never move the second one later.
+`zcashFlushGap`. A batch of `zcashBatchMin` withdraws or more passes on its number alone: the
+flush reads no `now` for it and leaves `zcashLastFlushTime` as it is, so full batches landing
+between two flushes on time never move later the time at which the gate admits the second.
 
 ## Off-chain coin selection
 
@@ -971,7 +971,7 @@ export circuit flushZcashWithdraw(
 ): [] {
   const n = countOf(inIndexes);
   assert(n > 0, "No withdraw named");
-  // A full batch leaves zcashLastFlushTime alone, so full batches never delay a flush on time.
+  // A full batch leaves zcashLastFlushTime alone, so it never moves the gate of a flush on time.
   if (n < zcashBatchMin) {
     assert(blockTimeGte(now), "now is after the block time");
     assert(blockTimeLt(now + zcashFlushTolerance), "now is too far before the block time");
