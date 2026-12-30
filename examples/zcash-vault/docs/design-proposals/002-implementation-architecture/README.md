@@ -73,7 +73,10 @@ derives the key of the user's **deposit address** with the path
 `zcashUserCommitment(sk, vault, cnt)`, so every deposit has an address of its own and two
 deposits of one user are unrelated on chain. It derives the key of the **vault's own
 address** with the fixed path `"vault"`. Its **response key**, pinned in the vault as
-`mpcResponseKey`, signs every attestation the vault accepts.
+`mpcResponseKey`, signs every attestation the vault accepts. The actor map draws each key as a
+`keyDerivation(...)` box with one input per line, whose first line names the MPC key version
+and the purpose: `2:bidirectional` marks version 2 of a key that signs Zcash transactions,
+and `2:attestation` marks version 2 of the response key, which takes no path.
 
 ## The vault's UTXO set
 
