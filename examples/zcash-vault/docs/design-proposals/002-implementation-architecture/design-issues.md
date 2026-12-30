@@ -7,20 +7,20 @@ each with the requirement it gives rise to and where its solution stands.
 A status of **design** means this proposal adopts the solution. A status of **open** means
 the requirement stands and the solution is still to be chosen.
 
-| # | Issue | Status |
-|---|---|---|
-| 1 | [The flush serves requests in any order](#1-the-flush-serves-requests-in-any-order) | design |
-| 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | design |
-| 3 | [A withdraw can reserve more than it needs](#3-a-withdraw-can-reserve-more-than-it-needs) | design |
-| 4 | [A withdraw at the head of the queue that is already dead](#4-a-withdraw-at-the-head-of-the-queue-that-is-already-dead) | design |
-| 5 | [The height does not need the flush](#5-the-height-does-not-need-the-flush) | design |
-| 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | open |
-| 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | open |
-| 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | open |
-| 9 | [Funds split over too many UTXOs block the queue](#9-funds-split-over-too-many-utxos-block-the-queue) | open |
-| 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | design |
-| 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | design |
-| 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | design |
+| # | Issue | Summary | Status |
+|---|---|---|---|
+| 1 | [The flush serves requests in any order](#1-the-flush-serves-requests-in-any-order) | The flush's caller picks which withdraw is served and which UTXOs it gets. | design |
+| 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | Many small inputs push a fee fixed at the start below the relay minimum. | design |
+| 3 | [A withdraw can reserve more than it needs](#3-a-withdraw-can-reserve-more-than-it-needs) | The flush sets no upper limit, so a small withdraw can reserve every UTXO. | design |
+| 4 | [A withdraw at the head of the queue that is already dead](#4-a-withdraw-at-the-head-of-the-queue-that-is-already-dead) | An expired head reserves UTXOs for a payout that can never be mined. | design |
+| 5 | [The height does not need the flush](#5-the-height-does-not-need-the-flush) | Every request and attestation passes through the flush only to update `zcashLastSeen`. | design |
+| 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | An unmined payout keeps its UTXOs reserved until an expiry of up to 499 999 999. | open |
+| 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | The vault learns the height only from attestations, so a quiet vault falls behind. | open |
+| 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | 001 gives the deployer no way to free the UTXOs of an unmined transaction. | open |
+| 9 | [Funds split over too many UTXOs block the queue](#9-funds-split-over-too-many-utxos-block-the-queue) | No allowed number of the vault's UTXOs covers the head's amount, so the queue waits. | open |
+| 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | An amount that does not exceed its payout's fee never passes the flush and stops the queue. | design |
+| 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
+| 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
