@@ -97,8 +97,11 @@ A vault UTXO lives through these states:
 3. **Reserved.** A flush of a withdraw moves the UTXOs it spends from `zcashAvailableUtxos` to
    `zcashReservedUtxos`, under the withdraw's request id.
 4. **Spent**, when the withdraw's attestation says it executed: the reservation is removed.
-   Or **available again**, when it says the withdraw was unviable: the reservation's UTXOs go
-   back to `zcashAvailableUtxos`.
+   Or back to **available** (state 2), when it says the withdraw was unviable: the
+   reservation's UTXOs return to `zcashAvailableUtxos`, and a later flush may choose them.
+
+These states are what the two maps hold, and no field of the contract records them: a
+request has too few states for a state machine to earn its place.
 
 The vault learns a `txid` from the relayer, which knows it once the transaction is built. The
 MPC's attestation signs a hash of the `txid`, and the vault records a UTXO only when the
@@ -136,13 +139,23 @@ height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20 vau
   it cannot be about this request, and raises the height with `raiseTo`.
 - `insertWithoutAdvancing` and `raiseTo` change the counter without reading it, so two
   requests or two attestations never contend for it.
-- The one circuit that reads the counter is the flush, to close a withdraw whose expiry the
-  vault has seen pass. A transaction fails when a value it read changed before it landed
-  ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), so a flush
-  fails and is proven again whenever an attestation that raises the height lands between its
-  proof and its landing.
-- It is assumed that a circuit can read the counter: the contention page names its read only
-  as an off-chain call.
+- No circuit reads the counter, and the flush is no exception.
+
+The last point is a choice, and at first sight a strange one: the flush serves a withdraw
+whose expiry height the vault has already seen pass. A flush that compared the expiry height
+with the counter would read it, and a transaction fails when a value it read changed before
+it landed ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)). Every
+attestation raises the counter, those of deposits included, so a steady stream of
+attestations could make every flush fail, and the queue would stop while the vault was busy.
+With no read, no attestation contends with the flush.
+
+The cost is one wasted round for an expired withdraw. The MPC signs its payout, which can no
+longer be mined, and attests it `unviable` at once
+([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)). Its UTXOs then
+return to `zcashAvailableUtxos` and its amount is re-minted to the user. The cursor has moved
+on at the flush, so the withdraws behind it wait for that round only when the UTXOs it holds
+are the ones they need. Queueing attestations behind the flush would also remove the
+contention, but every attestation would then wait for a flush.
 
 ## The deposit
 
@@ -223,16 +236,18 @@ As illustrated, the flow comprises 7 steps:
   - Anyone may call [flushZcashWithdraw](#flushzcashwithdraw) with the `inIndex` at the head
     and a choice of available UTXOs. It refuses any withdraw but the one at the place the
     cursor `zcashNextWithdraw` names, and moves the cursor on.
-  - **Closed.** When the withdraw's expiry height is at or below the height in `lastSeen`, the
-    payout could never be mined. When its amount no longer exceeds the miner fee of the
-    largest payout under the fee settings in force, a payout might not cover its fee. In
-    either case the flush records the withdraw as `unviable`, reserves nothing and sends
-    nothing, and the flow goes to step 7.
+  - **Closed.** When the withdraw's amount no longer exceeds the miner fee of the largest
+    payout under the fee settings in force, a payout might not cover its fee. The flush then
+    records the withdraw as `unviable`, reserves nothing and sends nothing, and the flow goes
+    to step 7.
   - **Served.** Otherwise it checks the chosen UTXOs: each is available, together they cover
     the amount and none is superfluous. It moves them from `zcashAvailableUtxos` to
     `zcashReservedUtxos` and builds the **payout**: the amount less the ZIP-317 miner fee for
     that many inputs to the destination at output 0, the change to the vault's own address at
     output 1.
+  - The flush reads no height, so it serves a withdraw whose expiry height has passed as any
+    other ([The height](#the-height) says why). Its payout cannot be mined, the MPC attests
+    it `unviable` in step 5, and steps 6 and 7 return its UTXOs and re-mint its amount.
   - It computes the request id, stamps it in `lastSeen`, records it on the withdraw and
     notifies the MPC through the signer.
 - **3.** the MPC reads the request and signs the payout with the vault's key
@@ -244,6 +259,9 @@ As illustrated, the flow comprises 7 steps:
 - **5.** the MPC attests the payout's verdict
   - As for the deposit: the MPC attests the verdict, its block height and a hash of the
     `txid`, and the relayer picks the attestation up from the responder.
+  - A payout whose expiry height has already passed when the MPC reads it is attested
+    `unviable` at once, as
+    [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc) sets out.
 - **6.** recordAttestation(...) releases the reservation and records the change
   - [recordAttestation](#recordattestation) verifies the MPC's signature with
     `mpcResponseKey`, finds the withdraw through its reservation, records the verdict on it
@@ -559,11 +577,10 @@ export circuit flushZcashWithdraw(inIndex: Bytes<32>, utxos: Vector<8, Maybe<Zca
   zcashNextWithdraw.increment(1);
   const withdraw = zcashWithdrawRequests.lookup(inIndex);
 
-  // Assumed: a circuit can read the lastSeen counter (the contention page names only an off-chain read).
-  const expired = withdraw.expiryHeight <= lastSeen.read();
+  // A head past its expiry height is served too: reading the lastSeen counter here would make every attestation contend with the flush.
   // The fee settings may have risen since the start, so its check is made again here.
   const tooSmall = withdraw.amount <= zcashConventionalFee(8, 2);
-  if (expired || tooSmall) {
+  if (tooSmall) {
     zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest { ...withdraw, verdict: some(OutputKind.unviable) });
     return;
   }
@@ -627,6 +644,51 @@ export circuit completeZcashWithdraw(
 }
 ```
 
+## What the vault requires of the MPC
+
+The vault trusts the Sig Network Distributed MPC for two things: signing the Zcash
+transactions it asks for, and attesting what became of each. This section is the input to the
+MPC's build. Each requirement names what the MPC is given and what it must produce, so that its
+builders can test it without the vault.
+
+Signing:
+
+- **A request is read from the vault.** A deposit's sweep is read from
+  `zcashDepositRequests` and a withdraw's payout from `zcashWithdrawRequests`, each under its
+  request id. The request holds a version 5 transparent transaction, whole: its inputs, its
+  outputs and its expiry height.
+- **Several inputs, under one derived key.** A transaction spends from 1 to 8 P2PKH inputs,
+  and every input of one transaction is locked to the same address. The MPC derives one key
+  from the request's path, `zcashUserCommitment(sk, vault, cnt)` for a sweep and `"vault"` for
+  a payout, with the key version and purpose `2:bidirectional`, and signs every input with it.
+  Given a transaction of 8 inputs, it returns 8 signatures, each valid for its input under
+  [ZIP-244](https://zips.z.cash/zip-0244).
+- **The transaction is signed as it was read.** The MPC changes no input, output or expiry
+  height, so the `txid` the vault computed is the `txid` of the transaction it signed.
+
+Attesting:
+
+- **One verdict per request, `executed` or `unviable`.** The MPC attests each request it has
+  read exactly once, and never both verdicts.
+- **`executed`**: the transaction is mined in a block at or below its expiry height, and
+  that block has the confirmations the MPC waits for.
+- **`unviable` at expiry**: the chain has passed the expiry height by those confirmations and
+  the transaction is not mined. Under [ZIP-203](https://zips.z.cash/zip-0203) a transaction
+  of expiry height N is valid in block N and in no block after it.
+- **`unviable` at once for a request already expired**: when the MPC reads a request whose
+  expiry height is at or below the height of the latest block, the transaction can never be
+  mined, and the MPC attests it `unviable` without waiting, as the Tron integration does. The
+  vault [serves such a withdraw](#the-height) and relies on this to return its UTXOs quickly.
+- **`unviable` when an input is spent elsewhere**: once any input of the transaction is spent
+  by another transaction, confirmed, the transaction can never be mined, and the MPC attests
+  it `unviable` without waiting for its expiry height. The
+  [deployer replacement](#what-is-still-open) relies on this.
+- **What the attestation signs.** The request id, the verdict, the Zcash block height the
+  attestation was made at, and the hash of the `txid` that `attestedOutputHash` computes,
+  signed with the response key `mpcResponseKey`, version and purpose `2:attestation`. The
+  height is that of the latest block when the verdict was decided, never a lower one: the
+  vault records an attestation at or below the request's stamp in `lastSeen` as `unviable`.
+
 ## What is still open
 
 Each of these is a requirement this proposal states and does not yet meet. The problem behind
@@ -635,12 +697,12 @@ each, and the candidates, are in [Design issues and solutions](design-issues.md)
 - **A bound on the expiry height.** Any height up to 499 999 999 is accepted for now, by the
   contract and by the MPC. A reservation should end in bounded time.
 - **The vault's Zcash clock.** The vault learns the Zcash height only from attestations, so
-  on a quiet vault the height it holds falls behind the chain, and the flush closes an
-  expired withdraw late.
+  on a quiet vault the height it holds falls behind the chain. No rule of this proposal
+  compares an expiry height with it, but a bound on the expiry height would.
 - **A deployer replacement.** The deployer has no way to free a reservation whose payout will
   never be mined. The likely form spends one of its UTXOs back to the vault, and needs the MPC
-  to attest the original request `unviable` once one of its inputs is spent elsewhere, which
-  is a request to the MPC team.
+  to attest the original request `unviable` once one of its inputs is spent elsewhere, as
+  [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc) states.
 - **Consolidation.** The vault can hold enough ZEC for the head of the queue and still be
   unable to serve it, when no 8 of its UTXOs cover the amount. Merging small UTXOs is then a
   need, and every withdraw behind the head waits until it is met.

@@ -20,6 +20,7 @@ the requirement stands and the solution is still to be chosen.
 | 9 | [Funds split over too many UTXOs block the queue](#9-funds-split-over-too-many-utxos-block-the-queue) | open |
 | 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | design |
 | 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | design |
+| 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | design |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -82,16 +83,19 @@ it must fall below the amount.
 
 **Problem.** With an ordered queue, the withdraw at the head is the only one that can be
 served. If its expiry height has already passed, serving it reserves UTXOs for a transaction
-that can never be mined, and everything behind it waits for that to be attested.
+that can never be mined, and a withdraw behind it that needs those UTXOs waits for that to be
+attested.
 
-**Requirement.** A withdraw that can no longer execute does not hold up the queue or reserve
-anything.
+**Requirement.** A withdraw that can no longer execute holds up the queue for no longer than
+one round of the MPC.
 
-**Solution.** The flush closes, with a refund, a head whose expiry height is at or below the
-highest Zcash height the vault has seen, which assumes that a circuit can read the counter of
-`lastSeen`. It closes the same way a head whose amount no longer exceeds the fee of the
-largest payout under the fee settings in force (issue 10). It reserves nothing and the cursor
-moves on.
+**Solution.** The flush serves a head whose expiry height has passed as any other, because it
+reads no height ([issue 12](#12-every-attestation-contends-with-the-flush)). The cursor moves
+on at the flush, and the MPC attests a request already expired `unviable` at once
+([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)), which
+returns its UTXOs and refunds the withdraw. The flush closes, with a refund, a head whose
+amount no longer exceeds the fee of the largest payout under the fee settings in force
+(issue 10): it reserves nothing and the cursor moves on.
 
 ## 5. The height does not need the flush
 
@@ -105,9 +109,8 @@ the flush for its sake.
 Tron vaults.
 A request is stamped with `insertWithoutAdvancing` and an attestation raises the counter with
 `raiseTo`, and neither reads the counter in the circuit. The flush exists for the UTXO queue
-alone. It reads the counter to close an expired head (issue 4), so a flush fails and is
-proven again when an attestation that raises the height lands between its proof and its
-landing.
+alone, and reads no height either
+([issue 12](#12-every-attestation-contends-with-the-flush)).
 
 ## 6. The expiry height has no upper bound
 
@@ -125,8 +128,8 @@ clock, which is issue 7.
 
 **Problem.** The vault learns the Zcash height only from attestations. With no attestation
 arriving, the height it holds falls behind the chain. A rule that compares an expiry height
-with the vault's height (issue 4, and any bound for issue 6) is therefore late on a quiet
-vault, and an upper bound of the form "the vault's height plus a window" would refuse honest
+with the vault's height, such as any bound for issue 6, is therefore late on a quiet vault,
+and an upper bound of the form "the vault's height plus a window" would refuse honest
 withdraws.
 
 **Requirement.** The vault's view of the Zcash height keeps up with the chain closely enough
@@ -145,7 +148,8 @@ the deployer no way to free its UTXOs.
 **Status: open.** The ERC20 vault has the same need for a stuck nonce and meets it with
 `startReplaceNonce`. The Zcash form would be a deployer transaction that spends one of the
 reserved UTXOs back to the vault. It needs the MPC to attest the original request `unviable`
-once one of its inputs is spent by another transaction, which is a request to the MPC team.
+once one of its inputs is spent by another transaction, as
+[What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc) states.
 
 ## 9. Funds split over too many UTXOs block the queue
 
@@ -193,6 +197,23 @@ with a refund, a head whose amount no longer exceeds that fee under the settings
   the complete circuits read only the verdict.
 - **Editorial.** Step 6 of the deposit repeats a fragment of its checks, the numbering skips
   3f, Q3 and Q5, and the sentence that announces the companion document lacks its verb.
+
+## 12. Every attestation contends with the flush
+
+**Problem.** A flush that closed a head whose expiry height had passed would compare that
+height with the counter of `lastSeen`, and so read it. A transaction fails when a value it
+read changed before it landed, and every attestation raises the counter with `raiseTo`, those
+of deposits included. A flush would then fail whenever an attestation landed between its
+proof and its landing, and a steady stream of attestations could starve the flush, so that no
+withdraw is served while the vault is busy.
+
+**Requirement.** No attestation contends with the flush.
+
+**Solution.** The flush reads no height. A head whose expiry height has passed is served,
+its payout is signed and cannot be mined, the MPC attests it `unviable`, and its UTXOs return
+to `zcashAvailableUtxos` (issue 4). The cost is one wasted round for an expired withdraw.
+Queueing attestations behind the flush would also end the contention, but would make every
+attestation wait for a flush.
 
 ## Rejected: a single queue for every UTXO operation
 
