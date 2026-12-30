@@ -61,19 +61,19 @@ Seven actors take part.
 - **Zcash Blockchain.** Holds the user's deposit address, the vault's own address and the
   destination address of a withdraw.
 
-Nine lines connect them: the user starts and completes deposits and withdraws on the vault,
+Twelve lines connect them: the user starts and completes deposits and withdraws on the vault,
 and pays ZEC to the deposit address. The relayer flushes the withdraw queue. The vault
 notifies the MPC through the signer, and the MPC reads the request from the vault. The MPC
 posts the signature, then the attestation, to the responder, where the relayer picks both up.
 The relayer broadcasts the signed transaction to Zcash and records the attestation on the
 vault.
 
-Three keys are derived, shown as dashed lines. The MPC derives the key of the user's
-**deposit address** from the vault and the path `zcashUserCommitment(sk, vault, cnt)`, so
-every deposit has an address of its own and two deposits of one user are unrelated on chain.
-It derives the key of the **vault's own address** from the vault and the fixed path
-`"vault"`. Its **response key**, pinned in the vault as `mpcResponseKey`, signs every
-attestation the vault accepts.
+Three keys are derived from the MPC's root key and the vault, shown as dashed lines. The MPC
+derives the key of the user's **deposit address** with the path
+`zcashUserCommitment(sk, vault, cnt)`, so every deposit has an address of its own and two
+deposits of one user are unrelated on chain. It derives the key of the **vault's own
+address** with the fixed path `"vault"`. Its **response key**, pinned in the vault as
+`mpcResponseKey`, signs every attestation the vault accepts.
 
 ## The vault's UTXO set
 
@@ -169,9 +169,10 @@ As illustrated, the flow comprises 7 steps:
     records the request and its amount in `zcashDepositRequests`, with the ownership
     commitment that makes completing the deposit depositor-only.
   - It notifies the MPC through the signer.
-- **3.** the MPC signs the sweep with the deposit address's key
+- **3.** the MPC reads the request and signs the sweep with the deposit address's key
   - The MPC reads the request from the vault, derives the deposit address's key from the
     path, signs each input and posts the signatures to the responder.
+  - The relayer picks the signatures up from the responder.
 - **4.** broadcast the sweep to the Zcash chain
   - The relayer attaches the signatures and broadcasts the sweep. Its `txid` was fixed when it
     was built.
@@ -179,6 +180,7 @@ As illustrated, the flow comprises 7 steps:
   - Once the sweep is mined and confirmed, or its expiry height has passed and it was not
     mined, the MPC posts an attestation of the verdict, its block height and a hash of the
     `txid` to the responder.
+  - The relayer picks the attestation, a `RespondBidirectionalEvent`, up from the responder.
 - **6.** recordAttestation(...) records the verdict and the vault's new UTXO
   - Anyone may call [recordAttestation](#recordattestation) with the attestation and the
     `txid`. It verifies the MPC's signature with `mpcResponseKey`, records the verdict on the
@@ -230,13 +232,15 @@ As illustrated, the flow comprises 7 steps:
     output 1.
   - It computes the request id, stamps it in `lastSeen`, records it on the withdraw and
     notifies the MPC through the signer.
-- **3.** the MPC signs the payout with the vault's key
+- **3.** the MPC reads the request and signs the payout with the vault's key
   - The MPC reads the request from the vault, derives the vault's own key, signs each input
     and posts the signatures to the responder.
+  - The relayer picks the signatures up from the responder.
 - **4.** broadcast the payout to the Zcash chain
   - The relayer attaches the signatures and broadcasts the payout.
 - **5.** the MPC attests the payout's verdict
-  - As for the deposit: the verdict, its block height and a hash of the `txid`.
+  - As for the deposit: the MPC attests the verdict, its block height and a hash of the
+    `txid`, and the relayer picks the attestation up from the responder.
 - **6.** recordAttestation(...) releases the reservation and records the change
   - [recordAttestation](#recordattestation) verifies the MPC's signature with
     `mpcResponseKey`, finds the withdraw through its reservation, records the verdict on it

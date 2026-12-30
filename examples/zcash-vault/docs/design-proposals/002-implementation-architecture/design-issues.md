@@ -1,8 +1,8 @@
 # Design issues and solutions
 
 The problems found in [001: Unshielded Zcash](../001-unshielded-zcash/README.md) while its
-implementation architecture was worked out, each with the requirement it gives rise to and
-where its solution stands.
+implementation architecture was worked out, and those found in the solutions of this proposal,
+each with the requirement it gives rise to and where its solution stands.
 
 A status of **design** means this proposal adopts the solution. A status of **open** means
 the requirement stands and the solution is still to be chosen.
@@ -160,10 +160,11 @@ optimisation.
 
 ## 10. A withdraw too small to pay its miner fee
 
-**Problem.** The miner fee of a payout grows with the number of inputs the flush is given. A
-withdraw whose amount does not exceed that fee can never pass the flush. At the head of an
-ordered queue it stops every withdraw behind it until its expiry height, which can be far
-away, at the price of one withdraw fee.
+**Problem.** The miner fee of a payout grows with the number of inputs the flush is given, and
+this proposal's solution to [issue 2](#2-a-reserved-transaction-that-can-never-be-mined) takes
+that fee from the payout. A withdraw whose amount does not exceed that fee can never pass the
+flush. At the head of an ordered queue it stops every withdraw behind it until its expiry
+height, which can be far away, at the price of one withdraw fee.
 
 **Requirement.** The flush can pay the miner fee of every withdraw it must serve, whichever
 UTXOs it is given.
