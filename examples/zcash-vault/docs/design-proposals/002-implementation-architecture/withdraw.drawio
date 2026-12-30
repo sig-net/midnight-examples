@@ -1,29 +1,29 @@
 <mxfile host="drawio">
   <diagram name="Zcash withdraw round trip" id="zcash-withdraw-round-trip">
-    <mxGraphModel dx="1200" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1750" pageHeight="2248" background="#FFFFFF" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1750" pageHeight="2165" background="#FFFFFF" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="band-request" value="" style="rounded=1;arcSize=4;absoluteArcSize=0;whiteSpace=wrap;html=1;fillColor=#FDF2F5;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="20" y="148" width="1730" height="686.01" as="geometry" />
+          <mxGeometry x="20" y="148" width="1730" height="560.51" as="geometry" />
         </mxCell>
         <mxCell id="band-request-title" value="&lt;b&gt;Request&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#E73F74;" vertex="1" parent="band-request">
           <mxGeometry x="16" y="10" width="55.26" height="18" as="geometry" />
         </mxCell>
         <mxCell id="band-sign" value="" style="rounded=1;arcSize=4;absoluteArcSize=0;whiteSpace=wrap;html=1;fillColor=#F1F5FA;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="20" y="844.01" width="1730" height="476.03" as="geometry" />
+          <mxGeometry x="20" y="718.51" width="1730" height="476.03" as="geometry" />
         </mxCell>
         <mxCell id="band-sign-title" value="&lt;b&gt;Sign and execute&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#3969AC;" vertex="1" parent="band-sign">
           <mxGeometry x="16" y="10" width="110.873" height="18" as="geometry" />
         </mxCell>
         <mxCell id="band-attest" value="" style="rounded=1;arcSize=4;absoluteArcSize=0;whiteSpace=wrap;html=1;fillColor=#F6F2F7;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="20" y="1330.04" width="1730" height="761.7" as="geometry" />
+          <mxGeometry x="20" y="1204.54" width="1730" height="820.7" as="geometry" />
         </mxCell>
         <mxCell id="band-attest-title" value="&lt;b&gt;Attest and settle&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#7F3C8D;" vertex="1" parent="band-attest">
           <mxGeometry x="16" y="10" width="105.069" height="18" as="geometry" />
         </mxCell>
         <mxCell id="ll-user" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="155.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="155.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-user" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="50" y="54" width="212" height="72" as="geometry" />
@@ -38,7 +38,7 @@
           <mxGeometry x="126.025" y="90" width="89.9509" height="18" as="geometry" />
         </mxCell>
         <mxCell id="ll-vault" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="429.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="429.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-vault" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="324" y="54" width="212" height="72" as="geometry" />
@@ -50,7 +50,7 @@
           <mxGeometry x="370.5" y="81" width="151" height="18" as="geometry" />
         </mxCell>
         <mxCell id="ll-signer" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="669.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="669.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-signer" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="564" y="54" width="212" height="72" as="geometry" />
@@ -62,7 +62,7 @@
           <mxGeometry x="621.414" y="72" width="129.172" height="36" as="geometry" />
         </mxCell>
         <mxCell id="ll-responder" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="909.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="909.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-responder" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="804" y="54" width="212" height="72" as="geometry" />
@@ -74,7 +74,7 @@
           <mxGeometry x="858.414" y="72" width="135.172" height="36" as="geometry" />
         </mxCell>
         <mxCell id="ll-mpc" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="1149.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="1149.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-mpc" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="1044" y="54" width="212" height="72" as="geometry" />
@@ -95,7 +95,7 @@
           <mxGeometry x="1124.07" y="72" width="112.859" height="36" as="geometry" />
         </mxCell>
         <mxCell id="ll-dapp" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="1389.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="1389.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-dapp" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="1284" y="54" width="212" height="72" as="geometry" />
@@ -107,7 +107,7 @@
           <mxGeometry x="1340.22" y="81" width="131.562" height="18" as="geometry" />
         </mxCell>
         <mxCell id="ll-zcash" value="" style="rounded=0;html=1;fillColor=#D3D3D3;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="1629.25" y="126" width="1.5" height="1965.74" as="geometry" />
+          <mxGeometry x="1629.25" y="126" width="1.5" height="1899.24" as="geometry" />
         </mxCell>
         <mxCell id="hdr-zcash" value="" style="rounded=1;arcSize=18;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D3D3D3;" vertex="1" parent="1">
           <mxGeometry x="1524" y="54" width="212" height="72" as="geometry" />
@@ -133,72 +133,53 @@
         <mxCell id="grp-midnight-icon" value="" style="shape=image;labelBackgroundColor=default;verticalAlign=bottom;aspect=fixed;imageAspect=0;image=data:image/png,iVBORw0KGgoAAAANSUhEUgAAAQAAAABCCAYAAAC4lQi1AAABY2lDQ1BrQ0dDb2xvclNwYWNlRGlzcGxheVAzAAAokX2QsUvDUBDGv1aloHUQHRwcMolDlJIKuji0FURxCFXB6pS%2BpqmQxkeSIgU3/4GC/4EKzm4Whzo6OAiik%2Bjm5KTgouV5L4mkInqP435877vjOCA5bnBu9wOoO75bXMorm6UtJfWMBL0gDObxnK6vSv6uP%2BP9PvTeTstZv///jcGK6TGqn5QZxl0fSKjE%2Bp7PJe8Tj7m0FHFLshXyieRyyOeBZ71YIL4mVljNqBC/EKvlHt3q4brdYNEOcvu06WysyTmUE1jEDjxw2DDQhAId2T/8s4G/gF1yN%2BFSn4UafOrJkSInmMTLcMAwA5VYQ4ZSk3eO7ncX3U%2BNtYMnYKEjhLiItZUOcDZHJ2vH2tQ8MDIEXLW54RqB1EeZrFaB11NguASM3lDPtlfNauH26Tww8CjE2ySQOgS6LSE%2BjoToHlPzA3DpfAEDp2ITpJYOWwAAAARjSUNQDA0AAW4D4%2B8AAACKZVhJZk1NACoAAAAIAAQBGgAFAAAAAQAAAD4BGwAFAAAAAQAAAEYBKAADAAAAAQACAACHaQAEAAAAAQAAAE4AAAAAAAAAkAAAAAEAAACQAAAAAQADkoYABwAAABIAAAB4oAIABAAAAAEAAAEAoAMABAAAAAEAAABCAAAAAEFTQ0lJAAAAU2NyZWVuc2hvdKBCxv4AAAAJcEhZcwAAFiUAABYlAUlSJPAAAAKoaVRYdFhNTDpjb20uYWRvYmUueG1wAAAAAAA8eDp4bXBtZXRhIHhtbG5zOng9ImFkb2JlOm5zOm1ldGEvIiB4OnhtcHRrPSJYTVAgQ29yZSA2LjAuMCI%2BCiAgIDxyZGY6UkRGIHhtbG5zOnJkZj0iaHR0cDovL3d3dy53My5vcmcvMTk5OS8wMi8yMi1yZGYtc3ludGF4LW5zIyI%2BCiAgICAgIDxyZGY6RGVzY3JpcHRpb24gcmRmOmFib3V0PSIiCiAgICAgICAgICAgIHhtbG5zOnRpZmY9Imh0dHA6Ly9ucy5hZG9iZS5jb20vdGlmZi8xLjAvIgogICAgICAgICAgICB4bWxuczpleGlmPSJodHRwOi8vbnMuYWRvYmUuY29tL2V4aWYvMS4wLyI%2BCiAgICAgICAgIDx0aWZmOllSZXNvbHV0aW9uPjE0NDwvdGlmZjpZUmVzb2x1dGlvbj4KICAgICAgICAgPHRpZmY6WFJlc29sdXRpb24%2BMTQ0PC90aWZmOlhSZXNvbHV0aW9uPgogICAgICAgICA8dGlmZjpSZXNvbHV0aW9uVW5pdD4yPC90aWZmOlJlc29sdXRpb25Vbml0PgogICAgICAgICA8ZXhpZjpQaXhlbFlEaW1lbnNpb24%2BMzE0PC9leGlmOlBpeGVsWURpbWVuc2lvbj4KICAgICAgICAgPGV4aWY6VXNlckNvbW1lbnQ%2BU2NyZWVuc2hvdDwvZXhpZjpVc2VyQ29tbWVudD4KICAgICAgICAgPGV4aWY6UGl4ZWxYRGltZW5zaW9uPjEyMDQ8L2V4aWY6UGl4ZWxYRGltZW5zaW9uPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KJcFxIAAAHiZJREFUeAHt3Qm0b9X8APDdhAZDlCHUS4oSGVOEJ42GWMgYxUKZhyXN9W8tlhCtKE0kaTArz8vcqJC5CWXIPNOIhOt8dv/vbXfu%2BY333Pfe797zXevcc37n7LOH77S/3%2B/%2B7nNXmqogddBhoMPAgsTAygty1N2gOwx0GMgY6BRAxwgdBhYwBjoFsICJ3w29w0CnADoe6DCwgDGw6vIYexl3XGmllZZHF7o2Owx0GKgwMKcK4L///W%2B66aab0t///vf0j3/8I914443pP//5T/rXv/6VPCP8q6yySlpttdXysdZaa6XVV189H7e73e06AnUY6DAwxxhoXQGY3W%2B44Yb0t7/9Lf3pT39KV199dbrqqqvSL3/5y/Tzn/88KwIKgCKgAFZdddV0%2B9vfPt31rndN97vf/dL666%2Bf7n//%2B%2Bfz2muvnRyed9BhoMNA%2BxhoTQGY0f/617%2BmX//61%2Bk73/lO%2BuY3v5kuueSSLPiUAYF3rLzyylnwYygURhysARbAOuuskzbeeOP08Ic/PD3mMY9Jm266abrHPe6RWAgddBjoMNAeBlaqhG/WiUB/%2Bctf0s9%2B9rP0la98JS1ZsiRdccUV2dw3wxP4JqEvh1DGASiSOLx397vfPT32sY9NT37yk/N5vfXWy0qifL%2B7njsMYI9rr7023XzzzTMU953vfOe0UF01Vux11113G8TDFYsWXvDuJMCsFAD/nln/2c9%2BNn3qU59Kl19%2Befb5ISEQACmhY9yL%2B87xzJl1EEAhONynDDzjCixevDg997nPzVbBPe95z9swZLy7kM7w/%2Bc//zn985//THe4wx3Suuuu27pAauOUU07Jll3QDo7R5XnPe156wAMesExRLpZkzARwjTXWyNaiGNKyhp/%2B9Kfp9NNPn45laR%2B/cmX32GOPibFWx1YAzP1vfOMb6bjjjktf/epXs%2BAjRAguZGAY/jtCrbnmmplYd7rTnXLAD8Mqg8EwMKJec8010wFDM07UAbkYzj2Cv9tuu6XnP//56YEPfOCCjQ8IqJ5//vnpC1/4QvrDH/6QXaSdd945Pe5xj8u4hrM24Prrr0877rhjpjXFHvDvf/87nXHGGWmXXXaJW3N%2Bxh%2BszLPPPjvzywYbbJDb33LLLZc5H%2BD5pz3taQkeAlzjyXPOOSfTI%2B63eSZ3Ymyl1UxOyNVd7nKXkZu6laIjvPrb3/42ffzjH09HH310tgAIPlNQRwiq3zq04YYbZv/9QQ96UL4W4Lvb3e6WicXfVx7SaPVf/epXeZYRMGRJ/PjHP06/%2B93vsiuhzlAmAotHHnlk%2Bu53v5ve/OY3Z2tgocUG4O3cc89Nb3rTm7LrFfj54he/mN71rnelpz71qbdhkBFIO6MoRkOrWK0pC5RMWN6fi2tW4JlnnpkOOOCA9Pvf/z7zjj4Rtve%2B972ZD%2Bai3V51GjuFiBalZaRPcwmf//zn03nnnZfpEe2g/5Oe9KT0nOc8J24NfR5ZAYjqH3XUUemDH/xgFs6I0OuEwQvgbb755mn77bdPj3/843MwbxgBpSwAhP7xj3/MAUTa3mC5GWYiEEhHeAriLW95S54F%2BF0LBVhMH/jAB/LqiqBpwJVXXplOOOGEtN122827OInZ35hNPjFmvCLgfNJJJ6VHP/rRtxGKwMl8O1900UWZxnVrDP/PuQIgiG9961vTqaeemvEavhftfMc73jFtscUWuRM77bRTXsZrQj7hFlQqZw%2BBPW4CcF/EnwJ5whOekL7//e%2BnT3/602np0qWJ8mEx0Lgsjh/96Edpv/32yxYEf5TVsRCACfiTn/wkK8NyvJgCjgSnQkjK55N8LdBsKbkMOuIVkw6rkSsZPDTJ4xzUd%2BM17hIP5G9cy2NoC4Cm3X///bPfSQB1IkzPrbbaKvvlfMX73ve%2BfcfAcvjMZz6TO%2Bx9SuQ973lP4sfVwSDdf9jDHpZ23XXX9MlPfjIHG3/xi1/k9z3nElAClBOXgIsx34FFtdlmm%2BXVlpgJzIYYYZNNNsnKeL7hQHBto402Sr/5zW%2BmTW5jdrA4S4GYb2Ofy/EMpQAI1%2BGHH57N8VL4aR2Bp1e%2B8pV5iS7cgX4dpsW/9a1vZYIhHgVgRusHyjziEY9I97nPfXIsQeBRnEBfCID3T6rMQAHCPffcM0fE%2B9U36c8EUF/0ohflOInlV4IPDwJQL3zhC%2Bfd7I9eVoH2qKLrXAC5JsE7ckWsDIUinHTaLuv%2BD1QAfG8C97nPfS7P%2BjHzE/5nPOMZORCFCMNCmDDOiBi/h3mfa2AFQLRTsEuikfcRX3RUUFICkZyB%2BQxo8MQnPjEddNBB2SIzdgLCZdphhx0ynebb%2BNE5VhysPuFLOSLG22Q9zrfxz9V4BiqAL3/5y%2BkjH/lIXnclaITWwdzfZ5990oMf/OCR%2B4aYDhDnYSvh51E8hODQQw/N/p9%2BOVgq73vf%2B/LKQwQVh6130spZVoUH7hefXwzmXve618j4nKRxU/yWfyk6%2B0v87vJBZkfBvgqAuX7sscfmqHz4WMzNrbfeemzhx7DW85n1FAkzHhFHAX2xBivFmBIQIKJI1HnBBRdkhSUu4Pd8BmO%2B973vnY/5PM5ybGhq/b%2BDdjDQUwEI0H3iE59Ilh1CkETgReytPz/qUY8aqweRrELwASUgg21U4Adb9pAvcMwxx%2BR6WAUyxKxSPOUpT8lxg1HrHbU8ZSYpx9IcnFFOIvBm6EFQf5cVE0lTxjLXAFf6LoIeAVl4FWScq/bxkJhN4MuY4WoYfLWBDzknDmPGe3g7cN5G/U11wDGLBb3xvViZ8cak2vROr3tt06WnAhBpJ0iYBJIgy4zzghe8IC/RjdsRS3UGX74fCqbXoHvdZwLutdde6dvf/nb6%2Bte/nvupLq7Axz72seyejINk7Vl%2BtNQWiso9QiLGYLnTuvSll16aFZCgFCJjbgJEoYnGi9RzRcqxqkfWoyCm5Svv8mfVjTGsYtgVaQOUOghIE4h/WPcv%2B8c6EykfFJMRSf/hD3%2BYpLMKqhHIUF5iCeqQ4iuoOIyLhjcuvvjinMxV9kedksCMhZtij4ilW5al3/przPClvYc85CE9l4%2B1IXjs3Xob8OzoBfqBn7WNppai0QsEztFVH%2BxERUf5J/AStNM%2BXpLbMijnRP%2B0Cb/GjE7iNJSO%2BvC/gDb6wk/TBGh168ILL8w4ij7or6BvnSZ%2Ba8NyeUD0d3GVPs897AXN3FWVlnFkdg0GhBSR%2BD2qSOxs1piZ6AQniOgsuDNo%2BbDXABDs5S9/eQ4ImlXUB2Gyxl784hfnJaJe7/a7L6tO7KNENoY1fvcgWyru1dW6O2UAP0D78MMfpyie/vSn58Qcs4wyllP1TSALM3tXvQim397FEBhaPoVD8LMOX/rSl9JJ1cpHvX/PfvazeyoAQve1r30t0/Z73/teTqSSk1G2TyAE1wi/tjF8yYD1fvit7/aCnHXWWTP688Y3vjHjxBKutgkF1w0uyjFzZR75yEemZz3rWTmdWT9KUFYdTW285jWv6akAuIfnVlmT6ElpSh4LhafOoBccU1QsR4pILInS8BwQaBOOMv0UgPJwaqzorE2Zi6yOGK8y6pAZa6ObWA7Zira0R9Dl3JiAA//O0r7rE6bf%2BAlutQH012RLwYysADClzmuc1lMpRjP7mx1mAwhx8sknT1sVOg/h4yoASOFW2DasboxDabECKDFrxOOAWYL2LpENqZjpBz/4QW4rEpr0IYikLcQ2y3sfA9D%2BFAHld/zxx2e3ygwU75XvUmKYlkaX7oyoL3vZy2bMjBih3j/0wlBNgPFtXmEZeS8Yq2Q672mfgGqfkmAJ6X%2B9XL0NVkW9P/BFSdoajp/wVb8xs0pYRpaVCUV9ojGGehvMav1rArhjxVJOrpXVfn0sQS/to5cgYyiLKEtJynI1i/cCZdX14Q9/OCeusTi8535JY%2B%2BjP5yZDLX1%2Bte/Pm277bbTfeMyeD/oFG2Sw3pdfsMBngvQLoXVr7/KNloAiI75ytnfjEA7BkKioVHPzF0akamMQSiYmD1HrSvKM5utBWM2dekjpWWjjLyAcTIEg2iBA22pk6lLSDBTPHO/JIrr6ANcvvvd787ENnuxADwf9K72rq6sC0uwxrTvvvveZhxN/dOn0iJQB6DMLJFSvHCv7Wj/lhK3/o2%2Bu8NCIUDo1FTvrW/dsppTjsszeKEwWR4EI9rshS/tUBYUK4uJZajOgKYxB72jTJzN3hLMCD%2BFpv/RfpSJczlmbhlFo97SfVSmSfiiDmf9I4QnnnjidGBam/XxKhv4JOisOXKBjyW9gcAlnJQ4yA8b/mjbERDvD3r31jfizeosz77U%2BgbAHGwj%2BhpE1Fx0WP2zBZshmGc0H4BgGp3P1xZAJvMRcwACh0D67562y7Eoj4nMPgTQjBrjV9Y7ypfXZV8xj1nzQx/6UN5xWT4b9hqDcRXk0Yf5WDKF/utH9D%2Bu9Uv7BDd812HbjHLaoXzi/Wij15iV16ZZ3oYveBsHCJPxUl7wp876mNEO3o2/xD%2B%2BiYDdqG1rw%2BRAdtRT1ht4di4BPyjL37ePI2ITcKSPcOYcR/39qEtbUcY52o7nvc4zLAAEF1QLhGnQDCo3X0dnC%2Bpg2oVr4dxGvZYSt9lmm2y56KM6EYLQDQqKjTImeIFcFoz4gyAfN8EsEzsY1Rf4i2vPERthHVZTBJ0E3QgIlwXDuy7xgXnNKuIRlNyo1gy3w1IuXJTujH5hLjOtgFR8aMXsKzAZs2DZF%2B%2BMCsYc%2BBLchC%2B4YxUwcZnBeEy5AP0U1OXz2%2BxVPosy/c4mMEqvtDqUD8XDJ160aFEeM5eRUmftOJjccD4uBN2NWSwFjcV04NpYuVbGXrbhHWOUbCduZancSgz3VX9A1MuCC16KPsIf90R7xhhgnPVYSjyL84yRmiUwYiDdQCBrnISfaKQ883MwMcbSWedx/f%2ByXvXIT2AyqxfCaEIKoM5g5XujXsMHggq2GYtADoY101x22WXTS6fRh6gfPt1zCKwJdiGwYJB%2BMlklXQkuxgwS7xqb5VjWzCjKTJ/MKhi7ZAR9gBORb/ETO%2BkELQmm2ZPrwXTXn8ixiL6MeoYvSg6%2B7FKErxA6/r6Pydj1qVwwedDO9wZe%2BtKXZsYetl3CYfYnKKUJH7gXmDVmQTdj1hezLhwZM7fRykgpoMO2rZx29N8yObdUe/YxGJ8%2BUcjiMNpD1wDtUbpWHygAivLAAw%2BcgRdjE9sqx0a5iIHJktU%2BcFaGYugHMxSAwVuCiM5hFKZ1W5tspG5KYw2ArHqwJ56NehbxFPgIplW3Wcas2kYbkErYaWmBKjNnCaLYlnZkSPL960yECfh49rQjcknEhz70oclBUSByMJL60YJSYGGMogDEccyG9ZlfP/Rz7733zqm0IuBwFYChKFMzNteFVRD8EGWGOQe%2BMKZIfd2FNBZKkAASvrKfrtHOjGlmGxbEWETg67jHx/CLNoJ8hLIEShBNKEUxm%2BChssww13CLD9FYOyXfCXajP6EU4Wd5xESrbn3Uf/hXRrJbHXyIRBsl%2BM0ajVTp8tmg61vtrv8v6cMcTKfoGCKqvCTOoEr7PecjmWUM3uHagNsAGh1hIRIYA63L5GoD9JNQiMrXhV/9BNrsbrYjUHAX4BpT2sTDVSmFP8oQEHUzx%2BtENibKeVjQni/nEN6gpXfVwzR89atfnROpmlJp9ZPpKoDKUqmPZdg%2BwJfJQ65GXfjVoR0zpXZYQkE3z7QZkfL47TwIzLDoXR%2Bz%2Bl/72tdmoaoLvzqV18eXvOQleczulfTzexBEeQlqXOZS%2BONd1iOFiAfqfK8PXEETVi%2BINurPe92vl6v/nqEAMFn4HQojRNM6dL2iYX9bqnvb296W3vGOd%2BTDph7mbxvAb8LQwUgQSgAcbQCh5AotqlyiXqBNTM2cLiEEj6mmTC8geGahugJAYApzWKBozSZ14G6Y6TBpvY/1sugeyi5wWi/T7zcGt1GHOdsPKE3CVxcI75iMhgVj41bUhcF91pkvJdUtg3rd3JXdd9898/yoY9YuC3RQvIw1zRLGB2VfyRoa12lf72Obv2e4ALRu2SnXTRpz3E7wZX0TgO%2BlbpaFNXKMP1tAXLNnEA5CCT%2B/sC1omjHrdYtxGBdNrg/AWAXcKKl%2BYAzwXdIgyse44ne/M/%2Bfn1kqm6izyQTuVRdzltlqZhrVDTB2VlnZh6Z24IvJG/0ryzTdK5%2BX14RHoK3enjooZVbAMGDJm4tkMhxlzASXAjHmQcCSZAXWhT34ZdD7bT2foQDqWhgym0yZcTtgwCwMiEUYAx6FyP3aVVeZU%2B43ITQbtgV15mqqV7uOOvS6Xy83CtPV343fhKFuCntG8TLLhwXluYDj0qjJ1am3DS8U37htRH3o3DRm9Y9ixeJ3pnpdOKOdfmeKf5CV4X14xUvjtNGv/VGfzVAATYzbZidjFlOna0iYLeHLQUf9cU/9wwhtlF8Rzm3gA36b6sGgw86EgYtSqca9FfEctG4ad9O9XmNQFv6aZKHXO%2BX9YdoapkxZ51xdz1AANFMJOjqK71m%2B23Qda6MhlLRlWxYG4Re9jbr1HfP2y4Vu6uN8uAevTZYE68uKwijQJv1HaXfUsvioyX3CF%2BJM%2BGEYoRaYbnIlRu3PJJSfoQD4MCFABgBplgXbAunE/KtgTgQZFCQatm3mPsIFkRHebGdMCw1C8VlbLnENR3LPxV2GAVlxMipLnhjmveVRRoxFTkndCqQMxZ7gQoxoEAieyoUJvA0qP8nPZ4SjLW/RpCUSCRVF0AYIxthUJEnCIRotsNYGCHxRVsGsxkD4RzV52%2BjL8q5DNJpiLemoT5Sj3AAJX8OArFACMQnCQNAFLGMCiPHpu003J1XZgYOWhAVOBalZScFHUc98PM9QADSoSHUIPCRIyDATtAGIUz/aqFcdItVlmiTmt7xkZlhoQIlbgqsLAyGRHSlPnqnbD66uMgLji1CTIgxWOEwoZTBb3wUIJVgRbslFLKESrH5RdP7JiGxA79RxV5afL9czXABLGPZmyz%2BnOUMBSBCyPLIig8w3Gh6TA32XfTVMJHpFHte4fZOq7J%2B4WAqNGRxOrK1LmRbvscmL0i9xRBhkHfqfgJMmDJYtfRTWbF%2BC8VvWs8nIdm6ZjlYG4MDkJkZgN6lNOX4Hvso65uP1DAUgiAKJhEnEGCL4Tj44sCIrAEwtBTQCPc4SXZiECxUi7/200067DUOjqdn9iCOOyCnLUnIte8VeAIJCEAjEpAkDy8f%2BAduK7SosFZtxywy1yUjOPfeQAqDwBI8dZv2FIvzkYoYCMHgflfjoRz%2Ba5QZCmEt2KvnnHCvqkpBAFSUVxLOMY%2BMJC2ChAlfuFa94Rd7daUYvhYGVxKpDZ/vRJeOEAmBFiadQooHPScIhhSbVWcYpgQ%2BL0BiMh2toUouAsXGyjBz43XPXCwEaR%2Bk/zBKe8KMg0IzAKlgRQT/9tyEzVxCOAuADDxP1XRHH1FafpMC%2B6lWvmuEXqx9d4UlAkIJgGoujxDIhXHpOQCYJKDrB5Te84Q05BiQVuAyGxiwfSTth6Rqn8cpKdG8hQKMCkKa4ePHiaaRhBDEB2xjbCga2iVxBHQoAYR0IyVKxO6qc9dpsc1LqMn7f0rcbL5R6L2EIgYhZn2IlDPIoJk0JWAWxsceXlAQGWUPGbUyE3HUc7jlYQFapvGflSLn5DjNcAAPGNHaBESpJIBQApliyZEneUCFwtKIA39/HMsp1WxrfphubTMYFzIHpMUaA3%2B4PA8FUpUUy7Gw6TNu9yjQxLV/Xph7xHUrcKoAVAMoy%2BhdjMkYHHrDxybf5fB6%2B/JCrsvWxxO/Z4KuO7xhj9C1%2BD9sGJWDJWd6Jbw4Yt9gHXx%2BPADiwOYelKF5kk45VBN9P1J9eEH3Vl8AhHDThv6mOeF8/yvfLsTW9N1s81%2BtsVAAK2THGCvBRBsxAATCxLQsJErbxEY96Z8b5bX80YmEOJi3E0uRmvVH2kdfbxhD2j8ds6Lk2hnEptG%2BfO2sJgwH9EmirZ1rmh8Uf5c3UmDEYw2OEL/MlrNQ0lWnapux9TG4rskCuHZm%2BbWjNm78fTKU9S6ai4/xoSVtmRF%2BorSsLuBA3CLDcWu%2BPMsPQQN2szqb3yyQuPNdUpl8baGHrLZ41SRhzfMZdu3gGTdVNURi74GFJuxgjXlAesCgEWQmweoDxqqfkmfyg4Y/3xaea3i/pXn8VfeGgbEO7JW/U3%2Bn3e6WKMXuqOR%2BxFESKJUENYWCfenaUDNCvkbl6hlD8vHOLj0lIdfXBEV9mHWZXVq%2B%2B%2BboPxi%2BJYfy%2BioyZ%2BoFlN5%2B0KrU5NItQW37qF0hVzkwVAapoR9sYNFZijL3p/xZQHhRXPzADyu0wGwqSYXb1U/SshEWLFuXPbGNm/ZFFJy4QjK5u5SmHwLE1dH0u8eVdG49sJuoH6hK1x2f1NggZ5QLEoOp40Qac2EJdB8/UXQqLMnICQul5hqfLfguKCniXwomWcGv1gMKQcOb/FKg/QHtoK4g%2BSNF7nxL2TkC8z3INRRPP4iyLE93K/uoDHPf73wjx/oxz1WhPqMz/qUrApqrBTFXMO1XNDlMVk0xViJiq1pGnKvO757tz/aBat52qlNNUhfCpSsvnvulnNTNOVV%2BCnevm50X9lRBMVUtgU1XEf6pKoJqqrIGpasVnXozNIColPFVZsCONyfirfzM/VcVDpnke31cCOVUJ5hSZmE/Q0wWgKWgzviPtHP/Sm2ayhCKhwvNnPvOZrW3mmaGdetywfCXBxXouzUyLV0TJWjH%2Bc1GPV7vbBQbMIvM1S9Lsethhh2Vzn4UjblW6EwUapi/N%2BGIF3F6WSGmN4C8rKvMNX6v8XwXTGGi4iCgwBcC0xTSOMCMpAf4bX2tZgIj/%2B9///vyNe4GsMO%2BYQT46uf/%2B%2B0%2BbpcuiP10bKxYGCCpeffvb354/asrF4e5I9uHi4FOTWAg3V0Ag2aQi69F/BIrNT1EGb1kV8A3FQe7MioWNwb3pGwOI1yFP8O%2Bd73zndFopRJt9CX98R20ukSMZiSXin1v4LzOl8NPcvvJK41vy6WDhYkAswgc3%2BfEElxATcrM/HhFAE0gTv7LsSfj545SEXBd5EN4J4YdJvOc7j/4J7SArYtIwP5QCMChIkjpqQwVLIIIUlAArQcQYkiTfWH5pEwQ9ItrPtIsvCmnDtaDcwQcfnLe4hkXQZvtdXZODAStCPkIq0Bc8qveUABB9l9cgIOs54TbByXw0keCfUvjxl8/VsQzKr1nnyubBn6EVgLGadf2rJSmWNGVEOmlaboFlLsuHPme8uFpCtFQ1LkC8SDezzHfQXWtfOwikTceOO%2B6YDjnkkBlLduO227032RiwkiA%2BZLa2csHsL4HlCuLsuj7ju4e3TG6sBpavyP58nFxGUgAQQwjtJ%2Bdj8bWYUYQSQBqEUwSSSKQUC5xwDdxTth/QxJZ5CLu8fstPlrpYHOqOdmhqysda/%2Bte97q81DQfidMPV92z3hjw78hMVBSB//UH8EfwT%2B83b%2BFh/MVCEDj0TztZtXVF0q%2BOSXo2sgIwOH6Tf3whLsAfF2WNwArN6iDsAieSNKwn87vECygCyA2Eqovg244pSUMwhhKgvWUhloLvGnF86ELcwffV1TsMYSeJKF1fZ48Bk4Z8Ctms1u5ZrPgsZvvSzMevwWd4Vu4BK5ZbKwdh0MQ1%2B94uvxrGUgC6yzySUeVfO/lvqIIokFhXBBANgTSwJRSCT2Ddg3j18M8oEf6Y3%2BrxLATbb/f5b/wwS5O0sthDBx0GemEAz9joJIZko5NDNqAJJngMf%2BLJRVXyk0QrJr8MPRNL27GsXv1cnvfHVgDRaV/gYbIvXbo0bxm2q4xAE/DQtoQZxDnerZ%2BjfJRVDyIiBMIIMlIAMrIi/lCvo/vdYaCOAXzEmpT2HGeWZEwyFICZX3DQ6oCl7YUCs1YAEAXBVgn4W/6h5LlVai5FwAwjwGZyFkAp4HUEh0aOMwGX30zw/acVKbRcieWdflzvd/d78jBA8OMInnReiNCKAgjEEXa%2BO7NLMoU4gTOzS3SWtRCIj3cC8QTeGqvNGHK7BRGZYnLvxQ06wQ%2BMdecOA%2B1hoFUFUHZLcI/J5WAdyMgSM%2BDre8ZqIPzML0FBZr4ZnrDbkELg%2Bfyed9BhoMPA3GBgzhRA2V3CzueKIJ/fLAHAPRA4dLACInZQvt9ddxjoMDA3GFgmCmBuut7V2mGgw8BsMXBLBs9sa%2Bne7zDQYWAiMdApgIkkW9fpDgPtYKBTAO3gsaulw8BEYqBTABNJtq7THQbawUCnANrBY1dLh4GJxMD/AJJjM2dTvUGFAAAAAElFTkSuQmCC;" vertex="1" parent="1">
           <mxGeometry x="631" y="23" width="78" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="side-vault-1" value="&lt;b&gt;Requires:&lt;/b&gt; an amount of at least&lt;br&gt;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;zcashConventionalFee&lt;/b&gt;(8, 2)&lt;/span&gt;&lt;br&gt;plus the dust floor&lt;br&gt;&lt;b&gt;zcashDustThreshold&lt;/b&gt;&lt;br&gt;&lt;b&gt;Burns:&lt;/b&gt; the vault ZEC coin&lt;br&gt;&lt;b&gt;Mints:&lt;/b&gt; &lt;b&gt;zcashWithdrawFee&lt;/b&gt;&lt;br&gt;to the fee recipient&lt;br&gt;&lt;b&gt;Commits:&lt;/b&gt; the owner through&lt;br&gt;the &lt;b&gt;callerSecretKey&lt;/b&gt; witness&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; the withdraw in&lt;br&gt;&lt;b&gt;zcashWithdrawRequests&lt;/b&gt;&lt;br&gt;&lt;b&gt;Takes:&lt;/b&gt; the next place in&lt;br&gt;&lt;b&gt;zcashWithdrawQueue&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="446" y="173.75" width="214" height="232" as="geometry" />
+        <mxCell id="side-vault-1" value="&lt;b&gt;Requires:&lt;/b&gt; an amount of at least&lt;br&gt;the dust floor&lt;br&gt;&lt;b&gt;zcashDustThreshold&lt;/b&gt;&lt;br&gt;&lt;b&gt;Burns:&lt;/b&gt; the vault ZEC coin&lt;br&gt;&lt;b&gt;Mints:&lt;/b&gt; &lt;b&gt;zcashWithdrawFee&lt;/b&gt;&lt;br&gt;to the fee recipient&lt;br&gt;&lt;b&gt;Commits:&lt;/b&gt; the owner through&lt;br&gt;the &lt;b&gt;callerSecretKey&lt;/b&gt; witness&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; the withdraw and&lt;br&gt;&lt;b&gt;zcashMinerFeeContribution&lt;/b&gt;&lt;br&gt;in &lt;b&gt;zcashWithdrawRequests&lt;/b&gt;,&lt;br&gt;the input buffer" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="446" y="183.25" width="214" height="213" as="geometry" />
         </mxCell>
-        <mxCell id="side-vault-2-closed" value="&lt;b&gt;Checks:&lt;/b&gt; its place is the&lt;br&gt;cursor &lt;b&gt;zcashNextWithdraw&lt;/b&gt;&lt;br&gt;&lt;b&gt;Closes:&lt;/b&gt; when the amount&lt;br&gt;no longer exceeds the&lt;br&gt;largest miner fee by the&lt;br&gt;dust floor&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; unviable, and&lt;br&gt;reserves and sends nothing" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="203.6" y="409.5" width="210.4" height="146" as="geometry" />
-        </mxCell>
-        <mxCell id="side-vault-2-served" value="&lt;b&gt;Refuses:&lt;/b&gt; dust change&lt;br&gt;&lt;b&gt;Moves:&lt;/b&gt; the chosen UTXOs&lt;br&gt;from &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;to &lt;b&gt;zcashReservedUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Builds:&lt;/b&gt; the payout, the&lt;br&gt;amount less the miner fee&lt;br&gt;at output 0, the change at&lt;br&gt;output 1&lt;br&gt;&lt;b&gt;Stamps:&lt;/b&gt; the request id&lt;br&gt;in &lt;b&gt;lastSeen&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="219" y="569" width="195" height="179.5" as="geometry" />
+        <mxCell id="side-vault-2" value="&lt;b&gt;Moves:&lt;/b&gt; the chosen UTXOs&lt;br&gt;from &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;to &lt;b&gt;zcashReservedUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Builds:&lt;/b&gt; the payout, one&lt;br&gt;output per withdraw, the&lt;br&gt;change at output n&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; the batch in&lt;br&gt;&lt;b&gt;zcashWithdrawBatches&lt;/b&gt;&lt;br&gt;&lt;b&gt;Writes:&lt;/b&gt; its request id on&lt;br&gt;each withdraw&lt;br&gt;&lt;b&gt;Stamps:&lt;/b&gt; the request id&lt;br&gt;in &lt;b&gt;lastSeen&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="219" y="410" width="195" height="213" as="geometry" />
         </mxCell>
         <mxCell id="side-mpc-3" value="&lt;b&gt;Signs:&lt;/b&gt; each input of the payout&lt;br&gt;&lt;b&gt;With:&lt;/b&gt; the vault's own key,&lt;br&gt;path &lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;pad&lt;/b&gt;(32, &quot;vault&quot;)&lt;/span&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="1166" y="984.69" width="221.7" height="63.5" as="geometry" />
+          <mxGeometry x="1166" y="859.19" width="221.7" height="63.5" as="geometry" />
         </mxCell>
-        <mxCell id="card-zcash-4" value="&lt;b&gt;Vault's own address&lt;/b&gt; spends&lt;br&gt;the reserved UTXOs, paying the&lt;br&gt;amount less the miner fee to the&lt;br&gt;&lt;b&gt;Destination address&lt;/b&gt; (output 0)&lt;br&gt;and the change to itself (output 1)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#11A579;strokeWidth=1.5;spacing=0;spacingLeft=10;spacingRight=10;fontSize=14;" vertex="1" parent="1">
-          <mxGeometry x="1476" y="1207.54" width="260" height="96.5" as="geometry" />
+        <mxCell id="card-zcash-4" value="&lt;b&gt;Vault's own address&lt;/b&gt; spends&lt;br&gt;the reserved UTXOs, paying each&lt;br&gt;withdraw its amount whole at&lt;br&gt;its &lt;b&gt;Destination address&lt;/b&gt; (output j)&lt;br&gt;and the change to itself (output n)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#11A579;strokeWidth=1.5;spacing=0;spacingLeft=10;spacingRight=10;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="1476" y="1082.04" width="260" height="96.5" as="geometry" />
         </mxCell>
         <mxCell id="side-mpc-5" value="&lt;b&gt;Attests:&lt;/b&gt; the verdict, its&lt;br&gt;block height, a hash of the txid&lt;br&gt;&lt;b&gt;With:&lt;/b&gt; the response key,&lt;br&gt;which the vault stores as&lt;br&gt;&lt;b&gt;mpcResponseKey&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="1166" y="1452.05" width="219" height="96.5" as="geometry" />
+          <mxGeometry x="1166" y="1326.55" width="219" height="96.5" as="geometry" />
         </mxCell>
-        <mxCell id="side-vault-6" value="&lt;b&gt;Verifies:&lt;/b&gt; the attestation&lt;br&gt;with &lt;b&gt;mpcResponseKey&lt;/b&gt;&lt;br&gt;&lt;b&gt;Stale:&lt;/b&gt; at or below the stamp&lt;br&gt;in &lt;b&gt;lastSeen&lt;/b&gt;, unviable&lt;br&gt;&lt;b&gt;Removes:&lt;/b&gt; the reservation&lt;br&gt;from &lt;b&gt;zcashReservedUtxos&lt;/b&gt;&lt;br&gt;and the stamp in &lt;b&gt;lastSeen&lt;/b&gt;&lt;br&gt;&lt;b&gt;Executed:&lt;/b&gt; the change (txid, 1)&lt;br&gt;into &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Unviable:&lt;/b&gt; the reserved UTXOs&lt;br&gt;back to &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Raises:&lt;/b&gt; the &lt;b&gt;lastSeen&lt;/b&gt; height" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="199.2" y="1639.67" width="214.8" height="213.27" as="geometry" />
+        <mxCell id="side-vault-6" value="&lt;b&gt;Verifies:&lt;/b&gt; the attestation&lt;br&gt;with &lt;b&gt;mpcResponseKey&lt;/b&gt;&lt;br&gt;&lt;b&gt;Stale:&lt;/b&gt; at or below the stamp&lt;br&gt;in &lt;b&gt;lastSeen&lt;/b&gt;, unviable&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; the verdict on every&lt;br&gt;withdraw of the batch, the&lt;br&gt;attested height in&lt;br&gt;&lt;b&gt;zcashAttestedHeights&lt;/b&gt;&lt;br&gt;&lt;b&gt;Removes:&lt;/b&gt; the batch from&lt;br&gt;&lt;b&gt;zcashWithdrawBatches&lt;/b&gt;, its&lt;br&gt;reservation from&lt;br&gt;&lt;b&gt;zcashReservedUtxos&lt;/b&gt; and&lt;br&gt;its stamp in &lt;b&gt;lastSeen&lt;/b&gt;&lt;br&gt;&lt;b&gt;Executed:&lt;/b&gt; the change (txid, n)&lt;br&gt;into &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Unviable:&lt;/b&gt; the reserved UTXOs&lt;br&gt;back to &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Raises:&lt;/b&gt; the &lt;b&gt;lastSeen&lt;/b&gt; height" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="199.2" y="1463.3" width="214.8" height="315" as="geometry" />
         </mxCell>
-        <mxCell id="side-vault-7" value="&lt;b&gt;Proves:&lt;/b&gt; ownership of &lt;b&gt;inIndex&lt;/b&gt;&lt;br&gt;through &lt;b&gt;callerSecretKey&lt;/b&gt;&lt;br&gt;&lt;b&gt;Requires:&lt;/b&gt; a verdict&lt;br&gt;&lt;b&gt;Removes:&lt;/b&gt; the withdraw from&lt;br&gt;&lt;b&gt;zcashWithdrawRequests&lt;/b&gt; and&lt;br&gt;&lt;b&gt;zcashWithdrawQueue&lt;/b&gt;&lt;br&gt;&lt;b&gt;Keeps:&lt;/b&gt; the withdraw fee" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="446" y="1857.18" width="213.7" height="130.77" as="geometry" />
+        <mxCell id="side-vault-7" value="&lt;b&gt;Proves:&lt;/b&gt; ownership of &lt;b&gt;inIndex&lt;/b&gt;&lt;br&gt;through &lt;b&gt;callerSecretKey&lt;/b&gt;&lt;br&gt;&lt;b&gt;Requires:&lt;/b&gt; a verdict&lt;br&gt;&lt;b&gt;Removes:&lt;/b&gt; the withdraw from&lt;br&gt;&lt;b&gt;zcashWithdrawRequests&lt;/b&gt;&lt;br&gt;&lt;b&gt;Keeps:&lt;/b&gt; the withdraw fee" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="446" y="1790.07" width="213.7" height="114" as="geometry" />
         </mxCell>
-        <mxCell id="outcome" value="&lt;b&gt;Executed:&lt;/b&gt; the amount less the miner fee sits at the destination address, the change is in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and the burn stands.&lt;br&gt;&lt;b&gt;Unviable at the attestation&lt;/b&gt; (its expiry height passed, or stale): nothing was spent, the reserved UTXOs are back in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and &lt;b&gt;completeZcashWithdraw&lt;/b&gt; re-mints the amount.&lt;br&gt;&lt;b&gt;Closed at the flush&lt;/b&gt; (the amount no longer exceeds the largest miner fee by the dust floor): nothing was reserved or sent, and &lt;b&gt;completeZcashWithdraw&lt;/b&gt; re-mints the amount.&lt;br&gt;&lt;b&gt;Every verdict:&lt;/b&gt; the vault keeps the withdraw fee." style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#D3D3D3;spacingLeft=16;spacingRight=16;fontSize=14;" vertex="1" parent="1">
-          <mxGeometry x="20" y="2113.74" width="1260.1" height="96.68" as="geometry" />
+        <mxCell id="outcome" value="&lt;b&gt;Executed:&lt;/b&gt; the amount sits whole at the destination address, the change is in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and the burn stands.&lt;br&gt;&lt;b&gt;Unviable&lt;/b&gt; (its expiry height passed, or stale): nothing was spent, the reserved UTXOs are back in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and &lt;b&gt;completeZcashWithdraw&lt;/b&gt; re-mints the amount and the miner fee contribution.&lt;br&gt;&lt;b&gt;Every verdict:&lt;/b&gt; the vault keeps the withdraw fee." style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#D3D3D3;spacingLeft=16;spacingRight=16;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2047.24" width="1320" height="80.18" as="geometry" />
         </mxCell>
         <mxCell id="outcome-title" value="&lt;b&gt;After step 7&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;labelBackgroundColor=#FFFFFF;fontColor=#6E6E6E;spacingLeft=4;spacingRight=4;" vertex="1" parent="1">
-          <mxGeometry x="32" y="2104.74" width="83.4855" height="18" as="geometry" />
+          <mxGeometry x="32" y="2038.24" width="83.4855" height="18" as="geometry" />
         </mxCell>
         <mxCell id="footnote" value="The vault's own address is &lt;b&gt;zcashVaultPkh&lt;/b&gt;, whose key the MPC derives from the vault and the path &quot;vault&quot;, and the MPC signs every attestation with its response key, &lt;b&gt;mpcResponseKey&lt;/b&gt;." style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#6E6E6E;" vertex="1" parent="1">
-          <mxGeometry x="36" y="2220.42" width="1032.3" height="24" as="geometry" />
+          <mxGeometry x="36" y="2137.42" width="1032.3" height="24" as="geometry" />
         </mxCell>
-        <mxCell id="e1" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.08330196;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c1" target="ll-vault">
+        <mxCell id="e1" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.08621870;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c1" target="ll-vault">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e1l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;User:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Starts the withdraw&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;and takes a place&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;in the queue&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;startZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e1">
+        <mxCell id="e1l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;User:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Starts the withdraw,&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;pays the two fees and&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;enters the input buffer&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;startZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e1">
           <mxGeometry x="-0.8125" relative="1" as="geometry">
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e2a" style="exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0.18135664;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c2" target="ll-vault">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="1390" y="482.5" />
-            </Array>
-          </mxGeometry>
+        <mxCell id="e2" style="exitX=0;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.20560856;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c2" target="ll-vault">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e2al" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Flushes the head, which&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;the vault closes: it no longer&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;exceeds the largest miner fee&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;by the dust floor&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;flushZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e2a">
+        <mxCell id="e2l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Flushes the withdraw in a&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;batch with available UTXOs,&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;which the vault serves&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;flushZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e2">
           <mxGeometry x="0.0137" relative="1" as="geometry">
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e2b" style="exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0.27101753;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c2" target="ll-vault">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="1390" y="658.75" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="e2bl" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Flushes the head with&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;available UTXOs, which&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;the vault serves&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;flushZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e2b">
-          <mxGeometry x="0.0137" relative="1" as="geometry">
-            <mxPoint y="0" as="offset" />
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="ex1" style="exitX=0.5;exitY=0.33778882;exitDx=0;exitDy=0;entryX=0.5;entryY=0.33778882;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-vault" target="ll-signer">
+        <mxCell id="ex1" style="exitX=0.5;exitY=0.28353710;exitDx=0;exitDy=0;entryX=0.5;entryY=0.28353710;entryDx=0;entryDy=0;html=1;strokeColor=#E73F74;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-vault" target="ll-signer">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ex1l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;Vault:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Notifies the MPC&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;signBidirectional&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#FDF2F5;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex1">
@@ -206,15 +187,15 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e3" style="exitX=0;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.40664076;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c3" target="ll-vault">
+        <mxCell id="e3" style="exitX=0;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.35479982;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c3" target="ll-vault">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Reads the payout&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;request from&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;zcashWithdrawRequests&lt;/b&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F1F5FA;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e3">
+        <mxCell id="e3l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Reads the batch from&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;zcashWithdrawBatches&lt;/b&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F1F5FA;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e3">
           <mxGeometry x="0.9145" relative="1" as="geometry">
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="ex2" style="exitX=0.5;exitY=0.45297954;exitDx=0;exitDy=0;entryX=0.5;entryY=0.45297954;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-mpc" target="ll-responder">
+        <mxCell id="ex2" style="exitX=0.5;exitY=0.40276110;exitDx=0;exitDy=0;entryX=0.5;entryY=0.40276110;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-mpc" target="ll-responder">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ex2l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Posts the signatures&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F1F5FA;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex2">
@@ -222,7 +203,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="ex3" style="exitX=0.5;exitY=0.48982063;exitDx=0;exitDy=0;entryX=0.5;entryY=0.48982063;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-dapp" target="ll-responder">
+        <mxCell id="ex3" style="exitX=0.5;exitY=0.44089215;exitDx=0;exitDy=0;entryX=0.5;entryY=0.44089215;entryDx=0;entryDy=0;html=1;strokeColor=#3969AC;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-dapp" target="ll-responder">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ex3l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Picks up the signatures&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F1F5FA;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex3">
@@ -230,7 +211,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e4" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.52475658;entryDx=0;entryDy=0;html=1;strokeColor=#11A579;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c4" target="ll-zcash">
+        <mxCell id="e4" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.47705135;entryDx=0;entryDy=0;html=1;strokeColor=#11A579;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c4" target="ll-zcash">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e4l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Broadcasts the&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;MPC-signed payout&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F1F5FA;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e4">
@@ -238,7 +219,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e5" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.64914231;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c5" target="ll-zcash">
+        <mxCell id="e5" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.60579232;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c5" target="ll-zcash">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e5l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Picks up the verdict&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;once it is settled&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e5">
@@ -246,7 +227,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="ex4" style="exitX=0.5;exitY=0.69912603;exitDx=0;exitDy=0;entryX=0.5;entryY=0.69912603;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-mpc" target="ll-responder">
+        <mxCell id="ex4" style="exitX=0.5;exitY=0.65752617;exitDx=0;exitDy=0;entryX=0.5;entryY=0.65752617;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-mpc" target="ll-responder">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ex4l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Posts the attestation&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex4">
@@ -254,7 +235,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="ex5" style="exitX=0.5;exitY=0.74910975;exitDx=0;exitDy=0;entryX=0.5;entryY=0.74910975;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-dapp" target="ll-responder">
+        <mxCell id="ex5" style="exitX=0.5;exitY=0.70926002;exitDx=0;exitDy=0;entryX=0.5;entryY=0.70926002;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-dapp" target="ll-responder">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ex5l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Picks up the attestation from&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;RespondBidirectionalEvent&lt;/b&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex5">
@@ -262,7 +243,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e6" style="exitX=0;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.82427483;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c6" target="ll-vault">
+        <mxCell id="e6" style="exitX=0;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.78705693;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c6" target="ll-vault">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e6l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;dApp/relayer:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Submits the attestation&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;and the txid&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;recordAttestation&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e6">
@@ -270,7 +251,7 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e7" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.91393572;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c7" target="ll-vault">
+        <mxCell id="e7" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.90618353;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c7" target="ll-vault">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e7l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;User:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Completes the withdraw&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;font-family: Menlo, Monaco, 'Courier New', monospace; font-size: 12px; color: rgb(32, 32, 32);&quot;&gt;&lt;b&gt;completeZcashWithdraw&lt;/b&gt;(...)&lt;/span&gt;&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e7">
@@ -278,10 +259,10 @@
             <mxPoint y="0" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="ex6" style="exitX=0.5;exitY=0.97286518;exitDx=0;exitDy=0;entryX=0.5;entryY=0.97286518;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-vault" target="ll-user">
+        <mxCell id="ex6" style="exitX=0.5;exitY=0.96717634;exitDx=0;exitDy=0;entryX=0.5;entryY=0.96717634;entryDx=0;entryDy=0;html=1;strokeColor=#7F3C8D;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="ll-vault" target="ll-user">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="ex6l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;Vault:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Mints nothing when&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;executed, re-mints the&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;amount when unviable&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex6">
+        <mxCell id="ex6l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;Vault:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Mints nothing when&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;executed, re-mints the&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;amount and the miner fee&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;contribution when unviable&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="ex6">
           <mxGeometry x="0.7956" relative="1" as="geometry">
             <mxPoint y="0" as="offset" />
           </mxGeometry>
@@ -290,22 +271,22 @@
           <mxGeometry x="138" y="271.75" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c2" value="2." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#FDF2F5;spacingLeft=2;fontColor=#E73F74;strokeWidth=2;strokeColor=#E73F74;" vertex="1" parent="1">
-          <mxGeometry x="1372" y="552.62" width="36" height="36" as="geometry" />
+          <mxGeometry x="1372" y="498.5" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c3" value="3." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#F1F5FA;spacingLeft=2;fontColor=#3969AC;strokeWidth=2;strokeColor=#3969AC;" vertex="1" parent="1">
-          <mxGeometry x="1132" y="907.35" width="36" height="36" as="geometry" />
+          <mxGeometry x="1132" y="781.85" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c4" value="4." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#F1F5FA;spacingLeft=2;fontColor=#11A579;strokeWidth=2;strokeColor=#11A579;" vertex="1" parent="1">
-          <mxGeometry x="1372" y="1139.54" width="36" height="36" as="geometry" />
+          <mxGeometry x="1372" y="1014.04" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c5" value="5." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#F6F2F7;spacingLeft=2;fontColor=#FDAE61;strokeWidth=2;strokeColor=#FDAE61;" vertex="1" parent="1">
-          <mxGeometry x="1132" y="1384.05" width="36" height="36" as="geometry" />
+          <mxGeometry x="1132" y="1258.55" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c6" value="6." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#F6F2F7;spacingLeft=2;fontColor=#7F3C8D;strokeWidth=2;strokeColor=#7F3C8D;" vertex="1" parent="1">
-          <mxGeometry x="1372" y="1728.31" width="36" height="36" as="geometry" />
+          <mxGeometry x="1372" y="1602.81" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="c7" value="7." style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fontStyle=1;fontSize=20;spacing=0;spacingTop=-1;fillColor=#F6F2F7;spacingLeft=2;fontColor=#7F3C8D;strokeWidth=2;strokeColor=#7F3C8D;" vertex="1" parent="1">
-          <mxGeometry x="138" y="1904.56" width="36" height="36" as="geometry" />
+          <mxGeometry x="138" y="1829.06" width="36" height="36" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
