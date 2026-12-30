@@ -32,10 +32,11 @@ waiting for as long as callers choose.
 
 **Requirement.** Withdraws are served in the order they were started.
 
-**Solution.** Each withdraw is numbered with its place in a queue when it starts, with
-`NumberedSet.insert`, which reads no counter, so two starts never contend. A cursor holds the
-place to serve next. The flush is given one request and asserts that it holds exactly that
-place. The flush has no list to choose from, and the order is first in, first out.
+**Solution.** `startZcashWithdraw` numbers each withdraw with its place in the queue
+`zcashWithdrawQueue`, a `NumberedSet`, with `insert`, which reads no counter, so two starts
+never contend. The cursor `zcashNextWithdraw` holds the place to serve next.
+`flushZcashWithdraw` is given one withdraw and asserts that it holds exactly that place. The
+flush has no list to choose from, and the order is first in, first out.
 
 Only withdraws queue. A deposit, the change of a withdraw and the release of a reservation
 each write a key that no other operation writes, so they never compete and are written as
@@ -55,8 +56,11 @@ anyone can broadcast it, and its attestation releases or spends the reservation.
 
 **Requirement.** Every transaction the vault asks the MPC to sign can be mined.
 
-**Solution.** The flush computes the minimum fee for the number of inputs it was given and
-takes that fee from the payout. The withdraw's amount must cover it.
+**Solution.** The flush computes the minimum fee of ZIP-317 for the number of inputs it was
+given and takes that fee from the payout. The withdraw's amount must cover it. The revisions of
+ZIP-317 change two of its constants, the marginal fee and the standard input size, so both are
+settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never numbers
+fixed in a circuit.
 
 ## 3. A withdraw can reserve more than it needs
 
@@ -89,7 +93,8 @@ the flush for its sake.
 
 **Requirement.** Only operations that compete for the vault's UTXOs wait for a flush.
 
-**Solution.** The height is the counter of a `NumberedSet`, as in the ERC20 and Tron vaults.
+**Solution.** The height is the counter of `lastSeen`, a `NumberedSet`, as in the ERC20 and
+Tron vaults.
 A request is stamped with `insertWithoutAdvancing` and an attestation raises the counter with
 `raiseTo`, and neither reads the counter in the circuit. The flush then exists for the UTXO
 queue alone.
@@ -147,10 +152,16 @@ optimisation.
 
 - **The ownership commitment has two argument orders.** The deposit computes
   `H(sk, "vault:request:", requestId)` and the withdraw `H(sk, inIndex, "vault:request:")`.
-  This proposal uses one order.
+  This proposal uses one order for both, `zcashOwnershipCommitment(sk, key)`.
+- **The deposit path has two argument orders.** 001 writes
+  `H(sk, "zcash-vault:user:", vault, cnt)` under its change 1 and
+  `H(sk, vault, cnt, "zcash-vault:user:")` in its expanded flow. This proposal uses the
+  second, `zcashUserCommitment(sk, vault, cnt)`.
 - **When the `txid` is known.** 001 says the `txid` is known once the relayer has broadcast
-  the transaction. To be confirmed against ZIP-244: in the version 5 format the `txid` does
-  not cover the signatures, so it is known as soon as the transaction is built.
+  the transaction. Under ZIP-244 the `txid` of a version 5 transaction does not cover the
+  signatures, so it is known as soon as the transaction is built.
+- **The fee formula.** 001 states the minimum fee as `5 000 x max(2, inputs, outputs)`, which
+  is ZIP-317 before its Revision 2, with one logical action per input and per output.
 - **The complete needs no output.** Once the `txid` is checked where the UTXO is recorded,
   the complete circuits read only the verdict.
 - **Editorial.** Step 6 of the deposit repeats a fragment of its checks, the numbering skips
