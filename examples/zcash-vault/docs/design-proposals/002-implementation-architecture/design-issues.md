@@ -17,7 +17,7 @@ the requirement stands and the solution is still to be chosen.
 | 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | An unmined payout keeps its UTXOs reserved until an expiry of up to 499 999 999. | open |
 | 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | The vault learns the height only from attestations, so a quiet vault falls behind. | open |
 | 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | 001 gives the deployer no way to free the UTXOs of an unmined transaction. | open |
-| 9 | [Funds split over too many UTXOs block the queue](#9-funds-split-over-too-many-utxos-block-the-queue) | No allowed number of the vault's UTXOs covers the head's amount, so the queue waits. | open |
+| 9 | [No choice of UTXOs pays the head though the vault holds enough](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough) | No choice of the vault's UTXOs that the flush accepts pays the head, so the queue waits. | open |
 | 10 | [A withdraw too small to pay its miner fee](#10-a-withdraw-too-small-to-pay-its-miner-fee) | An amount that does not exceed its payout's fee never passes the flush and stops the queue. | design |
 | 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
 | 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
@@ -60,8 +60,8 @@ flush has no list to choose from, and the order is first in, first out.
 
 The caller still chooses the UTXOs that pay the head, so winning the race buys that choice
 alone. It is bounded by [issue 3](#3-a-withdraw-can-reserve-more-than-it-needs): no chosen
-UTXO may be superfluous. Whether any choice covers the head at all is
-[issue 9](#9-funds-split-over-too-many-utxos-block-the-queue).
+UTXO may be superfluous. Whether any choice the flush accepts pays the head at all is
+[issue 9](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough).
 
 Only withdraws queue. A deposit, the change of a withdraw and the release of a reservation
 each write a key that no other operation writes, so they never compete and are written as
@@ -183,11 +183,21 @@ reserved UTXOs back to the vault. It needs the MPC to attest the original reques
 once one of its inputs is spent by another transaction, as
 [What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc) states.
 
-## 9. Funds split over too many UTXOs block the queue
+## 9. No choice of UTXOs pays the head though the vault holds enough
 
-**Problem.** A transaction takes a limited number of inputs. The vault can hold enough ZEC
-for the withdraw at the head and still be unable to serve it, because no allowed number of
-its UTXOs covers the amount. In an ordered queue every later withdraw then waits.
+**Problem.** The vault can hold enough ZEC for the withdraw at the head and still be unable to
+serve it, because no choice of its UTXOs passes the flush. Two rules cause it:
+
+- A transaction takes a limited number of inputs, so when the vault's ZEC is split over many
+  small UTXOs, no allowed number of them covers the amount.
+- The flush refuses a superfluous input
+  ([issue 3](#3-a-withdraw-can-reserve-more-than-it-needs)) and change below the dust floor
+  ([issue 13](#13-an-output-too-small-for-nodes-to-relay)). With
+  UTXOs of 5, 3 and 2 ZEC, a head of 5 ZEC less 10 zatoshis and a floor of 54 zatoshis, the
+  vault holds 10 ZEC and no choice passes: 5 alone and 3 with 2 each leave 10 zatoshis of
+  change, and every other choice holds a superfluous input.
+
+In an ordered queue every later withdraw then waits.
 
 **Requirement.** The withdraw at the head can be served whenever the vault holds its amount.
 
@@ -289,9 +299,12 @@ node's policy and not a consensus rule, and zcashd
   that relays, but the vault would lose those zatoshis each time and its ZEC would fall below
   the vault coins in circulation.
 
-The cost is that the head can wait when every choice the flush accepts leaves change below
-the floor, until the vault gains another UTXO. This is a case of
-[issue 9](#9-funds-split-over-too-many-utxos-block-the-queue).
+The cost is that the head can wait although the vault holds enough, for as long as every
+choice that covers it holds a superfluous input or leaves change below the floor. With UTXOs
+of 5, 3 and 2 ZEC and a head of 5 ZEC less 10 zatoshis, no choice passes the flush, and a
+new UTXO ends the wait only when it makes a choice whose change is zero or at least the floor.
+This is a case of
+[issue 9](#9-no-choice-of-utxos-pays-the-head-though-the-vault-holds-enough).
 
 ## 14. An unfinished withdraw blocks an identical one
 
@@ -318,8 +331,7 @@ completes it.
 
 **Solution.** `recordAttestation` removes a withdraw's stamp from `lastSeen` in the
 transaction that records its verdict, on both verdicts, a stale attestation counting as
-`unviable`. `completeZcashWithdraw` removes no stamp. The id can open again only in one case,
-and that case is safe:
+`unviable`. The id can open again only in one case, and that case is safe:
 
 - On `executed` the reserved UTXOs are spent and leave the vault's UTXO set, so no flush can
   build the same payout again.
@@ -329,9 +341,9 @@ and that case is safe:
   `unviable`: B's UTXOs return, B is re-minted at its complete, and nothing is paid twice.
   B's payout is A's transaction, which that verdict already closed.
 
-The removal cannot stay in the complete: once B is flushed, A's complete would remove `r`,
-which is B's stamp, and B's attestation would then fail with `Request not sent` and leave its
-UTXOs reserved for good.
+`completeZcashWithdraw` must not remove the stamp as well as the record. Once B is flushed,
+`r` in `lastSeen` is B's stamp: A's complete would remove it, and B's attestation would then
+fail with `Request not sent` and leave its UTXOs reserved for good.
 
 A deposit keeps its stamp until `completeZcashDeposit`. The stamp is the deposit's only guard
 against the same request being started again over a recorded verdict: removed at the record,
@@ -363,9 +375,10 @@ accepted for a request started again.
 **Solution.** The MPC attests an `executed` verdict at the height of the block that holds the
 transaction, and an `unviable` verdict at the height at which it was decided. In step 4 the
 attestation is then at height `h`, at or below the new stamp, so it is recorded stale and
-`unviable`: nothing is inserted and nothing is minted. A first attestation is never stale
-for this reason: the transaction is signed only after its request is stamped, so the block
-that holds it is above every height the vault had recorded by then.
+`unviable`: nothing is inserted and nothing is minted. The first attestation, submitted again
+for the new request, is at the same height `h` and is stale too. The rule never makes the
+first attestation of a request stale: the transaction is signed only after its request is
+stamped, so the block that holds it is above every height the vault had recorded by then.
 
 The ERC20 vault rests on the same rule
 ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), and it leaves
