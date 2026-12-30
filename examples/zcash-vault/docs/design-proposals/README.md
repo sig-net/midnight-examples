@@ -4,4 +4,3 @@ Major upgrades or feature builds on the Zcash vault contract start their life he
 
 ## Design Proposals So Far
 - [Unshielded Zcash](./001-unshielded-zcash/README.md)
-- [Unshielded Zcash: deposit pseudocode](./002-unshielded-zcash-pseudocode/README.md)
