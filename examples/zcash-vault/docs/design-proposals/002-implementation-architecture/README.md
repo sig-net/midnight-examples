@@ -386,7 +386,8 @@ asserts that the call passes the **gate**:
   `zcashFlushGap` seconds after `zcashLastFlushTime`, the `now` of the last flush on time.
 
 The circuit takes `now` on every call, but for a batch of `zcashBatchMin` withdraws or more
-the flush reads no `now`, and neither reads nor writes `zcashLastFlushTime`. A flush on time writes its `now` there. The circuit cannot read the
+the flush reads no `now`, and neither reads nor writes `zcashLastFlushTime`. A flush on time
+writes its `now` there. The circuit cannot read the
 block time, only compare a value with it, so `now` is the caller's. A flush on time asserts
 `blockTimeGte(now)` and `blockTimeLt(now + zcashFlushTolerance)`: `now` is at most the block
 time and less than `zcashFlushTolerance` seconds before it, so a caller shifts it by the

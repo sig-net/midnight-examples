@@ -147,8 +147,8 @@
 <mxCell id="side-other-430" value="&lt;b&gt;Proves:&lt;/b&gt; a flush of Alice and Carol&lt;br&gt;&lt;b&gt;Against:&lt;/b&gt; the state it read&lt;br&gt;&lt;b&gt;On:&lt;/b&gt; its own machine" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
 <mxGeometry x="980" y="372" width="260" height="66" as="geometry" />
 </mxCell>
-<mxCell id="side-winner-860" value="&lt;b&gt;Proves:&lt;/b&gt; a flush of Carol and Dave&lt;br&gt;&lt;b&gt;Against:&lt;/b&gt; the state its first flush&lt;br&gt;leaves, before it is on the chain&lt;br&gt;&lt;b&gt;On:&lt;/b&gt; its own machine" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-<mxGeometry x="170" y="740" width="270" height="86" as="geometry" />
+<mxCell id="side-winner-860" value="&lt;b&gt;Proves:&lt;/b&gt; a flush of Carol and Dave&lt;br&gt;&lt;b&gt;Against:&lt;/b&gt; the state it read&lt;br&gt;&lt;b&gt;Knows:&lt;/b&gt; what its first flush leaves,&lt;br&gt;before that flush is on the chain&lt;br&gt;&lt;b&gt;On:&lt;/b&gt; its own machine" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
+<mxGeometry x="170" y="740" width="270" height="106" as="geometry" />
 </mxCell>
 <mxCell id="side-other-960" value="&lt;b&gt;Proves:&lt;/b&gt; a flush of Carol and Dave&lt;br&gt;&lt;b&gt;Against:&lt;/b&gt; the state it read&lt;br&gt;&lt;b&gt;On:&lt;/b&gt; its own machine" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
 <mxGeometry x="980" y="867" width="260" height="66" as="geometry" />
