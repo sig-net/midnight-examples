@@ -17,6 +17,27 @@ of its outcome, is the
 of the repository README. The contract this design follows wherever Zcash allows is the
 [ERC20 vault](../../../../erc20-vault/contract/src/erc20-vault.compact).
 
+The proposal reads in this order:
+
+- [What a UTXO is](#what-a-utxo-is), [the actor map](#the-actor-map), [the vault's UTXO
+  set](#the-vaults-utxo-set) and [the height](#the-height): what the vault holds and how it
+  learns of the Zcash chain.
+- [The deposit](#the-deposit), [the withdraw](#the-withdraw) and [the batch
+  flush](#the-batch-flush): the three flows, each a numbered step list beside its diagram.
+- [The proving race](#the-proving-race), [why the flush gate's time can be
+  trusted](#why-the-flush-gates-time-can-be-trusted), [off-chain coin
+  selection](#off-chain-coin-selection) and [consolidation](#consolidation): how a batch is
+  chosen and what that choice cannot prevent.
+- [The simplified Compact](#the-simplified-compact) and [what the vault requires of the
+  MPC](#what-the-vault-requires-of-the-mpc): the ledger, the circuits and the MPC's part.
+- [What is left to tune](#what-is-left-to-tune), [known limitations](#known-limitations) and
+  [what is still open](#what-is-still-open).
+
+Six diagrams go with it: the actor map (`actor-map.drawio.png`), the deposit
+(`deposit.drawio.png`), the withdraw (`withdraw.drawio.png`), the batch flush
+(`batch-flush.drawio.png`), the proving race (`proving-race.drawio.png`) and the timeline of
+the flush gate (`flush-gate.drawio.png`).
+
 ## What a UTXO is
 
 Zcash holds transparent ZEC the way Bitcoin does: there are no account balances, only
@@ -367,7 +388,9 @@ The circuit cannot read the block time, only compare a value with it, so `now` i
 caller's. The flush asserts `blockTimeGte(now)` and `blockTimeLt(now + zcashFlushTolerance)`:
 `now` is at most the block time and less than `zcashFlushTolerance` seconds before it, so a
 caller shifts it by the tolerance at most. The gate is therefore a rate limit with slack, and
-two flushes that pass on time alone are at least the gap less the tolerance apart.
+two flushes that pass on time alone are at least the gap less the tolerance apart, as
+[Why the flush gate's time can be trusted](#why-the-flush-gates-time-can-be-trusted) works
+through.
 
 Every flush writes `zcashLastFlushTime` and `zcashFlushHeight`, so two flushes that land in
 one block contend, and the second fails. Batches run side by side across blocks: a batch is
@@ -389,7 +412,9 @@ The flush asserts what makes the payout valid and what keeps the vault whole:
 
 A withdraw that no flush serves stays pending, and the vault promises no service. Its owner
 can flush it alone once the gap has passed, and has the amount and the contribution back
-through `completeZcashWithdraw` if that batch is unviable.
+through `completeZcashWithdraw` if that batch is unviable
+([Known limitations](#known-limitations)). Which UTXOs a flusher names is worked out off the
+chain, as [Off-chain coin selection](#off-chain-coin-selection) sets out.
 
 The diagram below serves three withdraws in two batches. The vault holds two UTXOs, `u1` of
 4 ZEC and `u2` of 1 ZEC. The deployer has set `zcashBatchMin` to 2, `zcashFlushGap` to
@@ -440,6 +465,170 @@ As illustrated, the flow comprises 7 steps:
     withdraws, removes the batch and its reservation, and records the change `cA` at output 2
     of batch A's payout. Batch B is unaffected.
   - Available: `cA` 0.49985. Reserved: batch B, `u2` 1.
+
+## The proving race
+
+![The proving race](proving-race.drawio.png)
+
+A Midnight transaction is proved on its caller's machine, before it is submitted, against the
+ledger state the caller has seen. The proof fixes every ledger value the circuit reads, and
+the transaction fails when one of them has changed by the time it lands
+([Contention handling](../../../../erc20-vault/docs/contention-handling.md)). Every flush
+reads and writes `zcashLastFlushTime` and `zcashFlushHeight`, so of two flushes proved
+against the same state only the first to land succeeds. The proof of the second is void, and
+its caller must read the new state and prove again.
+
+The problem therefore lies in what a Compact transaction is, a proof over the state it read,
+and not in a rule of the vault that a better rule would remove. Proving takes time, and a
+caller can start it only once it knows the state to prove against. The caller whose flush has
+just been built knows the state that flush leaves before anyone else does, because it chose
+every value the flush writes. It can prove its next flush against that state while the other
+callers wait to see it on the chain, and land first again. For as long as it keeps this up,
+the other callers' flushes are void, and it alone chooses which pending withdraws are served,
+in which batches and from which UTXOs.
+
+What the winner gains is bounded by the flush's assertions. It cannot pay a withdraw less than
+its amount, pay anyone else, or reserve a superfluous UTXO
+([The batch flush](#the-batch-flush)). What it holds is the choice of who is served and when.
+
+The gate mitigates the race for small batches only. A batch below `zcashBatchMin` passes on
+time alone, so the winner can flush one at most once per gap less the tolerance, and cannot
+pick pending withdraws off one or two at a time in quick succession. The gate does nothing
+against full batches: a batch of `zcashBatchMin` withdraws or more passes at any time, and the
+winner may flush such batches one after another, choosing the withdraws of each.
+
+A flusher pays no vault fee. Each withdrawer pays the vault fee `zcashWithdrawFee` and the
+miner fee contribution `zcashMinerFeeContribution` at `startZcashWithdraw`, whoever later
+flushes the withdraw. Winning the race costs the winner its own proving and the Midnight fees
+of its own transactions, and a caller who loses has spent its proving on a void transaction.
+
+This version does not address the race. Serving withdraws in the order they started would, and
+ordering is outside this version: [Known limitations](#known-limitations) lists the race, and
+[issue 1](design-issues.md#1-the-winner-of-the-race-to-flush-chooses-who-is-served) states the
+problem and its requirement.
+
+## Why the flush gate's time can be trusted
+
+![Timeline of the flush gate](flush-gate.drawio.png)
+
+A circuit cannot read the block time. Compact offers comparisons with it instead, and the
+flush asserts two of them on the caller's `now`:
+
+- `blockTimeGte(now)`: the block time is at or after `now`, so `now` is never ahead of the
+  block.
+- `blockTimeLt(now + zcashFlushTolerance)`: the block time is before `now` plus the tolerance,
+  so `now` is less than `zcashFlushTolerance` seconds behind the block.
+
+The caller chooses `now`, and the comparisons are made against the time of the block that
+applies the transaction, so `now` lies in a window of the tolerance that ends at the block
+time: after the block time less the tolerance, and at or before the block time. A `now`
+outside that window fails the flush. That the comparisons behave on a chain as their names say
+is assumed: both compile with Compact 0.38.0, and neither has been run on a chain.
+
+The gate compares `now` with `zcashLastFlushTime`, the `now` of the last flush, which every
+flush writes whichever way it passed the gate. A flush passes on time when `now` is at least
+`zcashLastFlushTime + zcashFlushGap`. Since `now` is never ahead of its block, and the last
+flush's `now` was less than the tolerance behind its own block, a flush that passes on time
+lands in a block more than the gap less the tolerance after the block of the last flush. The
+gate is a rate limit with slack: the real gap between two flushes is at least
+`zcashFlushGap - zcashFlushTolerance`, and it is not a clock, since no flush learns the time
+itself, only that its `now` lies in the window.
+
+**Example.** The deployer sets `zcashFlushGap` to 600 seconds and `zcashFlushTolerance` to
+120 seconds, values chosen for the example.
+
+- **Flush A** lands in a block of time 10:00:00. Its `now` must be after 09:58:00 and at or
+  before 10:00:00: a `now` of 10:00:05 fails `blockTimeGte`, and a `now` of 09:58:00 fails
+  `blockTimeLt`. Its caller passes 09:58:30, which the flush writes to `zcashLastFlushTime`.
+- **The next flush on time** needs a `now` of at least 09:58:30 plus 600 seconds, 10:08:30.
+  Its `now` is never ahead of its block, so it lands in a block of time 10:08:30 or later,
+  8 minutes 30 seconds after flush A's block.
+- **The slack.** Had flush A's caller passed a `now` just after 09:58:00, the earliest block
+  of the next flush on time would be just after 10:08:00, 8 minutes after flush A's block.
+  That is the gap less the tolerance, and no choice of `now` brings it closer.
+- **A late transaction.** A caller who reads its clock at 10:08:30, passes it as `now` and
+  lands in a block of 10:10:45 fails `blockTimeLt`, since 10:08:30 is 135 seconds behind that
+  block. It must prove again with a fresher `now`.
+
+The tolerance therefore trades two things. A larger tolerance leaves a flusher longer to prove
+and land its transaction after it fixes `now`, and lets the real gap fall further below
+`zcashFlushGap`. A batch of `zcashBatchMin` withdraws or more passes on its number alone, and
+the time comparisons still bound the `now` it writes.
+
+## Off-chain coin selection
+
+A flusher names the UTXOs of a payout itself. The flush checks the choice and never makes it,
+so choosing is the work of the vault's off-chain code, which any flusher runs before it
+proves. The selection takes:
+
+- the available UTXOs and their values, read from `zcashAvailableUtxos`. A UTXO a batch has
+  reserved is not there, so two batches never choose the same one.
+- the pending withdraws the flusher has chosen to serve, read from `zcashWithdrawRequests`:
+  the amount and the miner fee contribution of each.
+- the settings the flush checks against: `zcashMarginalFee`, `zcashStandardInputSize`,
+  `zcashDustThreshold`, and the limits of 8 UTXOs and 16 withdraws a flush takes.
+
+It must meet these requirements:
+
+- **As many UTXOs as the flush allows.** Every payout spends its inputs into one change
+  output, so a payout of many inputs merges them, which keeps the vault's UTXOs from splitting
+  into ever smaller ones ([Consolidation](#consolidation)). The flush bounds how many: no input
+  may be superfluous, and the contributions must cover the
+  [ZIP-317](https://zips.z.cash/zip-0317) fee of every input. The selection therefore prefers
+  several smaller UTXOs to one large one, wherever every one of them is still needed.
+- **Never above the limits.** At most 8 UTXOs and 16 withdraws, and a choice the flush would
+  refuse is never proposed: each UTXO needed, the amounts and the fee covered, the fee within
+  the contributions, and change of zero or at least the dust floor.
+- **A clear answer when the chosen withdraws cannot all be served.** When no choice of UTXOs
+  serves the whole set, the selection says so and says why: no 8 UTXOs cover the amounts and
+  the fee, the contributions cannot pay the fee of the inputs needed, or every covering choice
+  leaves dust change. The flusher then drops a withdraw from the set or waits for change to
+  return, and is never left proving a flush that fails.
+
+The contributions cap the input count. With the contribution of 10 000 zatoshis and the
+marginal fee of 5 000 zatoshis of [the batch flush](#the-batch-flush)'s example, and a signed
+input that fits the standard input size, so that each input is one logical action, a batch of
+n withdraws holds 10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k
+is then at most 2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8.
+With the marginal fee of 1 000 zatoshis that ZIP-317 sets from Revision 2, the same
+contribution pays for 8 inputs in any batch.
+
+### Candidate libraries
+
+Two npm packages could carry the selection, and neither knows Zcash:
+
+| Package | Verified | Not verified |
+| --- | --- | --- |
+| `coinselect` 3.1.13 | It is on npm at that version, from the repository `bitcoinjs/coinselect`, described as "A transaction input selection module for bitcoin." | That its fee model can be made to follow ZIP-317, and that it offers a strategy that spends as many inputs as allowed. |
+| `@scure/btc-signer` 2.5.0 | It is on npm at that version, from the repository `paulmillr/scure-btc-signer`, described as "Audited & minimal library for Bitcoin. Handle transactions, Schnorr, Taproot, UTXO & PSBT". | The same two points, and whether its UTXO selection can be used apart from the Bitcoin transactions it builds. |
+
+The selection's rules are the flush's assertions, so whichever library is used, the vault's
+code checks its answer against those rules before the flusher proves.
+
+## Consolidation
+
+This version has no consolidation circuit. Payouts merge UTXOs as a side effect, through
+[the selection](#off-chain-coin-selection), and nothing else does.
+
+The need comes from the input limit. The vault can hold enough ZEC for a set of withdraws and
+still be unable to serve them, when no 8 of its UTXOs cover the amounts, or when every choice
+that covers them holds a superfluous input or leaves change below the dust floor. Merging
+UTXOs is then the way out.
+
+A consolidation would be a transaction of the vault's own, reserved and attested as a payout
+is: up to 8 of its UTXOs in, one output to the vault's own address, and no withdraw served. A
+circuit that builds it faces these challenges, the first of them unsolved:
+
+- **The miner fee.** Nobody pays it. A payout's fee is paid by the contributions of the
+  withdraws it serves, and a consolidation serves none. If the vault paid it from its own
+  holdings, the ZEC it holds would fall below the vault coins in circulation.
+- **Who may call it, and how often.** Each consolidation reserves UTXOs until its attestation
+  is recorded, so a caller who consolidated at will could keep the vault's UTXOs out of the
+  flushes' reach. It needs a gate of its own.
+- **Contention with the flush.** It takes UTXOs from `zcashAvailableUtxos` as a flush does, so
+  the two compete for the same UTXOs, and the proving race extends to it.
+- **Its own limits.** One consolidation merges at most 8 UTXOs, its output must be at least
+  the dust floor, and its circuit adds to the contract's size.
 
 ## The simplified Compact
 
@@ -916,26 +1105,78 @@ Attesting:
   vault rests on the same rule
   ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)).
 
+## What is left to tune
+
+Nothing in this proposal is measured: the full circuits do not exist yet, so every constant
+below is a placeholder that the implementation tunes.
+
+The target of the flush is **k <= 12**. A circuit of size k is proved over a table of 2^k
+rows, so the flush is to fit within 4 096 rows. A circuit's size is fixed when it is
+compiled, by the lengths of its vectors, so the flush costs the same for a batch of one as
+for a full one. The input limit and the batch limit are therefore what the target bounds.
+
+That bound pulls against itself. A vault of few large UTXOs serves a large batch with few
+inputs, and a vault of many UTXOs runs many batches side by side:
+
+- **Few large UTXOs.** The vault holds 10 ZEC as one UTXO. Any batch spends it, so one batch is
+  open at a time, and every other flush waits until that batch's change is recorded, a wait of
+  the payout's confirmations at least.
+- **Many small UTXOs.** The vault holds 10 ZEC as 100 UTXOs of 0.1 ZEC. Many batches can be
+  open together, but a withdraw of 1 ZEC needs 10 inputs, more than the 8 a flush takes, and
+  cannot be served until the UTXOs are merged ([Consolidation](#consolidation)).
+- **Between them.** The vault holds 10 ZEC as 10 UTXOs of 1 ZEC. A withdraw of up to 8 ZEC is
+  served, and batches that need a few UTXOs each can run side by side.
+
+A larger input limit serves larger withdraws from small UTXOs and grows the circuit, so the
+input limit is chosen against k <= 12 and against the withdraws the vault expects.
+
+The constants left to tune:
+
+| Constant | Where it is set | What it trades |
+| --- | --- | --- |
+| The batch size N, `zcashBatchMin` | the deployer | A small N lets full batches pass at any time, and a large N leaves most flushes waiting on the gap. |
+| The batch limit, 16 withdraws | the length of `inIndexes`, fixed at compile time | More withdraws per payout against the size of the circuit. |
+| The input limit of a batch, 8 UTXOs | the length of `utxos` in `flushZcashWithdraw`, fixed at compile time | Larger withdraws from small UTXOs against the size of the circuit. |
+| The input limit of a deposit, 8 UTXOs | the length of `utxos` in `startZcashDeposit`, fixed at compile time | Fewer sweeps of a deposit address against the size of the circuit. |
+| The time gap, `zcashFlushGap` | the deployer | How long a small batch waits against how often the winner of [the proving race](#the-proving-race) may flush one. |
+| Its tolerance, `zcashFlushTolerance` | the deployer | Time to prove and land a flush against the slack of the gate ([Why the flush gate's time can be trusted](#why-the-flush-gates-time-can-be-trusted)). |
+| The expiry window, `zcashExpiryWindow` | the deployer | A payout's life against how long a payout that is never mined holds its UTXOs, worked through in [The height](#the-height). |
+| The miner fee contribution, `zcashMinerFeeContribution` | the deployer | The inputs a batch can pay for against the cost of a withdraw ([Off-chain coin selection](#off-chain-coin-selection)). |
+
+## Known limitations
+
+This version knows of these and does not solve them. Each is accepted for this version, and
+ordering, which would solve the first, is outside it.
+
+- **The proving race.** Whoever lands a flush first can keep landing flushes, and chooses who
+  is served and when ([The proving race](#the-proving-race)). The gate limits small batches
+  and not full ones.
+- **No promise of service.** The vault promises no withdraw a flush. The owner of a pending
+  withdraw may flush it alone once the gap has passed, and there is no circuit to cancel it.
+- **A batch dead on arrival from a stale flush height.** The vault learns the Zcash height
+  only from attestations, so on a quiet vault the flush height falls behind the chain and a
+  batch flushed from it is attested `unviable` at once ([The height](#the-height)). Keeping
+  activity going, and naming the most recent attestation at each flush, is the operator's
+  duty.
+- **The vault fee on an unviable batch.** The owner of a withdraw whose batch is unviable has
+  the amount and the miner fee contribution back, and the vault fee is kept: the fee recipient
+  has held it since the withdraw started.
+
 ## What is still open
 
 Each of these is a requirement this proposal states and does not yet meet. The problem behind
-each, and the candidates, are in [Design issues and solutions](design-issues.md).
+the first two, and the candidates, are in [Design issues and solutions](design-issues.md).
 
 - **A bound on a deposit's expiry height.** Any height up to 499 999 999 is accepted for a
   sweep, by the contract and by the MPC. A batch's payout is bounded by the expiry window.
-- **The vault's Zcash clock.** The vault learns the Zcash height only from attestations, so
-  on a quiet vault the flush height falls behind the chain, and a batch flushed from it is
-  dead on arrival ([The height](#the-height)).
 - **A deployer replacement.** The deployer has no way to free a reservation whose payout will
   never be mined before its expiry. The likely form spends one of its UTXOs back to the vault,
   and needs the MPC to attest the original request `unviable` once one of its inputs is spent
   elsewhere, as [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)
   states.
-- **Consolidation.** The vault can hold enough ZEC for a set of withdraws and still be unable
-  to serve them, when no 8 of its UTXOs cover the amounts, or when every choice that covers
-  them holds a superfluous input or leaves change below the dust floor. Merging UTXOs is then
-  a need.
+- **Pruning `zcashAttestedHeights`.** `recordAttestation` writes an entry for every
+  attestation it records and no circuit removes one, so the map grows with every request. A
+  rule for removing entries no flusher will name is still to be found.
 
-The strategy by which a relayer chooses UTXOs for a flush, and the number of confirmations
-the MPC waits for, stay the open questions of
+The number of confirmations the MPC waits for stays an open question of
 [001](../001-unshielded-zcash/README.md#6-open-questions).
