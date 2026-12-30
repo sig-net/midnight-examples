@@ -24,8 +24,8 @@ Zcash holds transparent ZEC the way Bitcoin does: there are no account balances,
 (its inputs) and creates new ones (its outputs), each output a value locked to an address. An
 address owns the UTXOs locked to it, and its balance is their sum.
 
-- A UTXO is named by its **outpoint**: the `txid` of the transaction that created it and its
-  position `vout` among that transaction's outputs.
+- A UTXO is named by its **outpoint** (the `txid` of the transaction that created it and its
+  position `vout` among that transaction's outputs), written `(txid, vout)`.
 - A transaction names each UTXO it spends, and a UTXO can be spent once. The difference
   between the inputs and the outputs is the **miner fee**.
 - A transaction carries an **expiry height**: it is valid in a block at or below that height
@@ -91,18 +91,14 @@ The vault records the UTXOs of its own address in two maps, and a UTXO is never 
 | `zcashAvailableUtxos` | `(txid, vout) -> value`: the UTXOs the vault owns and may spend |
 | `zcashReservedUtxos` | `requestId -> (inIndex, UTXOs, sum)`: the UTXOs a withdraw has taken and not yet settled, with the withdraw that took them |
 
-A vault UTXO lives through these states:
+A vault UTXO `(txid, vout)` lives through these states:
 
-1. **Unknown to the vault.** A transaction that pays the vault has been built, and perhaps
-   mined, but no attestation of it is recorded.
-2. **Available.** An attestation of an executed deposit puts its output `(txid, 0)` in
-   `zcashAvailableUtxos`. An attestation of an executed withdraw puts its change `(txid, 1)`
-   there.
-3. **Reserved.** A flush of a withdraw moves the UTXOs it spends from `zcashAvailableUtxos` to
-   `zcashReservedUtxos`, under the withdraw's request id.
-4. **Spent**, when the withdraw's attestation says it executed: the reservation is removed.
-   Or back to **available** (state 2), when it says the withdraw was unviable: the
-   reservation's UTXOs return to `zcashAvailableUtxos`, and a later flush may choose them.
+| State | Ledger field | Moved there by | Description |
+| --- | --- | --- | --- |
+| **Unknown** | none | a sweep or a payout that creates it | The transaction that pays the vault has been built, and perhaps mined, but no attestation of it is recorded. |
+| **Available** | `zcashAvailableUtxos` | the attestation of an executed deposit or withdraw, or of an unviable withdraw | The vault owns the UTXO and a flush may choose it. An executed deposit adds the sweep's output, an executed withdraw adds the payout's change, and an unviable withdraw returns the UTXOs it had reserved. |
+| **Reserved** | `zcashReservedUtxos` | a flush that serves a withdraw | The UTXO is an input of that withdraw's payout and is held under its request id until the payout's verdict is recorded. |
+| **Spent** | none | the attestation of an executed withdraw | The payout spent the UTXO and its reservation is removed. |
 
 These states are what the two maps hold, and no field of the contract records them: a
 request has too few states for a state machine to earn its place.
@@ -110,6 +106,29 @@ request has too few states for a state machine to earn its place.
 The vault learns a `txid` from the relayer, which knows it once the transaction is built. The
 MPC's attestation signs a hash of the `txid`, and the vault records a UTXO only when the
 `txid` it is given matches that hash.
+
+### Where the vault's outputs sit
+
+The vault never sees the Zcash transaction itself, only its `txid` and its verdict, so it can
+record an output as its own only when it knows in advance at which position `vout` that output
+sits. The circuits that build the vault's two transactions therefore fix their layout:
+
+| Transaction | Output 0 | Output 1 |
+| --- | --- | --- |
+| The sweep of a deposit | `amount`, to the vault's own address | none |
+| The payout of a withdraw | the amount less the miner fee, to the destination | the change, to the vault's own address, when the reserved UTXOs are worth more than the amount |
+
+An executed deposit therefore puts `(txid, 0)` in `zcashAvailableUtxos`, and an executed
+withdraw with change puts `(txid, 1)` there.
+
+**Example.** A user deposits 1.0 ZEC, and the sweep's `txid` is `t1`. Its attestation puts
+`(t1, 0) -> 1.0` in `zcashAvailableUtxos`: the UTXO is available. A withdraw of 0.4 ZEC
+reaches the head of the queue, and its flush chooses `(t1, 0)` and moves it to
+`zcashReservedUtxos`: the UTXO is reserved. The payout, with `txid` `t2`, pays 0.4 ZEC less
+the miner fee to the destination at output 0 and the 0.6 ZEC of change to the vault at output
+1. Its attestation of `executed` removes the reservation, so `(t1, 0)` is spent, and puts
+`(t2, 1) -> 0.6` in `zcashAvailableUtxos`. Had it attested `unviable`, `(t1, 0)` would have
+returned to `zcashAvailableUtxos` and `t2` would have created nothing.
 
 ## The height
 
@@ -206,7 +225,8 @@ As illustrated, the flow comprises 7 steps:
     `txid`. It verifies the MPC's signature with `mpcResponseKey`, records the verdict on the
     request (`unviable` when the attestation is stale) and raises the height.
   - On `executed` it checks the `txid` against the attested hash and puts `(txid, 0)` with the
-    deposit's amount in `zcashAvailableUtxos`. The vault owns the UTXO from here, whether or
+    deposit's amount in `zcashAvailableUtxos`, at the position
+    [where the vault's outputs sit](#where-the-vaults-outputs-sit). The vault owns the UTXO from here, whether or
     not the user ever completes.
 - **7.** completeZcashDeposit(...) settles the request and mints
   - [completeZcashDeposit](#completezcashdeposit) proves the caller holds the secret key of the
@@ -271,7 +291,8 @@ As illustrated, the flow comprises 7 steps:
     `mpcResponseKey`, finds the withdraw through its reservation, records the verdict on it
     (`unviable` when the attestation is stale), removes the reservation and raises the height.
   - On `executed` the reserved UTXOs are spent, and the change `(txid, 1)` goes into
-    `zcashAvailableUtxos`. On `unviable` nothing was spent, and the reserved UTXOs go back to
+    `zcashAvailableUtxos`, at the position
+    [where the vault's outputs sit](#where-the-vaults-outputs-sit). On `unviable` nothing was spent, and the reserved UTXOs go back to
     `zcashAvailableUtxos`.
   - The change and the released UTXOs are written as the attestation is recorded, never
     through the queue, so the head of the queue never waits on something queued behind it.
