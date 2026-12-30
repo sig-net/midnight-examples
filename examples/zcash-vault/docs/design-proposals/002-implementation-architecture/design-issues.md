@@ -377,8 +377,8 @@ transaction, and an `unviable` verdict at the height at which it was decided. In
 attestation is then at height `h`, at or below the new stamp, so it is recorded stale and
 `unviable`: nothing is inserted and nothing is minted. The first attestation, submitted again
 for the new request, is at the same height `h` and is stale too. The rule never makes the
-first attestation of a request stale: the transaction is signed only after its request is stamped, so the block
-that holds it is above every height the vault had recorded by then.
+first attestation of a request stale: the transaction is signed only after its request is
+stamped, so the block that holds it is above every height the vault had recorded by then.
 
 The ERC20 vault rests on the same rule
 ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), and it leaves
