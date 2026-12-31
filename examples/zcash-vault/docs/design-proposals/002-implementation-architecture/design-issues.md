@@ -34,6 +34,7 @@ Each issue has one of four statuses:
 | 16 | [No promise of service](#16-no-promise-of-service) | Nothing obliges any flusher to serve a given pending withdraw, and its owner cannot cancel it. | not addressed in this version |
 | 17 | [A batch dead on arrival from a stale flush height](#17-a-batch-dead-on-arrival-from-a-stale-flush-height) | On a quiet vault the flush height falls behind, and a batch flushed from it has expired before it is signed. | not addressed in this version |
 | 18 | [The vault fee kept on an unviable batch](#18-the-vault-fee-kept-on-an-unviable-batch) | The owner of a withdraw whose batch is unviable has the amount and the contribution back, and pays the vault fee for nothing. | not addressed in this version |
+| 19 | [A payment sent straight to the vault's address](#19-a-payment-sent-straight-to-the-vaults-address) | ZEC paid to the vault's address by any transaction but a sweep or a payout is never recorded and cannot be spent. | not addressed in this version |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -284,7 +285,7 @@ make up the difference, and otherwise stays pending
   transaction does not cover the signatures, so it is known as soon as the transaction is built.
 - **The order of the payout's outputs.** 001 leaves it open, and this proposal fixes it,
   because the vault records its outputs by position:
-  [Where the vault's outputs sit](README.md#where-the-vaults-outputs-sit).
+  [Vault UTXO output indices](README.md#vault-utxo-output-indices).
 - **The fee formula.** 001 states the minimum fee as `5 000 x max(2, inputs, outputs)`, which is
   ZIP-317 before its Revision 2, with one [logical action](zcash-background-knowledge.md#terms)
   per input and per output.
@@ -332,8 +333,9 @@ so it is never relayed and never mined. zcashd sets the floor in
 and refuses a transaction with an output below it with the reason `dust` in
 [`IsStandardTx`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/policy/policy.cpp#L58-L126).
 For a [P2PKH](zcash-background-knowledge.md#terms) output its comment works the floor out as 54
-zatoshis. Whether other Zcash nodes, [Zebra](zcash-background-knowledge.md#terms) among them,
-apply the same floor was not established.
+zatoshis. zcashd has reached its end of support, and whether
+[Zebra](zcash-background-knowledge.md#terms), which succeeds it, applies the same floor is
+unverified.
 
 A payout has one output per withdraw of its batch and the change, and nothing in issues 2, 3
 and 10 keeps any of them from being dust. A withdraw's amount can be a few zatoshis, and so
@@ -508,6 +510,23 @@ owner who starts the withdraw again pays the vault fee again.
 **Status: not addressed in this version.** The fee recipient holds the fee from the start, so
 the complete has nothing to return it from. The README lists this under
 [Known limitations](README.md#known-limitations).
+
+## 19. A payment sent straight to the vault's address
+
+**Problem.** The vault records a UTXO at its own address, `zcashVaultPkh`, only when
+`recordAttestation` records the `executed` verdict of a transaction the vault built: the
+sweep of a deposit at output 0, or the change of a batch's payout at output n
+([Vault UTXO output indices](README.md#vault-utxo-output-indices)). Anyone can pay ZEC to that
+address in a transaction of their own. No request covers that transaction, so no attestation
+of it is ever recorded, and its UTXO stays out of `zcashAvailableUtxos`. The flush spends only
+UTXOs in `zcashAvailableUtxos`, so the payment is never spent, and its sender is minted no
+vault ZEC.
+
+**Requirement.** ZEC paid to the vault's address can be recovered or credited.
+
+**Status: not addressed in this version.** A user deposits through a deposit address of their
+own and `startZcashDeposit`, as [The deposit](README.md#the-deposit) sets out. The README
+lists this under [Known limitations](README.md#known-limitations).
 
 ## Rejected: a single queue for every UTXO operation
 
