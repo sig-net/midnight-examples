@@ -62,11 +62,18 @@ Seven actors take part.
 - **Zcash Blockchain.** Holds the user's deposit address, the vault's own address and the
   destination address of a withdraw.
 
-Anyone may call `flushZcashWithdraw` and `recordAttestation`: they take no secret, and every
-value they are given is checked. Any user may call `startZcashDeposit` and
-`startZcashWithdraw`, which bind the request to the caller's own secret key. Only the owner
-of a request may call `completeZcashDeposit` or `completeZcashWithdraw`: each needs the secret
-key whose ownership commitment the start recorded.
+The vault has six circuits:
+
+| Circuit | Description | Authentication |
+| --- | --- | --- |
+| [startZcashDeposit](#startzcashdeposit) | Starts a deposit: builds the sweep of the user's UTXOs at the deposit address to the vault's own address, and sends it to the MPC to sign. | Any user. The request is bound to the caller's secret key, whose ownership commitment it records. |
+| [recordAttestation](#recordattestation) | Records the MPC's verdict on a deposit or a batch, and on `executed` the UTXO the transaction creates for the vault. | Anyone. The attestation must verify against `mpcResponseKey`. |
+| [completeZcashDeposit](#completezcashdeposit) | Settles a deposit once its verdict is recorded, and on `executed` mints vault ZEC coins to the recipient the user names. | The depositor alone: the caller's secret key must match the ownership commitment the start recorded. |
+| [startZcashWithdraw](#startzcashwithdraw) | Starts a withdraw: burns a vault ZEC coin, takes the vault fee and records the withdraw, pending. | Any holder of a vault ZEC coin worth the amount, the vault fee and the miner fee contribution. The withdraw is bound to the caller's secret key, whose ownership commitment it records. |
+| [flushZcashWithdraw](#flushzcashwithdraw) | Pays a batch of pending withdraws: reserves the UTXOs of the vault it is given, builds the payout and sends it to the MPC to sign. | Anyone. The flush gate limits how often a batch smaller than `zcashBatchMin` passes. |
+| [completeZcashWithdraw](#completezcashwithdraw) | Settles a withdraw once its verdict is recorded, and on `unviable` mints the amount and the miner fee contribution back. | The withdrawer alone: the caller's secret key must match the ownership commitment the start recorded. |
+
+The circuits open to anyone take no secret, and every value they are given is checked.
 
 Twelve lines connect them: the user starts and completes deposits and withdraws on the vault,
 and pays ZEC to the deposit address. The relayer flushes batches of withdraws. The vault
@@ -106,20 +113,19 @@ A vault UTXO [`(txid, vout)`](zcash-background-knowledge.md#terms) lives through
 
 | State | Ledger field | Moved there by | Description |
 | --- | --- | --- | --- |
-| **Unknown** | none | a sweep or a payout that creates it | The transaction that pays the vault has been built, and perhaps mined, but no attestation of it is recorded. |
-| **Available** | `zcashAvailableUtxos` | the attestation of an executed deposit or batch, or of an unviable batch | The vault owns the UTXO and a flush may choose it. An executed deposit adds the sweep's output, an executed batch adds the payout's [change](zcash-background-knowledge.md#terms), and an unviable batch returns the UTXOs it had reserved. |
+| **Unknown** | none | a sweep or a payout that creates it | The transaction that pays the vault has been built, and perhaps mined, but no attestation of it is recorded. A payment sent straight to the vault's address is never attested, so its UTXO stays unknown and the vault cannot spend it ([issue 19](design-issues.md#19-a-payment-sent-straight-to-the-vaults-address)). |
+| **Available** | `zcashAvailableUtxos` | the attestation of an executed deposit or batch, or of an unviable batch | The UTXO is at the vault's own address, `zcashVaultPkh`, and the vault has recorded it, so a flush may choose it. An executed deposit adds the sweep's output, an executed batch adds the payout's [change](zcash-background-knowledge.md#terms), and an unviable batch returns the UTXOs it had reserved. |
 | **Reserved** | `zcashReservedUtxos` | a flush that opens a batch | The UTXO is an input of that batch's payout and is held under its request id until the payout's verdict is recorded. |
 | **Spent** | none | the attestation of an executed batch | The payout spent the UTXO and its reservation is removed. |
 
-These states are what the two maps hold, and no field of the contract records them: a
-request has too few states for a state machine to earn its place.
+These states are what the two maps hold, and no field of the contract records them.
 
 The vault never computes a Zcash `txid`. It needs one only to name the UTXOs a transaction creates
 for it, and it learns it from the relayer, which knows it once the transaction is built. The
 MPC's attestation signs a hash of the `txid`, and the vault records a UTXO only when the
 `txid` it is given matches that hash.
 
-### Where the vault's outputs sit
+### Vault UTXO output indices
 
 The vault never sees the Zcash transaction itself, only its `txid` and its verdict, so it can
 record an output as its own only when it knows in advance at which position `vout` that output
@@ -134,29 +140,52 @@ An executed deposit therefore puts `(txid, 0)` in `zcashAvailableUtxos`, and an 
 batch of n withdraws with change puts `(txid, n)` there. Two withdraws of one batch may name
 the same destination: each still has an output of its own.
 
-No output of either transaction is **dust**, an output worth less than three times the fee of
-spending it, which [zcashd](zcash-background-knowledge.md#terms)
-([`CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67-L81))
-refuses to [relay](zcash-background-knowledge.md#terms). The deployer sets the floor as
-`zcashDustThreshold`: a deposit's amount and a withdraw's amount are each at least it, and the
-flush refuses UTXOs whose change is above zero and below it. Issue 13 of [Design issues and
-solutions](design-issues.md#13-an-output-too-small-for-nodes-to-relay) says why.
+Three circuits validate the outputs against the dust floor `zcashDustThreshold`, a setting the
+deployer sets:
 
-**Example.** A user deposits 1.0 ZEC, and the sweep's `txid` is `t1`. Its attestation puts
-`(t1, 0) -> 1.0` in `zcashAvailableUtxos`: the UTXO is available. Alice withdraws 0.4 ZEC and
-Bob 0.3 ZEC, and a flush serves both in one batch, chooses `(t1, 0)` and moves it to
-`zcashReservedUtxos`: the UTXO is reserved. The payout, with `txid` `t2`, pays 0.4 ZEC to
-Alice's destination at output 0, 0.3 ZEC to Bob's at output 1, and the change of 0.3 ZEC less
-the miner fee to the vault at output 2. Its attestation of `executed` removes the reservation,
-so `(t1, 0)` is spent, and puts `(t2, 2)` with the change in `zcashAvailableUtxos`. Had it
-attested `unviable`, `(t1, 0)` would have returned to `zcashAvailableUtxos` and `t2` would
-have created nothing.
+- `startZcashDeposit` asserts that the deposit's amount, the sweep's one output, is at least
+  the floor.
+- `startZcashWithdraw` asserts that the withdraw's amount, paid whole at its output, is at
+  least the floor.
+- `flushZcashWithdraw` asserts that the batch's change is zero or at least the floor.
+
+An output below the floor is **dust**, and a transaction with a dust output is never
+[relayed](zcash-background-knowledge.md#terms), so its UTXOs would stay reserved until its
+expiry ([issue 13](design-issues.md#13-an-output-too-small-for-nodes-to-relay)).
+
+**Example.** A user deposits 1.0 ZEC, then Alice withdraws 0.4 ZEC and Bob 0.3 ZEC:
+
+- The deposit's sweep, with `txid` `t1`, pays 1.0 ZEC to the vault at output 0.
+- The sweep's attestation of `executed` puts `(t1, 0) -> 1.0` in `zcashAvailableUtxos`.
+- A flush serves Alice and Bob in one batch, chooses `(t1, 0)` and moves it to
+  `zcashReservedUtxos`.
+- The payout, with `txid` `t2`, pays 0.4 ZEC to Alice's destination at output 0, 0.3 ZEC to
+  Bob's at output 1, and the change of 0.3 ZEC less the miner fee to the vault at output 2.
+- The payout's attestation of `executed` removes the reservation and puts `(t2, 2)` with the
+  change in `zcashAvailableUtxos`.
+
+| Event | UTXO | State it leaves the UTXO in |
+| --- | --- | --- |
+| The sweep `t1` is built | `(t1, 0)` | Unknown |
+| The sweep's attestation of `executed` | `(t1, 0)` | Available, worth 1.0 ZEC |
+| The flush of Alice's and Bob's batch | `(t1, 0)` | Reserved under the batch's request id |
+| The payout `t2` is built | `(t2, 2)` | Unknown |
+| The payout's attestation of `executed` | `(t1, 0)` | Spent |
+| The payout's attestation of `executed` | `(t2, 2)` | Available, worth the change |
+
+Had the payout been attested `unviable`, `(t1, 0)` would have returned to
+`zcashAvailableUtxos` and `t2` would have created nothing.
 
 ## The height
 
-Every request ends with exactly one verdict, and the [expiry
-height](zcash-background-knowledge.md#terms) is what makes that possible. The MPC attests one of
-two:
+The height of this section is a Zcash block height, which the vault uses in three ways: as a
+transaction's [expiry height](zcash-background-knowledge.md#terms), as the height the vault
+has seen, and as the flush height a batch's payout expires from.
+
+### The verdicts the MPC attests
+
+Every request ends with exactly one verdict, and the expiry height is what makes that
+possible. The MPC attests one of two:
 
 - **`executed`**: mined in a block at or below its expiry height, with enough
   [confirmations](zcash-background-knowledge.md#terms).
@@ -166,16 +195,26 @@ two:
 The Signet verdicts include a third, `failed`, however, as determined in
 [001](../001-unshielded-zcash/README.md#change-3-smaller-changes), this outcome can never be received for a transparent Zcash
 transaction. The vault itself records `unviable` for an attestation decided
-before the request was sent, as below.
+before the request was sent, as [the height the vault has seen](#the-height-the-vault-has-seen)
+sets out.
+
+### Expiry by block height on Zcash
+
+An expiry height of zero means the transaction never expires
+([ZIP-203](https://zips.z.cash/zip-0203)), and the largest is 499 999 999. ZIP-203 names 40
+blocks as the default [expiry delta](zcash-background-knowledge.md#terms) from
+[Blossom](zcash-background-knowledge.md#terms) and recommends 120 blocks from
+[NU7](zcash-background-knowledge.md#terms), which is the margin a wallet would add to the
+current height.
+
+### Choosing the expiry height
 
 The user chooses the expiry height of a deposit's sweep when the deposit starts. Any height
-above zero and up to 499 999 999 is accepted: zero would mean the transaction never expires
-([ZIP-203](https://zips.z.cash/zip-0203)), and a bound below the maximum is still
-[open](#what-is-still-open). ZIP-203 names 40 blocks as the default [expiry
-delta](zcash-background-knowledge.md#terms) from [Blossom](zcash-background-knowledge.md#terms)
-and recommends 120 blocks from [NU7](zcash-background-knowledge.md#terms), which is the margin a
-wallet would add to the current height. The vault sets the expiry height of a batch's payout
-itself, from the flush height below.
+above zero and up to 499 999 999 is accepted: zero would mean the transaction never expires,
+and a bound below the maximum is still [open](#what-is-still-open). The vault sets the expiry
+height of a batch's payout itself, from [the flush height](#the-flush-height).
+
+### The height the vault has seen
 
 An attestation carries a Zcash block height: for `executed` the height of the block that
 holds the transaction, and for `unviable` the height at which the verdict was decided
@@ -198,9 +237,11 @@ vault ([Contention handling](../../../../erc20-vault/docs/contention-handling.md
   requests or two attestations never contend for it.
 - No circuit reads the counter, and the flush is no exception.
 
-**The flush height.** A batch's payout expires at `zcashFlushHeight + zcashExpiryWindow`. The
-deployer sets the window in blocks. The flush height is a Zcash height the vault holds for
-the flush alone, and only `flushZcashWithdraw` writes it:
+### The flush height
+
+A batch's payout expires at `zcashFlushHeight + zcashExpiryWindow`. The deployer sets the
+window in blocks. The flush height is a Zcash height the vault holds for the flush alone, and
+only `flushZcashWithdraw` writes it:
 
 - `recordAttestation` writes the height of every attestation it records into
   `zcashAttestedHeights`, under the request's id, once. A deposit's attestation counts as much
@@ -215,19 +256,24 @@ changed before it landed
 of attestations could then make every flush fail. An entry of `zcashAttestedHeights` is
 written once and never changed, so no attestation contends with a flush that reads it.
 
-The window is a trade between two costs, at Zcash's
-[target](zcash-background-knowledge.md#terms) of one block every 75 seconds
-([ZIP-208](https://zips.z.cash/zip-0208)). Take a flush height of 1 000 000:
+### The expiry window
+
+The window is a trade between two costs, at Zcash's block
+[target](zcash-background-knowledge.md#terms) of one block every 25 seconds from NU7
+([ZIP-218](https://zips.z.cash/zip-0218#abstract)). Take a flush height of 1 000 000:
 
 | Window | Expiry height | The payout's life after a fresh flush height | A batch is dead on arrival once the chain has reached |
 | --- | --- | --- | --- |
-| 40 blocks | 1 000 040 | 50 minutes | 1 000 040: the vault has seen no attestation for 50 minutes |
-| 120 blocks | 1 000 120 | 2 hours 30 minutes | 1 000 120: the vault has seen no attestation for 2 hours 30 minutes |
+| 40 blocks | 1 000 040 | 16 minutes 40 seconds | 1 000 040: the vault has seen no attestation for 16 minutes 40 seconds |
+| 120 blocks | 1 000 120 | 50 minutes | 1 000 120: the vault has seen no attestation for 50 minutes |
 
-With the window of 40 blocks and the chain at 1 000 010 when the flush lands, 12.5 minutes
-after the attestation the flusher named, the payout has 30 blocks, 37.5 minutes, to be mined.
-With the chain at 1 000 048 the payout has expired before the MPC reads it. A longer window
-survives a quieter vault, and holds the UTXOs of a payout that is never mined for longer.
+With the window of 40 blocks and the chain at 1 000 010 when the flush lands, 4 minutes 10
+seconds after the attestation the flusher named, the payout has 30 blocks, 12 minutes 30
+seconds, to be mined. With the chain at 1 000 048 the payout has expired before the MPC reads
+it. A longer window survives a quieter vault, and holds the UTXOs of a payout that is never
+mined for longer.
+
+### A stale flush height
 
 A batch flushed from a **stale flush height** is dead on arrival: the MPC attests it
 `unviable` at once
@@ -286,9 +332,9 @@ As illustrated, the flow comprises 7 steps:
     request (`unviable` when the attestation is stale), records the attested height in
     `zcashAttestedHeights` and raises the height.
   - On `executed` it checks the `txid` against the attested hash and puts `(txid, 0)` with the
-    deposit's amount in `zcashAvailableUtxos`, at the position
-    [where the vault's outputs sit](#where-the-vaults-outputs-sit). The vault owns the UTXO from here, whether or
-    not the user ever completes.
+    deposit's amount in `zcashAvailableUtxos`, at the index
+    [Vault UTXO output indices](#vault-utxo-output-indices) fixes. The vault owns the UTXO from
+    here, whether or not the user ever completes.
 - **7.** completeZcashDeposit(...) settles the request and mints
   - [completeZcashDeposit](#completezcashdeposit) proves the caller holds the secret key of the
     ownership commitment, requires a recorded verdict and removes the request's entries.
@@ -347,8 +393,8 @@ As illustrated, the flow comprises 7 steps:
     reservation and its stamp in `lastSeen`, records the attested height in
     `zcashAttestedHeights` and raises the height.
   - On `executed` the reserved UTXOs are spent, and the change `(txid, n)` of a batch of n
-    withdraws goes into `zcashAvailableUtxos`, at the position
-    [where the vault's outputs sit](#where-the-vaults-outputs-sit). On `unviable` nothing was
+    withdraws goes into `zcashAvailableUtxos`, at the index
+    [Vault UTXO output indices](#vault-utxo-output-indices) fixes. On `unviable` nothing was
     spent, and the reserved UTXOs go back to `zcashAvailableUtxos`.
   - The stamp goes on both verdicts, so a later batch whose payout is the same transaction is
     not refused as already open
@@ -425,7 +471,8 @@ The diagram below serves three withdraws in two batches. The vault holds two UTX
 ZEC and `u2` of 1 ZEC. The deployer has set `zcashBatchMin` to 2, `zcashFlushGap` to 600 seconds
 and `zcashMinerFeeContribution` to 10 000 [zatoshis](zcash-background-knowledge.md#terms)
 (0.0001 ZEC), and the marginal fee is 5 000 zatoshis, so a payout of one input and k outputs
-pays 5 000 x max(2, k) zatoshis. The last flush on time was two minutes ago. Alice withdraws 3
+pays 5 000 x max(2, k) zatoshis. The marginal fee is an example setting here: ZIP-317's
+Revision 2 lowers it to 1 000 zatoshis from Mainnet height 3 590 000. The last flush on time was two minutes ago. Alice withdraws 3
 ZEC, Bob 0.5 ZEC and Carol 0.5 ZEC, in that order.
 
 ![Batch flush with two batches side by side](batch-flush.drawio.png)
@@ -620,7 +667,7 @@ that each input is one [logical action](zcash-background-knowledge.md#terms), a 
 withdraws holds 10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k is
 then at most 2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8.
 With the marginal fee of 1 000 zatoshis that ZIP-317 sets from [Revision
-2](zcash-background-knowledge.md#terms), the same contribution pays for 8 inputs in any batch.
+2](zcash-background-knowledge.md#terms), from Mainnet height 3 590 000, the same contribution pays for 8 inputs in any batch.
 
 ### Candidate libraries
 
@@ -1112,7 +1159,7 @@ Attesting:
 - **`unviable` at once for a request already expired**: when the MPC reads a request whose
   expiry height is at or below the height of the latest block, the transaction can never be
   mined, and the MPC attests it `unviable` without waiting, as the Tron integration does. A
-  batch flushed from a [stale flush height](#the-height) is such a request, and the vault
+  batch flushed from a [stale flush height](#a-stale-flush-height) is such a request, and the vault
   relies on this to return its UTXOs quickly.
 - **`unviable` when an input is spent elsewhere**: once any input of the transaction is spent
   by another transaction, confirmed, the transaction can never be mined, and the MPC attests
@@ -1200,6 +1247,10 @@ ordering, which would solve the first, is outside it.
   the amount and the miner fee contribution back, and the vault fee is kept: the fee recipient
   has held it since the withdraw started
   ([issue 18](design-issues.md#18-the-vault-fee-kept-on-an-unviable-batch)).
+- **A payment sent straight to the vault's address.** The vault records a UTXO at its own
+  address only from the attestation of a sweep or a payout, so ZEC sent there by any other
+  transaction is never recorded and cannot be spent
+  ([issue 19](design-issues.md#19-a-payment-sent-straight-to-the-vaults-address)).
 
 ## What is still open
 
