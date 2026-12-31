@@ -111,7 +111,7 @@ key, which takes no path.
 
 ## The vault's UTXO set
 
-The vault records the UTXOs of its own address in two maps, and a UTXO is never in both.
+The vault records the UTXOs owned by its own Zcash address in one of two maps:
 
 | Ledger field | Holds |
 | --- | --- |
@@ -130,7 +130,7 @@ A vault UTXO `(txid, vout)` lives through these states:
 These states are what the two maps hold, and no field of the contract records them: a
 request has too few states for a state machine to earn its place.
 
-The vault never computes a `txid`. It needs one only to name the UTXOs a transaction creates
+The vault never computes a Zcash `txid`. It needs one only to name the UTXOs a transaction creates
 for it, and it learns it from the relayer, which knows it once the transaction is built. The
 MPC's attestation signs a hash of the `txid`, and the vault records a UTXO only when the
 `txid` it is given matches that hash.
@@ -178,9 +178,9 @@ possible. The MPC attests one of two:
 - **`unviable`**: the expiry height has passed, with enough confirmations, and it was not
   mined. Nothing was spent.
 
-The Signet verdicts include a third, `failed`, which
-[001](../001-unshielded-zcash/README.md#change-3-smaller-changes) finds a transparent Zcash
-transaction never receives. The vault itself records `unviable` for an attestation decided
+The Signet verdicts include a third, `failed`, however, as determined in
+[001](../001-unshielded-zcash/README.md#change-3-smaller-changes), this outcome can never be received for a transparent Zcash
+transaction. The vault itself records `unviable` for an attestation decided
 before the request was sent, as below.
 
 The user chooses the expiry height of a deposit's sweep when the deposit starts. Any height
