@@ -17,16 +17,16 @@ Each issue has one of four statuses:
 | # | Issue | Summary | Status |
 |---|---|---|---|
 | 1 | [The winner of the race to flush chooses who is served](#1-the-winner-of-the-race-to-flush-chooses-who-is-served) | Whoever lands a flush can keep landing them, and picks which withdraws are served. | not addressed in this version |
-| 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | Many small inputs push a fee fixed at the start below the relay minimum. | design |
+| 2 | [A reserved transaction that can never be mined](#2-a-reserved-transaction-that-can-never-be-mined) | Many small inputs push a fee fixed at the start below the [relay](zcash-background-knowledge.md#terms) minimum. | design |
 | 3 | [A withdraw can reserve more than it needs](#3-a-withdraw-can-reserve-more-than-it-needs) | The flush sets no upper limit, so a small withdraw can reserve every UTXO. | design |
-| 4 | [A withdraw already dead when it is flushed](#4-a-withdraw-already-dead-when-it-is-flushed) | A withdraw whose own expiry height has passed reserves UTXOs for a payout that can never be mined. | removed |
+| 4 | [A withdraw already dead when it is flushed](#4-a-withdraw-already-dead-when-it-is-flushed) | A withdraw whose own [expiry height](zcash-background-knowledge.md#terms) has passed reserves UTXOs for a payout that can never be mined. | removed |
 | 5 | [The height does not need the flush](#5-the-height-does-not-need-the-flush) | Every request and attestation passes through the flush only to update `zcashLastSeen`. | design |
 | 6 | [The expiry height has no upper bound](#6-the-expiry-height-has-no-upper-bound) | An unmined payout keeps its UTXOs reserved until an expiry of up to 499 999 999. | design |
 | 7 | [The vault has no Zcash clock while it is idle](#7-the-vault-has-no-zcash-clock-while-it-is-idle) | The vault learns the height only from attestations, so a quiet vault falls behind. | open |
 | 8 | [No recovery path for a stuck reservation](#8-no-recovery-path-for-a-stuck-reservation) | 001 gives the deployer no way to free the UTXOs of an unmined transaction. | open |
 | 9 | [No choice of UTXOs serves a withdraw though the vault holds enough](#9-no-choice-of-utxos-serves-a-withdraw-though-the-vault-holds-enough) | No choice of the vault's UTXOs that the flush accepts serves the withdraw, so it waits. | open |
 | 10 | [A miner fee that grows with the inputs the flusher picks](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks) | The fee is known only at the flush, and someone must be able to pay it whichever UTXOs are picked. | design |
-| 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the `txid`'s timing, output order, the fee formula and editorial slips in 001. | design |
+| 11 | [Smaller corrections to 001](#11-smaller-corrections-to-001) | Argument orders, the [`txid`](zcash-background-knowledge.md#terms)'s timing, output order, the fee formula and editorial slips in 001. | design |
 | 12 | [Every attestation contends with the flush](#12-every-attestation-contends-with-the-flush) | A flush that read the height would fail whenever an attestation raised it. | design |
 | 13 | [An output too small for nodes to relay](#13-an-output-too-small-for-nodes-to-relay) | Nodes refuse a transaction with a dust output, so a payout with one stays reserved until its expiry. | design |
 | 14 | [An unfinished withdraw blocks an identical one](#14-an-unfinished-withdraw-blocks-an-identical-one) | An unviable batch whose withdraws are never completed keeps its request id, so an identical batch cannot be flushed. | design |
@@ -69,20 +69,21 @@ its amount, pay anyone else, or reserve a superfluous UTXO
 ([issue 3](#3-a-withdraw-can-reserve-more-than-it-needs)). What it holds is the choice of who
 is served, when, in which batches and from which UTXOs.
 
-The flush gate mitigates the race for small batches only. A batch of fewer than
-`zcashBatchMin` withdraws passes on time alone, so the winner can flush one at most once per
-`zcashFlushGap` less `zcashFlushTolerance`, and cannot pick pending withdraws off one or two
-at a time in quick succession. A batch of `zcashBatchMin` withdraws or more passes at any
-time, and against such batches the gate does nothing. The mitigation has a price and not a
-limit: a caller short of `zcashBatchMin` pending withdraws can start withdraws of its own to
-make up the number, each costing it the vault fee and the miner fee contribution and paying
-its amount back to it, and its batch then passes at any time. A withdraw the winner never
-serves is [issue 16](#16-no-promise-of-service).
+The flush gate mitigates the race for small batches only. A batch of fewer than `zcashBatchMin`
+withdraws passes on time alone, so the winner can flush one at most once per `zcashFlushGap`
+less `zcashFlushTolerance`, and cannot pick pending withdraws off one or two at a time in quick
+succession. A batch of `zcashBatchMin` withdraws or more passes at any time, and against such
+batches the gate does nothing. The mitigation has a price and not a limit: a caller short of
+`zcashBatchMin` pending withdraws can start withdraws of its own to make up the number, each
+costing it the vault fee and the [miner fee](zcash-background-knowledge.md#terms) contribution
+and paying its amount back to it, and its batch then passes at any time. A withdraw the winner
+never serves is [issue 16](#16-no-promise-of-service).
 
-Only withdraws are batched. A deposit, the change of a batch and the release of a reservation
-each write a key that no other operation writes, so they never compete and are written as
-their attestation is recorded. Transparent Zcash has no contracts to call, so a withdraw is
-the only action a user asks the vault's own key to sign.
+Only withdraws are batched. A deposit, the [change](zcash-background-knowledge.md#terms) of a
+batch and the release of a reservation each write a key that no other operation writes, so they
+never compete and are written as their attestation is recorded.
+[Transparent](zcash-background-knowledge.md#terms) Zcash has no contracts to call, so a withdraw
+is the only action a user asks the vault's own key to sign.
 
 ## 2. A reserved transaction that can never be mined
 
@@ -100,16 +101,17 @@ anyone can broadcast it, and its attestation releases or spends the reservation.
 A deposit sweep reserves nothing of the vault, and a fee too low for it only lets the sweep
 expire, at the depositor's own cost, so it needs no floor.
 
-**Solution.** The miner fee of a batch's payout is the marginal fee times the larger of 2 and
-the number of actions, computed at the flush from the inputs it was given and the outputs it
-builds, one per withdraw and the change. An action is roughly one input or one output, and the
-count is whichever of the two is larger
-([the formula](README.md#commitments-and-the-miner-fee)). The fee is therefore the fee of the
-payout the flush builds, and the flush asserts that the batch's miner fee contributions cover
-it, as [issue 10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks) sets out. The
-revisions of ZIP-317 change two of its constants, the marginal fee and the standard input size,
-so both are settings the deployer sets (`zcashMarginalFee` and `zcashStandardInputSize`), never
-numbers fixed in a circuit.
+**Solution.** The miner fee of a batch's payout is the [marginal
+fee](zcash-background-knowledge.md#terms) times the larger of 2 and the number of actions,
+computed at the flush from the inputs it was given and the outputs it builds, one per withdraw
+and the change. An action is roughly one input or one output, and the count is whichever of the
+two is larger ([the formula](README.md#commitments-and-the-miner-fee)). The fee is therefore the
+fee of the payout the flush builds, and the flush asserts that the batch's miner fee
+contributions cover it, as [issue
+10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks) sets out. The
+[revisions](zcash-background-knowledge.md#terms) of ZIP-317 change two of its constants, the
+marginal fee and the standard input size, so both are settings the deployer sets
+(`zcashMarginalFee` and `zcashStandardInputSize`), never numbers fixed in a circuit.
 
 The caller keeps one influence on the fee: more inputs mean more actions. The contributions
 bound it, since the flush refuses a payout whose fee they do not cover, and so do the limit of
@@ -211,18 +213,19 @@ reservation lasts, and the replacement would end it sooner.
 
 ## 9. No choice of UTXOs serves a withdraw though the vault holds enough
 
-**Problem.** The vault can hold enough ZEC for a pending withdraw and still be unable to serve
-it, because no choice of its UTXOs passes the flush. Three rules cause it:
+**Problem.** The vault can hold enough [ZEC](zcash-background-knowledge.md#terms) for a pending
+withdraw and still be unable to serve it, because no choice of its UTXOs passes the flush. Three
+rules cause it:
 
 - A transaction takes a limited number of inputs, so when the vault's ZEC is split over many
   small UTXOs, no allowed number of them covers the amount.
-- The flush refuses a superfluous input
-  ([issue 3](#3-a-withdraw-can-reserve-more-than-it-needs)) and change below the dust floor
-  ([issue 13](#13-an-output-too-small-for-nodes-to-relay)). With
-  UTXOs of 5, 3 and 2 ZEC, a withdraw flushed alone whose amount and miner fee come to 5 ZEC
-  less 10 zatoshis, and a floor of 54 zatoshis, the vault holds 10 ZEC and no choice passes:
-  5 alone and 3 with 2 each leave 10 zatoshis of change, and every other choice holds a
-  superfluous input.
+- The flush refuses a superfluous input ([issue
+  3](#3-a-withdraw-can-reserve-more-than-it-needs)) and change below the dust floor ([issue
+  13](#13-an-output-too-small-for-nodes-to-relay)). With UTXOs of 5, 3 and 2 ZEC, a withdraw
+  flushed alone whose amount and miner fee come to 5 ZEC less 10
+  [zatoshis](zcash-background-knowledge.md#terms), and a floor of 54 zatoshis, the vault holds
+  10 ZEC and no choice passes: 5 alone and 3 with 2 each leave 10 zatoshis of change, and every
+  other choice holds a superfluous input.
 - The flush requires the batch's miner fee contributions to cover the fee of its inputs
   ([issue 10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks)), so a batch
   spends only as many inputs as its contributions pay for, and a small batch may pay for fewer
@@ -276,14 +279,15 @@ make up the difference, and otherwise stays pending
   `H(sk, "zcash-vault:user:", vault, cnt)` under its change 1 and
   `H(sk, vault, cnt, "zcash-vault:user:")` in its expanded flow. This proposal uses the
   second, `zcashUserCommitment(sk, vault, cnt)`.
-- **When the `txid` is known.** 001 says the `txid` is known once the relayer has broadcast
-  the transaction. Under ZIP-244 the `txid` of a version 5 transaction does not cover the
-  signatures, so it is known as soon as the transaction is built.
+- **When the `txid` is known.** 001 says the `txid` is known once the relayer has broadcast the
+  transaction. Under ZIP-244 the `txid` of a [version 5](zcash-background-knowledge.md#terms)
+  transaction does not cover the signatures, so it is known as soon as the transaction is built.
 - **The order of the payout's outputs.** 001 leaves it open, and this proposal fixes it,
   because the vault records its outputs by position:
   [Where the vault's outputs sit](README.md#where-the-vaults-outputs-sit).
-- **The fee formula.** 001 states the minimum fee as `5 000 x max(2, inputs, outputs)`, which
-  is ZIP-317 before its Revision 2, with one logical action per input and per output.
+- **The fee formula.** 001 states the minimum fee as `5 000 x max(2, inputs, outputs)`, which is
+  ZIP-317 before its Revision 2, with one [logical action](zcash-background-knowledge.md#terms)
+  per input and per output.
 - **The complete needs no output.** Once the `txid` is checked where the UTXO is recorded,
   the complete circuits read only the verdict.
 - **Editorial.** Step 6 of the deposit repeats a fragment of its checks, the numbering skips
@@ -317,17 +321,19 @@ entry: that is the race of
 
 ## 13. An output too small for nodes to relay
 
-**Problem.** A zcashd node refuses a transaction that creates an output worth less than three
-times the fee of spending it, at a fixed rate per byte. Such an output is called **dust**: it
-costs more to spend than it is worth to keep. A transaction with one is not standard, and on
-Mainnet and Testnet zcashd
-[keeps it out of its mempool](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L1868-L1871), so it is never relayed and never
-mined. zcashd sets the floor in
+**Problem.** A [zcashd](zcash-background-knowledge.md#terms) node refuses a transaction that
+creates an output worth less than three times the fee of spending it, at a fixed rate per byte.
+Such an output is called **dust**: it costs more to spend than it is worth to keep. A
+transaction with one is not standard, and on [Mainnet](zcash-background-knowledge.md#terms) and
+[Testnet](zcash-background-knowledge.md#terms) zcashd [keeps it out of its
+mempool](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L1868-L1871),
+so it is never relayed and never mined. zcashd sets the floor in
 [`CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67-L81)
 and refuses a transaction with an output below it with the reason `dust` in
 [`IsStandardTx`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/policy/policy.cpp#L58-L126).
-For a P2PKH output its comment works the floor out as 54 zatoshis. Whether other Zcash nodes,
-Zebra among them, apply the same floor was not established.
+For a [P2PKH](zcash-background-knowledge.md#terms) output its comment works the floor out as 54
+zatoshis. Whether other Zcash nodes, [Zebra](zcash-background-knowledge.md#terms) among them,
+apply the same floor was not established.
 
 A payout has one output per withdraw of its batch and the change, and nothing in issues 2, 3
 and 10 keeps any of them from being dust. A withdraw's amount can be a few zatoshis, and so
@@ -339,7 +345,7 @@ dust is never relayed either, and its deposit can only expire.
 **Requirement.** No output of a transaction the vault builds is dust.
 
 **Solution.** The floor is a setting the deployer sets, `zcashDustThreshold`, because it is a
-node's policy and not a consensus rule, and zcashd
+node's policy and not a [consensus rule](zcash-background-knowledge.md#terms), and zcashd
 [expects to change it](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/policy/policy.h#L79-L88).
 
 - `startZcashDeposit` requires the amount to be at least the floor, so the sweep's output and
