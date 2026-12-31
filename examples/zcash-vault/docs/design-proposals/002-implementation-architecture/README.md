@@ -1,8 +1,9 @@
 # 002: Implementation architecture of the unshielded Zcash vault
 
-This proposal designs the contract of a Midnight vault that holds transparent ZEC on the Zcash
-chain and issues shielded vault ZEC coins on Midnight against it. A user deposits ZEC and
-receives vault coins, and later surrenders vault coins to have ZEC paid to a Zcash address.
+This proposal designs the contract of a Midnight vault that holds
+[transparent](zcash-background-knowledge.md#terms) [ZEC](zcash-background-knowledge.md#terms) on
+the Zcash chain and issues shielded vault ZEC coins on Midnight against it. A user deposits ZEC
+and receives vault coins, and later surrenders vault coins to have ZEC paid to a Zcash address.
 The Sig Network Distributed MPC signs every Zcash transaction the vault asks for, and attests
 what became of it.
 
@@ -17,11 +18,16 @@ of its outcome, is the
 of the repository README. The contract this design follows wherever Zcash allows is the
 [ERC20 vault](../../../../erc20-vault/contract/src/erc20-vault.compact).
 
+To follow this proposal you need the Zcash concepts set out in
+[Zcash background knowledge](zcash-background-knowledge.md), beside this README: the UTXO as an
+input, as an output and on chain, the expiry height and the fee. Read it first. Its
+[table of terms](zcash-background-knowledge.md#terms) explains each Zcash word used here, such
+as ZIP, a Zcash Improvement Proposal.
+
 The proposal reads in this order:
 
-- [What a UTXO is](#what-a-utxo-is), [the actor map](#the-actor-map), [the vault's UTXO
-  set](#the-vaults-utxo-set) and [the height](#the-height): what the vault holds and how it
-  learns of the Zcash chain.
+- [The actor map](#the-actor-map), [the vault's UTXO set](#the-vaults-utxo-set) and [the
+  height](#the-height): what the vault holds and how it learns of the Zcash chain.
 - [The deposit](#the-deposit), [the withdraw](#the-withdraw) and [the batch
   flush](#the-batch-flush): the three flows, each a numbered step list beside its diagram.
 - [The proving race](#the-proving-race), [why the flush gate's time can be
@@ -32,32 +38,6 @@ The proposal reads in this order:
   MPC](#what-the-vault-requires-of-the-mpc): the ledger, the circuits and the MPC's part.
 - [What is left to tune](#what-is-left-to-tune), [known limitations](#known-limitations) and
   [what is still open](#what-is-still-open).
-
-Six diagrams go with it: the actor map (`actor-map.drawio.png`), the deposit
-(`deposit.drawio.png`), the withdraw (`withdraw.drawio.png`), the batch flush
-(`batch-flush.drawio.png`), the proving race (`proving-race.drawio.png`) and the timeline of
-the flush gate (`flush-gate.drawio.png`).
-
-## What a UTXO is
-
-Zcash holds transparent ZEC the way Bitcoin does: there are no account balances, only
-**unspent transaction outputs** (UTXOs). Every transaction spends some earlier outputs whole
-(its inputs) and creates new ones (its outputs), each output a value locked to an address. An
-address owns the UTXOs locked to it, and its balance is their sum.
-
-- A UTXO is named by its **outpoint** (the `txid` of the transaction that created it and its
-  position `vout` among that transaction's outputs), written `(txid, vout)`.
-- A transaction names each UTXO it spends, and a UTXO can be spent once. The difference
-  between the inputs and the outputs is the **miner fee**.
-- A transaction carries an **expiry height**: it is valid in a block at or below that height
-  and never after it ([ZIP-203](https://zips.z.cash/zip-0203)).
-- In the version 5 transaction format the `txid` commits to everything except the
-  signatures ([ZIP-244](https://zips.z.cash/zip-0244)). The `txid` of a vault transaction is
-  therefore known as soon as the transaction is built, before the MPC signs it.
-
-The vault's ZEC is a set of UTXOs locked to the vault's own address. To pay out, the vault
-must choose which of them to spend, and two payouts must never choose the same one. That
-choice is what this design is about.
 
 ## The actor map
 
@@ -111,6 +91,10 @@ key, which takes no path.
 
 ## The vault's UTXO set
 
+The vault's ZEC is a set of UTXOs locked to the vault's own address. To pay out, the vault
+must choose which of them to spend, and two payouts must never choose the same one. That
+choice is what this design is about.
+
 The vault records the UTXOs owned by its own Zcash address in one of two maps:
 
 | Ledger field | Holds |
@@ -118,12 +102,12 @@ The vault records the UTXOs owned by its own Zcash address in one of two maps:
 | `zcashAvailableUtxos` | `(txid, vout) -> value`: the UTXOs the vault owns and may spend |
 | `zcashReservedUtxos` | `requestId -> (UTXOs, sum)`: the UTXOs a batch of withdraws has taken and not yet settled, under the batch's request id |
 
-A vault UTXO `(txid, vout)` lives through these states:
+A vault UTXO [`(txid, vout)`](zcash-background-knowledge.md#terms) lives through these states:
 
 | State | Ledger field | Moved there by | Description |
 | --- | --- | --- | --- |
 | **Unknown** | none | a sweep or a payout that creates it | The transaction that pays the vault has been built, and perhaps mined, but no attestation of it is recorded. |
-| **Available** | `zcashAvailableUtxos` | the attestation of an executed deposit or batch, or of an unviable batch | The vault owns the UTXO and a flush may choose it. An executed deposit adds the sweep's output, an executed batch adds the payout's change, and an unviable batch returns the UTXOs it had reserved. |
+| **Available** | `zcashAvailableUtxos` | the attestation of an executed deposit or batch, or of an unviable batch | The vault owns the UTXO and a flush may choose it. An executed deposit adds the sweep's output, an executed batch adds the payout's [change](zcash-background-knowledge.md#terms), and an unviable batch returns the UTXOs it had reserved. |
 | **Reserved** | `zcashReservedUtxos` | a flush that opens a batch | The UTXO is an input of that batch's payout and is held under its request id until the payout's verdict is recorded. |
 | **Spent** | none | the attestation of an executed batch | The payout spent the UTXO and its reservation is removed. |
 
@@ -144,20 +128,19 @@ sits. The circuits that build the vault's two transactions therefore fix their l
 | Transaction | Outputs 0 to n - 1 | Output n |
 | --- | --- | --- |
 | The sweep of a deposit (n = 1) | output 0: `amount`, to the vault's own address | none |
-| The payout of a batch of n withdraws | output j: the amount of the batch's j-th withdraw, whole, to its destination | the change, to the vault's own address, when the reserved UTXOs are worth more than the amounts and the miner fee |
+| The payout of a batch of n withdraws | output j: the amount of the batch's j-th withdraw, whole, to its destination | the change, to the vault's own address, when the reserved UTXOs are worth more than the amounts and the [miner fee](zcash-background-knowledge.md#terms) |
 
 An executed deposit therefore puts `(txid, 0)` in `zcashAvailableUtxos`, and an executed
 batch of n withdraws with change puts `(txid, n)` there. Two withdraws of one batch may name
 the same destination: each still has an output of its own.
 
 No output of either transaction is **dust**, an output worth less than three times the fee of
-spending it, which zcashd
+spending it, which [zcashd](zcash-background-knowledge.md#terms)
 ([`CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67-L81))
-refuses to relay. The deployer sets the floor as `zcashDustThreshold`: a deposit's amount and
-a withdraw's amount are each at least it, and the flush refuses UTXOs whose change is above
-zero and below it. Issue 13 of
-[Design issues and solutions](design-issues.md#13-an-output-too-small-for-nodes-to-relay)
-says why.
+refuses to [relay](zcash-background-knowledge.md#terms). The deployer sets the floor as
+`zcashDustThreshold`: a deposit's amount and a withdraw's amount are each at least it, and the
+flush refuses UTXOs whose change is above zero and below it. Issue 13 of [Design issues and
+solutions](design-issues.md#13-an-output-too-small-for-nodes-to-relay) says why.
 
 **Example.** A user deposits 1.0 ZEC, and the sweep's `txid` is `t1`. Its attestation puts
 `(t1, 0) -> 1.0` in `zcashAvailableUtxos`: the UTXO is available. Alice withdraws 0.4 ZEC and
@@ -171,10 +154,12 @@ have created nothing.
 
 ## The height
 
-Every request ends with exactly one verdict, and the expiry height is what makes that
-possible. The MPC attests one of two:
+Every request ends with exactly one verdict, and the [expiry
+height](zcash-background-knowledge.md#terms) is what makes that possible. The MPC attests one of
+two:
 
-- **`executed`**: mined in a block at or below its expiry height, with enough confirmations.
+- **`executed`**: mined in a block at or below its expiry height, with enough
+  [confirmations](zcash-background-knowledge.md#terms).
 - **`unviable`**: the expiry height has passed, with enough confirmations, and it was not
   mined. Nothing was spent.
 
@@ -186,10 +171,11 @@ before the request was sent, as below.
 The user chooses the expiry height of a deposit's sweep when the deposit starts. Any height
 above zero and up to 499 999 999 is accepted: zero would mean the transaction never expires
 ([ZIP-203](https://zips.z.cash/zip-0203)), and a bound below the maximum is still
-[open](#what-is-still-open). ZIP-203 names 40 blocks as the default expiry delta from Blossom
-and recommends 120 blocks from NU7, which is the margin a wallet would add to the current
-height. The vault sets the expiry height of a batch's payout itself, from the flush height
-below.
+[open](#what-is-still-open). ZIP-203 names 40 blocks as the default [expiry
+delta](zcash-background-knowledge.md#terms) from [Blossom](zcash-background-knowledge.md#terms)
+and recommends 120 blocks from [NU7](zcash-background-knowledge.md#terms), which is the margin a
+wallet would add to the current height. The vault sets the expiry height of a batch's payout
+itself, from the flush height below.
 
 An attestation carries a Zcash block height: for `executed` the height of the block that
 holds the transaction, and for `unviable` the height at which the verdict was decided
@@ -229,7 +215,8 @@ changed before it landed
 of attestations could then make every flush fail. An entry of `zcashAttestedHeights` is
 written once and never changed, so no attestation contends with a flush that reads it.
 
-The window is a trade between two costs, at Zcash's target of one block every 75 seconds
+The window is a trade between two costs, at Zcash's
+[target](zcash-background-knowledge.md#terms) of one block every 75 seconds
 ([ZIP-208](https://zips.z.cash/zip-0208)). Take a flush height of 1 000 000:
 
 | Window | Expiry height | The payout's life after a fresh flush height | A batch is dead on arrival once the chain has reached |
@@ -253,9 +240,10 @@ always there to name, and names the most recent one at every flush.
 
 ## The deposit
 
-A deposit takes three transactions on Midnight, and none of them takes part in a batch.
-Nothing in it competes for the vault's UTXOs: the deposit spends the user's own UTXOs, and the
-one it creates for the vault has an outpoint no other operation writes.
+A deposit takes three transactions on Midnight, and none of them takes part in a batch. Nothing
+in it competes for the vault's UTXOs: the deposit spends the user's own UTXOs, and the one it
+creates for the vault has an [outpoint](zcash-background-knowledge.md#terms) no other operation
+writes.
 
 ![Deposit flow](deposit.drawio.png)
 
@@ -433,12 +421,12 @@ withdraw that needs more inputs is served only in a batch with others. Which UTX
 names is worked out off the chain, as [Off-chain coin selection](#off-chain-coin-selection)
 sets out.
 
-The diagram below serves three withdraws in two batches. The vault holds two UTXOs, `u1` of
-4 ZEC and `u2` of 1 ZEC. The deployer has set `zcashBatchMin` to 2, `zcashFlushGap` to
-600 seconds and `zcashMinerFeeContribution` to 10 000 zatoshis (0.0001 ZEC), and the marginal
-fee is 5 000 zatoshis, so a payout of one input and k outputs pays 5 000 x max(2, k) zatoshis.
-The last flush on time was two minutes ago. Alice withdraws 3 ZEC, Bob 0.5 ZEC and Carol 0.5 ZEC, in
-that order.
+The diagram below serves three withdraws in two batches. The vault holds two UTXOs, `u1` of 4
+ZEC and `u2` of 1 ZEC. The deployer has set `zcashBatchMin` to 2, `zcashFlushGap` to 600 seconds
+and `zcashMinerFeeContribution` to 10 000 [zatoshis](zcash-background-knowledge.md#terms)
+(0.0001 ZEC), and the marginal fee is 5 000 zatoshis, so a payout of one input and k outputs
+pays 5 000 x max(2, k) zatoshis. The last flush on time was two minutes ago. Alice withdraws 3
+ZEC, Bob 0.5 ZEC and Carol 0.5 ZEC, in that order.
 
 ![Batch flush with two batches side by side](batch-flush.drawio.png)
 
@@ -626,12 +614,13 @@ It must meet these requirements:
   return, and is never left proving a flush that fails.
 
 The contributions cap the input count. With the contribution of 10 000 zatoshis and the
-marginal fee of 5 000 zatoshis of [the batch flush](#the-batch-flush)'s example, and a signed
-input that fits the standard input size, so that each input is one logical action, a batch of
-n withdraws holds 10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k
-is then at most 2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8.
-With the marginal fee of 1 000 zatoshis that ZIP-317 sets from Revision 2, the same
-contribution pays for 8 inputs in any batch.
+[marginal fee](zcash-background-knowledge.md#terms) of 5 000 zatoshis of [the batch
+flush](#the-batch-flush)'s example, and a signed input that fits the standard input size, so
+that each input is one [logical action](zcash-background-knowledge.md#terms), a batch of n
+withdraws holds 10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k is
+then at most 2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8.
+With the marginal fee of 1 000 zatoshis that ZIP-317 sets from [Revision
+2](zcash-background-knowledge.md#terms), the same contribution pays for 8 inputs in any batch.
 
 ### Candidate libraries
 
@@ -786,10 +775,11 @@ circuit zcashConventionalFee(inputs: Uint<8>, outputs: Uint<8>): Uint<64> {
 
 The fee is the formula of [ZIP-317](https://zips.z.cash/zip-0317). Its revisions change two
 constants: the marginal fee is 5000 zatoshis before Revision 2 and 1000 from it, and the
-standard input size is 150 bytes before Revision 3 and 160 from it. Both are therefore
-settings the deployer sets, `zcashMarginalFee` and `zcashStandardInputSize`, so the vault
-follows the rule in force without a new contract. `zcashP2pkhInputSize()` is the largest size
-of a signed P2PKH input, the size the fee must cover before the signatures exist.
+standard input size is 150 bytes before Revision 3 and 160 from it. Both are therefore settings
+the deployer sets, `zcashMarginalFee` and `zcashStandardInputSize`, so the vault follows the
+rule in force without a new contract. `zcashP2pkhInputSize()` is the largest size of a signed
+[P2PKH](zcash-background-knowledge.md#terms) input, the size the fee must cover before the
+signatures exist.
 
 ### startZcashDeposit
 
@@ -1076,10 +1066,10 @@ builders can test it without the vault.
 
 Signing:
 
-- **A request is read from the vault.** A deposit's sweep is read from
-  `zcashDepositRequests` and a batch's payout from `zcashWithdrawBatches`, each under its
-  request id. The request holds a version 5 transparent transaction, whole: its inputs, its
-  outputs and its expiry height.
+- **A request is read from the vault.** A deposit's sweep is read from `zcashDepositRequests`
+  and a batch's payout from `zcashWithdrawBatches`, each under its request id. The request holds
+  a [version 5](zcash-background-knowledge.md#terms) transparent transaction, whole: its inputs,
+  its outputs and its expiry height.
 - **Several inputs, under one derived key.** A transaction spends from 1 to 8 P2PKH inputs,
   and every input of one transaction is locked to the same address. The MPC derives one key
   from the request's path, `zcashUserCommitment(sk, vault, cnt)` for a sweep and `"vault"` for
