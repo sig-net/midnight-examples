@@ -16,10 +16,11 @@ transaction spends UTXOs as its inputs and creates new ones as its outputs.
 
 ### As an input
 
-An input spends one UTXO and names it by its **outpoint**: the `txid` of the transaction that
-created the UTXO and the index of the UTXO among that transaction's outputs
-([ZIP-244, T.2a](https://zips.z.cash/zip-0244#t-2a-prevouts-digest)). The proposal writes an
-outpoint `(txid, vout)`. An input is encoded as in Bitcoin
+An input spends one UTXO and names it by its **outpoint**
+([ZIP-244, T.2a](https://zips.z.cash/zip-0244#t-2a-prevouts-digest)). A UTXO is identified by
+the pair of the `txid` of the transaction that created it and its index among that
+transaction's outputs ([ZIP-244, requirements](https://zips.z.cash/zip-0244#requirements)), and
+the proposal writes an outpoint `(txid, vout)`. An input is encoded as in Bitcoin
 ([Protocol Specification, 7.1](https://zips.z.cash/protocol/protocol.pdf#txnencoding)), and a
 P2PKH input holds the outpoint (36 bytes), the script that proves the right to spend
 (at most 110 bytes) and a sequence number (4 bytes)
@@ -40,8 +41,12 @@ and a P2PKH output takes 34 bytes: 8 for the amount and 26 for the script
 ([ZIP-317, rationale](https://zips.z.cash/zip-0317#rationale-for-the-chosen-parameters)).
 
 The outputs of a transaction may not hold more than its inputs, and what the inputs hold
-beyond the outputs is the transaction's fee, which goes to the miner
-([Protocol Specification, 3.4](https://zips.z.cash/protocol/protocol.pdf#transactions)). The
+beyond the outputs is the transaction's fee
+([Protocol Specification, 3.4](https://zips.z.cash/protocol/protocol.pdf#transactions)). Before
+NU7 the fees of a block's transactions are available to its miner. From NU7 the miner gets
+`MinerFees(height)`: 60% of the fees, rounded down, is removed from circulation, and the rest is
+available to the miner
+([Protocol Specification, 7.8](https://zips.z.cash/protocol/protocol.pdf#subsidies)). The
 proposal calls that fee the **miner fee**, and calls an output that pays the rest of the inputs
 back to the spender the **change**.
 
@@ -128,9 +133,11 @@ conventional fee, and may drop one that pays less, which is then never mined
 | Mainnet | The production Zcash network, whose token is ZEC ([Protocol Specification, 3.12](https://zips.z.cash/protocol/protocol.pdf#networks)). |
 | Marginal fee | The fee of one logical action, `marginal_fee` in ZIP-317 ([Fees](#fees)). |
 | Mempool | The transactions a node has verified and holds until a block includes them ([glossary](https://zcash.readthedocs.io/en/latest/rtd_pages/glossary.html#mempool)). |
-| Miner fee | What a transaction's inputs hold beyond its outputs, which goes to the miner ([As an output](#as-an-output)). |
-| Network upgrade | An intentional change of the consensus rules, which takes effect at an activation height ([ZIP-200](https://zips.z.cash/zip-0200#terminology)). |
+| Miner fee | What a transaction's inputs hold beyond its outputs. From NU7, 60% of a block's fees, rounded down, is removed from circulation and the rest is available to the miner ([As an output](#as-an-output)). |
+| Network upgrade | An intentional change of the consensus rules ([ZIP-200, terminology](https://zips.z.cash/zip-0200#terminology)), which comes into effect at its activation height ([ZIP-200, specification](https://zips.z.cash/zip-0200#specification)). |
+| NU5 | The sixth network upgrade of Zcash, which activated on Mainnet at height 1 687 104 ([Protocol Specification, 6](https://zips.z.cash/protocol/protocol.pdf#networkupgrades)) and brought the version 5 transaction format ([ZIP-225](https://zips.z.cash/zip-0225)). |
 | NU7 | The eleventh network upgrade of Zcash, which activated on Mainnet at height 3 543 405 and set the block target spacing to 25 seconds ([Protocol Specification, 6](https://zips.z.cash/protocol/protocol.pdf#networkupgrades), [ZIP-218](https://zips.z.cash/zip-0218)). |
+| NU8 | A network upgrade of Zcash whose activation height on Mainnet is 3 685 000 ([ZIP-280](https://zips.z.cash/zip-0280#nu8networkconstants)). Revision 3 of ZIP-317 applies from it ([Fees](#fees)). |
 | Outpoint | The name of a UTXO: the `txid` of the transaction that created it and its index among that transaction's outputs ([As an input](#as-an-input)). |
 | P2PKH | Pay to Public Key Hash: a transparent address that holds a hash of one public key. Mainnet P2PKH addresses start with `t1` ([Protocol Specification, 5.6.1.1](https://zips.z.cash/protocol/protocol.pdf#transparentaddrencoding)). |
 | Relay | A node passes a transaction of its mempool on to other nodes. Nodes relay one that pays at least the conventional fee ([ZIP-317, transaction relaying](https://zips.z.cash/zip-0317#transaction-relaying)). |

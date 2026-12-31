@@ -34,7 +34,7 @@ Each issue has one of four statuses:
 | 16 | [No promise of service](#16-no-promise-of-service) | Nothing obliges any flusher to serve a given pending withdraw, and its owner cannot cancel it. | not addressed in this version |
 | 17 | [A batch dead on arrival from a stale flush height](#17-a-batch-dead-on-arrival-from-a-stale-flush-height) | On a quiet vault the flush height falls behind, and a batch flushed from it has expired before it is signed. | not addressed in this version |
 | 18 | [The vault fee kept on an unviable batch](#18-the-vault-fee-kept-on-an-unviable-batch) | The owner of a withdraw whose batch is unviable has the amount and the contribution back, and pays the vault fee for nothing. | not addressed in this version |
-| 19 | [A payment sent straight to the vault's address](#19-a-payment-sent-straight-to-the-vaults-address) | ZEC paid to the vault's address by any transaction but a sweep or a payout is never recorded and cannot be spent. | not addressed in this version |
+| 19 | [A payment sent straight to the vault's address](#19-a-payment-sent-straight-to-the-vaults-address) | [ZEC](zcash-background-knowledge.md#terms) paid to the vault's address by any transaction but a sweep or a payout is never recorded and cannot be spent. | not addressed in this version |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -214,7 +214,7 @@ reservation lasts, and the replacement would end it sooner.
 
 ## 9. No choice of UTXOs serves a withdraw though the vault holds enough
 
-**Problem.** The vault can hold enough [ZEC](zcash-background-knowledge.md#terms) for a pending
+**Problem.** The vault can hold enough ZEC for a pending
 withdraw and still be unable to serve it, because no choice of its UTXOs passes the flush. Three
 rules cause it:
 

@@ -69,7 +69,7 @@ The vault has six circuits:
 | [startZcashDeposit](#startzcashdeposit) | Starts a deposit: builds the sweep of the user's UTXOs at the deposit address to the vault's own address, and sends it to the MPC to sign. | Any user. The request is bound to the caller's secret key, whose ownership commitment it records. |
 | [recordAttestation](#recordattestation) | Records the MPC's verdict on a deposit or a batch, and on `executed` the UTXO the transaction creates for the vault. | Anyone. The attestation must verify against `mpcResponseKey`. |
 | [completeZcashDeposit](#completezcashdeposit) | Settles a deposit once its verdict is recorded, and on `executed` mints vault ZEC coins to the recipient the user names. | The depositor alone: the caller's secret key must match the ownership commitment the start recorded. |
-| [startZcashWithdraw](#startzcashwithdraw) | Starts a withdraw: burns a vault ZEC coin, takes the vault fee and records the withdraw, pending. | Any holder of a vault ZEC coin worth the amount, the vault fee and the miner fee contribution. The withdraw is bound to the caller's secret key, whose ownership commitment it records. |
+| [startZcashWithdraw](#startzcashwithdraw) | Starts a withdraw: burns a vault ZEC coin, takes the vault fee and records the withdraw, pending. | Any holder of a vault ZEC coin worth the amount, the vault fee and the [miner fee](zcash-background-knowledge.md#terms) contribution. The withdraw is bound to the caller's secret key, whose ownership commitment it records. |
 | [flushZcashWithdraw](#flushzcashwithdraw) | Pays a batch of pending withdraws: reserves the UTXOs of the vault it is given, builds the payout and sends it to the MPC to sign. | Anyone. The flush gate limits how often a batch smaller than `zcashBatchMin` passes. |
 | [completeZcashWithdraw](#completezcashwithdraw) | Settles a withdraw once its verdict is recorded, and on `unviable` mints the amount and the miner fee contribution back. | The withdrawer alone: the caller's secret key must match the ownership commitment the start recorded. |
 
@@ -134,7 +134,7 @@ sits. The circuits that build the vault's two transactions therefore fix their l
 | Transaction | Outputs 0 to n - 1 | Output n |
 | --- | --- | --- |
 | The sweep of a deposit (n = 1) | output 0: `amount`, to the vault's own address | none |
-| The payout of a batch of n withdraws | output j: the amount of the batch's j-th withdraw, whole, to its destination | the change, to the vault's own address, when the reserved UTXOs are worth more than the amounts and the [miner fee](zcash-background-knowledge.md#terms) |
+| The payout of a batch of n withdraws | output j: the amount of the batch's j-th withdraw, whole, to its destination | the change, to the vault's own address, when the reserved UTXOs are worth more than the amounts and the miner fee |
 
 An executed deposit therefore puts `(txid, 0)` in `zcashAvailableUtxos`, and an executed
 batch of n withdraws with change puts `(txid, n)` there. Two withdraws of one batch may name
@@ -193,8 +193,8 @@ possible. The MPC attests one of two:
   mined. Nothing was spent.
 
 The Signet verdicts include a third, `failed`, however, as determined in
-[001](../001-unshielded-zcash/README.md#change-3-smaller-changes), this outcome can never be received for a transparent Zcash
-transaction. The vault itself records `unviable` for an attestation decided
+[001](../001-unshielded-zcash/README.md#change-3-smaller-changes), this outcome can never be
+received for a transparent Zcash transaction. The vault itself records `unviable` for an attestation decided
 before the request was sent, as [the height the vault has seen](#the-height-the-vault-has-seen)
 sets out.
 
@@ -258,8 +258,8 @@ written once and never changed, so no attestation contends with a flush that rea
 
 ### The expiry window
 
-The window is a trade between two costs, at Zcash's block
-[target](zcash-background-knowledge.md#terms) of one block every 25 seconds from NU7
+The window is a trade between two costs, at Zcash's
+[block target spacing](zcash-background-knowledge.md#terms) of one block every 25 seconds from NU7
 ([ZIP-218](https://zips.z.cash/zip-0218#abstract)). Take a flush height of 1 000 000:
 
 | Window | Expiry height | The payout's life after a fresh flush height | A batch is dead on arrival once the chain has reached |
@@ -399,7 +399,8 @@ As illustrated, the flow comprises 7 steps:
   - The stamp goes on both verdicts, so a later batch whose payout is the same transaction is
     not refused as already open
     ([issue 14](design-issues.md#14-an-unfinished-withdraw-blocks-an-identical-one)).
-- **7.** completeZcashWithdraw(...) settles the withdraw and returns the amount and the contribution when it was unviable
+- **7.** completeZcashWithdraw(...) settles the withdraw and returns the amount and the
+  contribution when it was unviable
   - [completeZcashWithdraw](#completezcashwithdraw) proves ownership of `inIndex`, requires a
     verdict, and removes the withdraw from `zcashWithdrawRequests`.
   - On `unviable` it mints the amount and the miner fee contribution back to the owner. The
@@ -470,10 +471,12 @@ sets out.
 The diagram below serves three withdraws in two batches. The vault holds two UTXOs, `u1` of 4
 ZEC and `u2` of 1 ZEC. The deployer has set `zcashBatchMin` to 2, `zcashFlushGap` to 600 seconds
 and `zcashMinerFeeContribution` to 10 000 [zatoshis](zcash-background-knowledge.md#terms)
-(0.0001 ZEC), and the marginal fee is 5 000 zatoshis, so a payout of one input and k outputs
-pays 5 000 x max(2, k) zatoshis. The marginal fee is an example setting here: ZIP-317's
-Revision 2 lowers it to 1 000 zatoshis from Mainnet height 3 590 000. The last flush on time was two minutes ago. Alice withdraws 3
-ZEC, Bob 0.5 ZEC and Carol 0.5 ZEC, in that order.
+(0.0001 ZEC), and the [marginal fee](zcash-background-knowledge.md#terms) is 5 000 zatoshis,
+so a payout of one input and k outputs pays 5 000 x max(2, k) zatoshis. The marginal fee is an
+example setting here: ZIP-317's [Revision 2](zcash-background-knowledge.md#terms) lowers it to
+1 000 zatoshis from [Mainnet](zcash-background-knowledge.md#terms) height 3 590 000. The last
+flush on time was two minutes ago. Alice withdraws 3 ZEC, Bob 0.5 ZEC and Carol 0.5 ZEC, in
+that order.
 
 ![Batch flush with two batches side by side](batch-flush.drawio.png)
 
@@ -661,13 +664,13 @@ It must meet these requirements:
   return, and is never left proving a flush that fails.
 
 The contributions cap the input count. With the contribution of 10 000 zatoshis and the
-[marginal fee](zcash-background-knowledge.md#terms) of 5 000 zatoshis of [the batch
-flush](#the-batch-flush)'s example, and a signed input that fits the standard input size, so
-that each input is one [logical action](zcash-background-knowledge.md#terms), a batch of n
-withdraws holds 10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k is
-then at most 2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8.
-With the marginal fee of 1 000 zatoshis that ZIP-317 sets from [Revision
-2](zcash-background-knowledge.md#terms), from Mainnet height 3 590 000, the same contribution pays for 8 inputs in any batch.
+marginal fee of 5 000 zatoshis of [the batch flush](#the-batch-flush)'s example, and a signed
+input that fits the standard input size, so that each input is one
+[logical action](zcash-background-knowledge.md#terms), a batch of n withdraws holds
+10 000 x n zatoshis and pays 5 000 x max(2, k, n + 1) for k inputs. Its k is then at most
+2 x n: a withdraw flushed alone may spend 2 UTXOs, and a batch of 4 the full 8. With the
+marginal fee of 1 000 zatoshis that ZIP-317 sets from Revision 2, from Mainnet height
+3 590 000, the same contribution pays for 8 inputs in any batch.
 
 ### Candidate libraries
 
