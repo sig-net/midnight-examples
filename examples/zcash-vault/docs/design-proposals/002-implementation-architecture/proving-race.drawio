@@ -171,8 +171,8 @@
 <mxCell id="card-after-2-title" value="&lt;b&gt;After the winner's second flush&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;labelBackgroundColor=#FFFFFF;fontColor=#6E6E6E;spacingLeft=4;spacingRight=4;" vertex="1" parent="1">
 <mxGeometry x="656" y="856" width="206" height="18" as="geometry" />
 </mxCell>
-<mxCell id="footnote" value="Each flush here holds &lt;b&gt;zcashBatchMin&lt;/b&gt; withdraws or more, is given no &lt;b&gt;heightFrom&lt;/b&gt; and names UTXOs that no other flush names.&lt;br&gt;It reads &lt;b&gt;zcashFlushHeight&lt;/b&gt; without writing it and neither reads nor writes &lt;b&gt;zcashLastFlushTime&lt;/b&gt;, so the two callers contend over the withdraws they share alone." style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#6E6E6E;" vertex="1" parent="1">
-<mxGeometry x="36" y="1126" width="1300" height="36" as="geometry" />
+<mxCell id="footnote" value="Each flush here holds &lt;b&gt;zcashBatchMin&lt;/b&gt; withdraws or more and names UTXOs that no other flush names.&lt;br&gt;A flush writes &lt;b&gt;zcashFlushHeight&lt;/b&gt; only when its &lt;b&gt;heightFrom&lt;/b&gt; names a request whose recorded height is greater. The flush height is fresh here, so no flush names one, and each reads &lt;b&gt;zcashFlushHeight&lt;/b&gt; without writing it.&lt;br&gt;No flush here reads or writes &lt;b&gt;zcashLastFlushTime&lt;/b&gt;, so the two callers contend over the withdraws they share alone." style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#6E6E6E;" vertex="1" parent="1">
+<mxGeometry x="36" y="1126" width="1300" height="54" as="geometry" />
 </mxCell>
 </root>
 </mxGraphModel>
