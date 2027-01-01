@@ -57,8 +57,9 @@ winning.
 
 This proposal's `flushZcashWithdraw` takes the list from its caller as 001's flush does, and
 its flushes still contend: two that name the same withdraw or UTXO, two that pass the gate on
-time, since each reads and writes `zcashLastFlushTime`, and a flush given `heightFrom` with
-every other, since it writes the `zcashFlushHeight` that every flush reads. The race is
+time, since each reads and writes `zcashLastFlushTime`, and a flush that raises
+`zcashFlushHeight` with every other, since every flush reads it. A flusher raises it only when
+it is [stale](README.md#a-stale-flush-height). The race is
 therefore the same: [The proving race](README.md#the-proving-race) works it through.
 
 **Requirement.** Withdraws are served in the order they were started, whoever wins the race
@@ -145,9 +146,12 @@ round of the MPC.
 while it is pending, and the vault sets the expiry height of the payout that serves it at the
 flush, from the flush height
 ([The height](README.md#the-height)). A batch whose payout has expired before the MPC reads it
-can still be flushed, from a stale flush height: the MPC attests it `unviable` at once and its
-UTXOs return, so the requirement holds, and the cost to its withdraws is
-[issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height).
+can still be flushed, from a stale flush height. The MPC attests it `unviable` at its expiry
+height once the block at that height is final, and its UTXOs return, so the requirement
+holds. A batch flushed from a flush height more than the window and 72 blocks behind the
+chain is outside the MPC's promise today, and its UTXOs stay reserved
+([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)). The cost
+to its withdraws is [issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height).
 
 ## 5. The height does not need the flush
 
@@ -177,7 +181,9 @@ produce, but a change of the network's fee rules could.
 `zcashFlushHeight + zcashExpiryWindow`, where the deployer sets the window in blocks and the
 flush height is an attested height ([The height](README.md#the-height)). A payout therefore
 expires within the window of a height the chain has reached, and its reservation ends one
-round of the MPC after that.
+round of the MPC after that. A batch flushed from a flush height more than the window and 72
+blocks behind the chain is the exception while the MPC does not promise it a verdict
+([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
 
 A deposit's expiry height stays the user's choice, up to 499 999 999. A sweep reserves no
 UTXO of the vault, so this requirement does not bind it, and a bound on it is listed under
@@ -207,9 +213,12 @@ gives the deployer no way to free its UTXOs.
 **Status: open.** The ERC20 vault has the same need for a stuck nonce and meets it with
 `startReplaceNonce`. The Zcash form would be a deployer transaction that spends one of the
 reserved UTXOs back to the vault. It needs the MPC to attest the original request `unviable`
-once one of its inputs is spent by another transaction, as
-[What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc) states.
-The expiry window ([issue 6](#6-the-expiry-height-has-no-upper-bound)) bounds how long such a
+once one of its inputs is spent by the replacement, which the MPC's specification promises
+only for a replacement that is a request of the vault's key. It also leaves a spent UTXO
+recorded as available: on `unviable`, `recordAttestation` returns every UTXO the batch
+reserved, the spent one included, as [What is still open](README.md#what-is-still-open) sets
+out. The
+expiry window ([issue 6](#6-the-expiry-height-has-no-upper-bound)) bounds how long such a
 reservation lasts, and the replacement would end it sooner.
 
 ## 9. No choice of UTXOs serves a withdraw though the vault holds enough
@@ -314,10 +323,11 @@ quiet vault ([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
 attestations behind the flush would also end the contention, but would make every attestation
 wait for a flush.
 
-Flushes still contend with each other. Every flush reads `zcashFlushHeight` and a flush
-given `heightFrom` writes it, a flush that passes the gate on time reads and writes
-`zcashLastFlushTime`, and two flushes that name the same withdraw or UTXO contend on its
-entry: that is the race of
+Flushes still contend with each other. Every flush reads `zcashFlushHeight`, and a flush
+given `heightFrom` writes it when the height named is greater. A flusher names one only when
+the flush height is [stale](README.md#a-stale-flush-height). A flush that passes the gate on
+time reads and writes `zcashLastFlushTime`, and two flushes that name the same withdraw or UTXO
+contend on its entry: that is the race of
 [issue 1](#1-the-winner-of-the-race-to-flush-chooses-who-is-served).
 
 ## 13. An output too small for nodes to relay
@@ -433,12 +443,14 @@ decided would let a depositor mint twice from one sweep:
 accepted for a request started again.
 
 **Solution.** The MPC attests an `executed` verdict at the height of the block that holds the
-transaction, and an `unviable` verdict at the height at which it was decided. In step 4 the
+transaction, and an `unviable` verdict at expiry at the expiry height. In step 4 the
 attestation is then at height `h`, at or below the new stamp, so it is recorded stale and
 `unviable`: nothing is inserted and nothing is minted. The first attestation, submitted again
 for the new request, is at the same height `h` and is stale too. The rule never makes the
-first attestation of a request stale: the transaction is signed only after its request is
-stamped, so the block that holds it is above every height the vault had recorded by then.
+first `executed` attestation of a request stale: the transaction is signed only after its
+request is stamped, so the block that holds it is above every height the vault had recorded by
+then. A first `unviable` at or below the stamp, as that of a batch flushed from a stale flush
+height can be, is recorded `unviable` as it stands.
 
 The ERC20 vault rests on the same rule
 ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)), and it leaves
@@ -461,8 +473,8 @@ value back.
 passes the gate on time once `zcashFlushGap` has passed since `zcashLastFlushTime`, the `now`
 of the last flush on time. A batch of `zcashBatchMin` withdraws or more leaves that time as
 it is, so full batches never move later the time at which the gate admits the owner's lone
-flush. A full batch given `heightFrom` still raises `zcashFlushHeight`, which every flush
-reads, and so voids a lone flush proved before it landed
+flush. A full batch that raises `zcashFlushHeight`, as a flusher does when it is stale,
+still writes a value every flush reads, and so voids a lone flush proved before it landed
 ([The proving race](README.md#the-proving-race)). Another flush on time that lands first moves
 the gate, and the owner's flush is subject to the race as any other. A lone flush pays only
 for the inputs its one contribution covers
@@ -479,18 +491,27 @@ height rises only to the height of an attestation the vault has recorded
 ([The height](README.md#the-height)). On a quiet vault no recent attestation exists to name,
 the flush height falls behind the chain
 ([issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle)), and a batch flushed from it can
-have expired before the MPC reads it. The MPC attests it `unviable` at once, its UTXOs return
-to `zcashAvailableUtxos`, and each of its owners has the amount and the contribution back and
-must start the withdraw again. The flush cannot see this coming, because it knows no height
-fresher than the attestations recorded. A flusher may also name no attestation, or an old
-one, and so flush a batch dead on arrival whenever the height the vault holds is stale.
+have expired before the MPC reads it. The MPC attests it `unviable` at its expiry height,
+once the block at that height is final, its UTXOs return to `zcashAvailableUtxos`, and each of
+its owners has the amount and the contribution back and must start the withdraw again. The
+flush cannot see this coming, because it knows no height fresher than the attestations
+recorded. A flusher may also name no attestation, or an old one, and so flush a batch dead on
+arrival whenever the height the vault holds is stale.
+
+That attestation is at `zcashFlushHeight + zcashExpiryWindow`, so a flush that names it raises
+the flush height by one window, and on a vault whose only fresh attestations are those of dead
+batches the flush height catches up with the chain one window per dead batch. A batch flushed
+from a flush height more than the window and 72 blocks behind the chain fares worse: the block
+at its expiry height was final before the request was made, the MPC does not promise it a
+verdict today, and its UTXOs stay reserved
+([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)).
 
 **Requirement.** Every batch the vault flushes can be mined.
 
 **Status: not addressed in this version.** The flush height falls behind on a quiet vault
 because of [issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle), which is open. A good
 operator keeps activity going on a quiet vault, so that a recent attestation is always there
-to name, and names the most recent one at every flush. A longer window survives a quieter
+to name when the flush height is stale. A longer window survives a quieter
 vault and holds the UTXOs of a payout that is never mined for longer, as
 [The height](README.md#the-height) works through. Each dead batch costs its owners the vault
 fee ([issue 18](#18-the-vault-fee-kept-on-an-unviable-batch)). The README lists this under

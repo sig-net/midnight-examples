@@ -125,10 +125,12 @@ conventional fee, and may drop one that pays less, which is then never mined
 | Block target spacing | The time between blocks that the difficulty adjustment aims at: 75 seconds from Blossom and 25 seconds from NU7 ([ZIP-218](https://zips.z.cash/zip-0218#abstract)). |
 | Change | An output that pays the rest of a transaction's inputs back to the spender ([As an output](#as-an-output)). |
 | Confirmation | A transaction is confirmed once when it is mined, and once more with each block after it ([glossary](https://zcash.readthedocs.io/en/latest/rtd_pages/glossary.html#confirmation)). |
+| Consensus branch id | The 32-bit identifier of a network upgrade's consensus rules ([ZIP-200](https://zips.z.cash/zip-0200#specification)). A version 5 transaction commits to the branch id of the epoch of the block that includes it, so a transaction built for one branch has another `txid` on any other ([ZIP-244](https://zips.z.cash/zip-0244#t-1-header-digest)). |
 | Consensus rule | A rule of the set that decides which block chains are valid. A network upgrade changes the set ([ZIP-200](https://zips.z.cash/zip-0200#terminology)). |
 | Conventional fee | The fee ZIP-317 sets for wallets to pay ([Fees](#fees)). |
 | Expiry delta | The number of blocks a wallet adds to the current height to set a transaction's expiry height ([Expiry](#expiry)). |
 | Expiry height | The last block height at which a transaction may be mined ([Expiry](#expiry)). |
+| Final | A block is final for the MPC once it has the confirmations the MPC waits for before it attests: 72 from NU7 in the MPC's specification ([bidirectional-zcash.md, Finality](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-zcash.md#3-finality)). |
 | Logical action | The unit of ZIP-317's fee: for a transparent transaction, one P2PKH input or output ([Fees](#fees)). |
 | Mainnet | The production Zcash network, whose token is ZEC ([Protocol Specification, 3.12](https://zips.z.cash/protocol/protocol.pdf#networks)). |
 | Marginal fee | The fee of one logical action, `marginal_fee` in ZIP-317 ([Fees](#fees)). |
