@@ -469,6 +469,7 @@ carries.
 | Secret | crossed eye, `diagram-assets/secret-icon.png` | a value that stays with its holder and never leaves it |
 | Midnight lane | Midnight logo, `diagram-assets/midnight-logo.png` | the Midnight chain's swimlane |
 | Signet lane | Sig Network logo, `diagram-assets/sig-network-logo.png` | a Signet-controlled contract's swimlane |
+| Zcash chain | Zcash brandmark, `diagram-assets/zcash-logo.svg` | the Zcash chain's swimlane |
 | Contract / dApp | `diagram-assets/contract-app.png` | a contract or dApp actor box |
 | Wallet | `diagram-assets/wallet.png` | a wallet holding a party's keys, never a mere address on a chain (that is Account) |
 | MPC server | `img/lib/allied_telesis/computer_and_terminals/Server_Desktop.svg` | one MPC server, and the cluster group built from three of them |
@@ -531,6 +532,6 @@ pair so the PNG's embedded model carries the same state.
 
 ### Flow diagrams: the sequence form
 
-The five flow diagrams use a sequence form: one lifeline per actor, tinted bands per
-phase, one row per arrow, a branch as one circle with two arms, the key derivations as
-a footnote. They carry no curation marker.
+The flow diagrams under `examples/*/docs/` use a sequence form (one lifeline per actor,
+tinted bands per phase, one row per arrow, a branch as one circle with two arms, the key
+derivations as a footnote) or, where a diagram shows events against time, a timeline. They carry no curation marker.
