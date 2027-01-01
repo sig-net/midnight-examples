@@ -1355,6 +1355,25 @@ is paid under the settings in force when it is flushed:
   with, and a branch id gone stale at an upgrade makes it `unviable` at its expiry height
   ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)).
 
+### A network upgrade
+
+The MPC's specification switches admission from the outgoing branch id to the new one at a
+coordinated height of the source chain, Midnight here, before the upgrade's activation on
+Zcash. Requests under the outgoing id admitted before the switch can still be mined until the
+activation, and requests under the new id are admitted and signed from the switch, but their
+transactions cannot be mined before the activation
+([bidirectional-zcash.md, Transparent Zcash transaction](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-zcash.md#2-transparent-zcash-transaction)).
+The deployer therefore calls `setZcashConsensusBranchId` with the new id at the height of the
+switch, and the operator holds flushes from then until the activation. A batch flushed under
+the new id in between whose expiry height comes before the activation is never mined: it is
+attested `unviable` at its expiry height, its UTXOs return to `zcashAvailableUtxos`, and its
+owners have the amounts and the contributions back while the vault fee is kept
+([issue 18](design-issues.md#18-the-vault-fee-kept-on-an-unviable-batch)). A deposit started
+in between ends the same way unless its user chose an expiry height past the activation, and
+its user sweeps again with the same counter. A request sent under the outgoing id after the
+switch, or under the new id before it, is outside the accepted set, and the vault requires its
+verdict ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)).
+
 ## What the vault requires of the MPC
 
 The vault trusts the Sig Network Distributed MPC for two things: signing the Zcash
@@ -1419,6 +1438,10 @@ Attesting:
   height like any other. A batch flushed from a [stale flush height](#a-stale-flush-height) is
   such a request, and the vault requires its verdict even when the block at its expiry height
   was final before the request was made.
+- **`unviable` for a request the MPC does not admit**: a request whose branch id is outside
+  the MPC's accepted set is never signed and can never be mined, and is attested `unviable`
+  at its expiry height like any other. A request sent on the wrong side of the switch of
+  [A network upgrade](#a-network-upgrade) is such a request.
 - **`unviable` when an input is spent first**: the transaction of another request from the same
   key spends one of its inputs, is mined in a final block and is attested `executed`. Two
   sweeps of one deposit address that name one UTXO are such a pair. Two payouts never are,
@@ -1442,7 +1465,7 @@ Attesting:
   vault rests on the same rule
   ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)).
 
-What the MPC does today falls short of these requirements in four places, each read in its
+What the MPC does today falls short of these requirements in five places, each read in its
 specification at commit `d9e82268`:
 
 - **One input.** A Zcash request spends exactly one UTXO and is answered with one signature,
@@ -1461,6 +1484,12 @@ specification at commit `d9e82268`:
   A batch flushed from a flush height at least the window and 71 blocks behind the chain is
   outside that promise, and until it has a verdict its UTXOs stay reserved and its withdraws
   cannot be completed.
+- **No verdict for a request it does not admit.** The MPC promises nothing for a request it
+  does not admit
+  ([bidirectional-calls.md, Guarantees](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-calls.md#32-guarantees)).
+  Until a batch sent on the wrong side of the switch of [A network upgrade](#a-network-upgrade)
+  has a verdict, its UTXOs stay reserved and its withdraws cannot be completed, and a deposit
+  sent there cannot be completed.
 
 ## What is left to tune
 
