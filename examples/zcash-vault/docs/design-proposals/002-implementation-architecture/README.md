@@ -59,15 +59,15 @@ Eight actors take part.
   and alone calls the administrative circuits: `initialise` once, then the setters that change
   a setting ([The administrative circuits](#the-administrative-circuits)).
 - **Zcash Vault Contract**, **Sig Network Signer Contract** and **Sig Network Responder
-  Contract**, all three on Midnight. The vault holds the ledger fields and the twelve circuits of
-  this proposal. The signer receives the vault's notification that a request awaits a
+  Contract**, all three on Midnight. The vault holds the ledger fields and the thirteen circuits
+  of this proposal. The signer receives the vault's notification that a request awaits a
   signature. The responder carries the MPC's signatures and attestations.
 - **Sig Network Distributed MPC.** Reads each request from the vault, signs it with a key
   derived for the vault, and attests its outcome once the Zcash chain has settled it.
 - **Zcash Blockchain.** Holds the user's deposit address, the vault's own address and the
   destination address of a withdraw.
 
-The vault has twelve circuits:
+The vault has thirteen circuits:
 
 | Circuit | Description | Authentication |
 | --- | --- | --- |
@@ -79,6 +79,7 @@ The vault has twelve circuits:
 | [completeZcashWithdraw](#completezcashwithdraw) | Settles a withdraw once its verdict is recorded, and on `unviable` mints the amount and the miner fee contribution back. | The withdrawer alone: the caller's secret key must match the ownership commitment the start recorded. |
 | [initialise](#initialise) | Sets, once, the MPC's response key, the vault's own address and every setting. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFees](#the-setters) | Sets the vault fee and the miner fee contribution a withdraw pays. | The deployer alone, through `requireDeployer()`. |
+| [setZcashFeeRecipient](#the-setters) | Sets the fee recipient, the coin public key the vault fee is minted to. | The deployer alone, through `requireDeployer()`. |
 | [setZcashRelayPolicy](#the-setters) | Sets the two ZIP-317 constants of the miner fee and the dust floor. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFlushGate](#the-setters) | Sets the batch size, the time gap and its tolerance of the flush gate. | The deployer alone, through `requireDeployer()`. |
 | [setZcashExpiryWindow](#the-setters) | Sets the expiry window of a batch's payout. | The deployer alone, through `requireDeployer()`. |
@@ -305,18 +306,18 @@ chain, by comparing the chain's height with `zcashFlushHeight + zcashExpiryWindo
 then names `heightFrom`: a flush that raises the flush height voids every other flush proved
 against the old one ([The proving race](#the-proving-race)).
 
-Once the chain has passed `zcashFlushHeight + zcashExpiryWindow`, a batch flushed from the
+Once the chain has reached `zcashFlushHeight + zcashExpiryWindow`, a batch flushed from the
 flush height is **dead on arrival**. The flush cannot see this coming, because it knows no
-height fresher than the attestations recorded. The MPC attests such a batch `unviable` at its
-expiry height once the block at that height is final
+height fresher than the attestations recorded. When the block at the expiry height becomes
+final after the batch is flushed, the MPC attests the batch `unviable` at its expiry height
 ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)), its UTXOs return
 to `zcashAvailableUtxos`, and each of its owners claims the amount and the miner fee
 contribution back. That attestation is at `zcashFlushHeight + zcashExpiryWindow`, so a flush
-that names it raises the flush height by one window: on a vault whose only fresh attestations
-are those of dead batches, the flush height catches up with the chain one window per dead
-batch.
+that names it raises the flush height by one window. One dead batch is as far as this carries
+the flush height: a height two windows behind the chain is more than the window and 71 blocks
+behind, since a window exceeds 72 blocks, and a batch flushed from it is the case below.
 
-A batch flushed from a height more than the window and 72 blocks behind the chain is worse
+A batch flushed from a height at least the window and 71 blocks behind the chain is worse
 off. The block at its expiry height was final before the batch was flushed, the MPC does not
 promise it a verdict today, and its UTXOs stay reserved
 ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)). A good operator
@@ -402,8 +403,9 @@ As illustrated, the flow comprises 7 steps:
   - The amount must be at least the dust floor `zcashDustThreshold`. The destination receives
     the amount whole, so that floor is all a non-dust output needs.
   - [startZcashWithdraw](#startzcashwithdraw) burns the coin, mints the withdraw fee to the
-    fee recipient, and records the destination, the amount, the contribution it paid and the
-    ownership commitment under `inIndex` in `zcashWithdrawRequests`, the **input buffer**.
+    fee recipient `zcashFeeRecipient`, and records the destination, the amount, the
+    contribution it paid and the ownership commitment under `inIndex` in
+    `zcashWithdrawRequests`, the **input buffer**.
     The withdraw is pending: no batch serves it yet.
 - **2.** flushZcashWithdraw(...) serves the withdraw in a batch
   - Anyone may call [flushZcashWithdraw](#flushzcashwithdraw) with any set of pending
@@ -423,8 +425,10 @@ As illustrated, the flow comprises 7 steps:
   - As for the deposit: the MPC attests the verdict, its block height and a hash of the
     `txid`, and the relayer picks the attestation up from the responder.
   - A payout whose expiry height has already passed when the MPC reads it is attested
-    `unviable` at its expiry height once the block at that height is final, as
-    [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc) sets out.
+    `unviable` at its expiry height when the block at that height becomes final after the
+    flush, as [What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc) sets
+    out. A batch flushed once that block was final has no verdict promised
+    ([A stale flush height](#a-stale-flush-height)).
 - **6.** recordAttestation(...) settles the batch, releases its reservation and records the change
   - [recordAttestation](#recordattestation) verifies the MPC's signature with
     `mpcResponseKey`, finds the batch under the request id, records the verdict on every
@@ -753,7 +757,7 @@ circuit that builds it faces these challenges, the first of them unsolved:
 ## The simplified Compact
 
 The blocks below are simplified Compact. They leave out `disclose`, casts, the exact Signet
-library calls and the assert that the vault is initialised, which each of the twelve circuits
+library calls and the assert that the vault is initialised, which each of the thirteen circuits
 but `initialise` makes first, as in the ERC20 vault. They write a struct updated in place with
 `...`, and name helpers without writing them out: those whose shape is the ERC20 vault's
 (building and identifying the signing event, notifying the MPC, verifying an attestation) and
@@ -773,6 +777,7 @@ export ledger mpcResponseKey: Secp256k1Point;
 export ledger zcashVaultPkh: Bytes<20>;
 export ledger zcashWithdrawFee: Uint<64>;           // the vault's fee on a withdraw, in zatoshis
 export ledger zcashMinerFeeContribution: Uint<64>;  // a withdraw's share of its batch's miner fee, in zatoshis
+export ledger zcashFeeRecipient: ZswapCoinPublicKey; // the coin public key the vault fee is minted to
 export ledger zcashMarginalFee: Uint<64>;           // ZIP-317 marginal_fee, in zatoshis
 export ledger zcashStandardInputSize: Uint<64>;     // ZIP-317 p2pkh_standard_input_size, in bytes
 export ledger zcashDustThreshold: Uint<64>;         // the smallest output value nodes relay, in zatoshis
@@ -1028,7 +1033,7 @@ export circuit startZcashWithdraw(
     coin.value == amount + zcashWithdrawFee + zcashMinerFeeContribution,
     "Coin value must equal the amount, the fee and the miner fee contribution"
   );
-  // Burns the coin and mints the fee, as the ERC20 vault's takeFee.
+  // Burns the coin and mints the fee to zcashFeeRecipient, as the ERC20 vault's takeFee.
   takeFee(coin, zcashWithdrawFee);
 
   zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest {
@@ -1162,9 +1167,9 @@ export circuit completeZcashWithdraw(
 
 ## The administrative circuits
 
-The deployer configures the vault through its six administrative circuits, in the shape of the
-ERC20 vault's `initialise` and setters. The deploy seals the commitment of the deployer's
-secret key in `deployer`, and each of the six asserts `requireDeployer()`: the caller's secret
+The deployer configures the vault through its seven administrative circuits, in the shape of
+the ERC20 vault's `initialise` and setters. The deploy seals the commitment of the deployer's
+secret key in `deployer`, and each of the seven asserts `requireDeployer()`: the caller's secret
 key, read through `callerSecretKey`, must match that commitment. `initialise` runs once, after
 the deploy, and sets every setting: the MPC derives the vault's own address from the vault's
 contract address, which exists only once the vault is deployed. The gate also stops anyone else
@@ -1176,6 +1181,7 @@ from front-running that configuration.
 | `zcashVaultPkh` | `initialise` | `startZcashDeposit`, `flushZcashWithdraw` |
 | `zcashWithdrawFee` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
 | `zcashMinerFeeContribution` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
+| `zcashFeeRecipient` | `initialise`, `setZcashFeeRecipient` | `startZcashWithdraw`, through `takeFee` |
 | `zcashMarginalFee` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashStandardInputSize` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashDustThreshold` | `initialise`, `setZcashRelayPolicy` | `startZcashDeposit`, `startZcashWithdraw`, `flushZcashWithdraw` |
@@ -1186,9 +1192,9 @@ from front-running that configuration.
 | `zcashConsensusBranchId` | `initialise`, `setZcashConsensusBranchId` | `startZcashDeposit`, `flushZcashWithdraw` |
 
 Each setter groups the settings that one cause changes: the vault's prices (`setZcashFees`),
-a ZIP-317 revision or a change of the relay rule of Zcash nodes (`setZcashRelayPolicy`), the
-flush gate (`setZcashFlushGate`), the expiry window (`setZcashExpiryWindow`) and a network
-upgrade (`setZcashConsensusBranchId`).
+the holder of the vault's fees (`setZcashFeeRecipient`), a ZIP-317 revision or a change of the
+relay rule of Zcash nodes (`setZcashRelayPolicy`), the flush gate (`setZcashFlushGate`), the
+expiry window (`setZcashExpiryWindow`) and a network upgrade (`setZcashConsensusBranchId`).
 
 ### initialise
 
@@ -1210,6 +1216,7 @@ export circuit initialise(
   vaultPkh: Bytes<20>,
   withdrawFee: Uint<64>,
   minerFeeContribution: Uint<64>,
+  feeRecipient: ZswapCoinPublicKey,
   marginalFee: Uint<64>,
   standardInputSize: Uint<64>,
   dustThreshold: Uint<64>,
@@ -1228,6 +1235,7 @@ export circuit initialise(
   zcashVaultPkh = vaultPkh;
   zcashWithdrawFee = withdrawFee;
   zcashMinerFeeContribution = minerFeeContribution;
+  zcashFeeRecipient = feeRecipient;
   zcashMarginalFee = marginalFee;
   zcashStandardInputSize = standardInputSize;
   zcashDustThreshold = dustThreshold;
@@ -1251,6 +1259,11 @@ export circuit setZcashFees(withdrawFee: Uint<64>, minerFeeContribution: Uint<64
   requireDeployer();
   zcashWithdrawFee = withdrawFee;
   zcashMinerFeeContribution = minerFeeContribution;
+}
+
+export circuit setZcashFeeRecipient(feeRecipient: ZswapCoinPublicKey): [] {
+  requireDeployer();
+  zcashFeeRecipient = feeRecipient;
 }
 
 export circuit setZcashRelayPolicy(
@@ -1297,18 +1310,19 @@ flush reads `zcashBatchMin`, `zcashMarginalFee`, `zcashStandardInputSize`,
 a flush below `zcashBatchMin` withdraws reads `zcashFlushGap` and `zcashFlushTolerance` too.
 A flush being proved therefore fails when `setZcashRelayPolicy`, `setZcashFlushGate`,
 `setZcashExpiryWindow` or `setZcashConsensusBranchId` changes one of those settings before it
-lands, and its flusher proves it again under the new settings. `setZcashFees` changes nothing
-a flush reads: the flush reads the contribution each withdraw recorded at its start. A start
-of a withdraw being proved fails when `setZcashFees` changes its fee or its contribution, or
-`setZcashRelayPolicy` its dust floor, and a start of a deposit fails when its dust floor, its
-branch id or the vault's address changes.
+lands, and its flusher proves it again under the new settings. `setZcashFees` and
+`setZcashFeeRecipient` change nothing a flush reads: the flush reads the contribution each
+withdraw recorded at its start, and mints no fee. A start of a withdraw being proved fails
+when `setZcashFees` changes its fee or its contribution, `setZcashFeeRecipient` its fee
+recipient or `setZcashRelayPolicy` its dust floor. A start of a deposit fails when `setZcashRelayPolicy` changes its dust floor or `setZcashConsensusBranchId`
+its branch id, and the vault's address it reads is written by `initialise` alone.
 
 A withdraw already started keeps the vault fee it paid and the contribution it recorded, and
 is paid under the settings in force when it is flushed:
 
-- A raised `zcashMarginalFee` or `zcashStandardInputSize` raises the miner fee its batch must
-  cover, so a withdraw whose contribution no longer pays its share is served only beside
-  others that make up the difference
+- A raised `zcashMarginalFee` or a lowered `zcashStandardInputSize` raises the miner fee its
+  batch must cover, so a withdraw whose contribution no longer pays its share is served only
+  beside others that make up the difference
   ([issue 10](design-issues.md#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks)).
 - A raised `zcashDustThreshold` is not checked against its amount again, since the flush
   checks only the change against the floor. A pending withdraw whose amount is below the new
@@ -1418,7 +1432,7 @@ specification at commit `d9e82268`:
 - **`unviable` for a request expired long ago.** The MPC promises `unviable` by expiry only
   when the block at the expiry height became final after the request was made
   ([bidirectional-calls.md, Guarantees](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-calls.md#32-guarantees)).
-  A batch flushed from a flush height more than the window and 72 blocks behind the chain is
+  A batch flushed from a flush height at least the window and 71 blocks behind the chain is
   outside that promise, and until it has a verdict its UTXOs stay reserved and its withdraws
   cannot be completed.
 
@@ -1490,7 +1504,7 @@ ordering, which would solve the first, is outside it.
 - **A batch dead on arrival from a stale flush height.** The vault learns the Zcash height
   only from attestations, so on a quiet vault the flush height falls behind the chain and a
   batch flushed from it is attested `unviable` at its expiry height, or is given no verdict
-  at all when the flush height is more than the window and 72 blocks behind
+  at all when the flush height is at least the window and 71 blocks behind
   ([A stale flush height](#a-stale-flush-height)). Keeping activity going, so that a recent
   attestation is there to name when the flush height is stale, is the operator's duty
   ([issue 17](design-issues.md#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
