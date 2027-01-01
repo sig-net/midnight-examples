@@ -234,8 +234,8 @@ rules cause it:
   13](#13-an-output-too-small-for-nodes-to-relay)). With UTXOs of 5, 3 and 2 ZEC, a withdraw
   flushed alone whose amount and miner fee come to 5 ZEC less 10
   [zatoshis](zcash-background-knowledge.md#terms), and a floor of 54 zatoshis, the vault holds
-  10 ZEC and no choice passes: 5 alone and 3 with 2 each leave 10 zatoshis of change, and every
-  other choice holds a superfluous input.
+  10 ZEC and no choice passes. Five choices cover the amount: 5 alone and 3 with 2 each leave
+  10 zatoshis of change, and 5 with 3, 5 with 2 and all three each hold a superfluous input.
 - The flush requires the batch's miner fee contributions to cover the fee of its inputs
   ([issue 10](#10-a-miner-fee-that-grows-with-the-inputs-the-flusher-picks)), so a batch
   spends only as many inputs as its contributions pay for, and a small batch may pay for fewer
@@ -275,9 +275,12 @@ is too small for its fee: the floor on an amount is the dust floor alone
 ([issue 13](#13-an-output-too-small-for-nodes-to-relay)). The contributions cap the inputs a
 batch can take, as [Off-chain coin selection](README.md#off-chain-coin-selection) works out.
 
-The deployer can raise the fee settings after a withdraw starts. A withdraw whose recorded
-contribution no longer pays its share is then served only in a batch whose other contributions
-make up the difference, and otherwise stays pending
+The deployer can raise the fee of a payout after a withdraw starts, by raising
+`zcashMarginalFee` or `zcashStandardInputSize` with `setZcashRelayPolicy`. A new
+`zcashMinerFeeContribution`, set with `setZcashFees`, binds only the withdraws that start
+after it ([The administrative circuits](README.md#the-administrative-circuits)). A withdraw
+whose recorded contribution no longer pays its share is then served only in a batch whose
+other contributions make up the difference, and otherwise stays pending
 ([issue 16](#16-no-promise-of-service)).
 
 ## 11. Smaller corrections to 001
