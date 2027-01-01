@@ -148,7 +148,7 @@ flush, from the flush height
 ([The height](README.md#the-height)). A batch whose payout has expired before the MPC reads it
 can still be flushed, from a stale flush height. The MPC attests it `unviable` at its expiry
 height once the block at that height is final, and its UTXOs return, so the requirement
-holds. A batch flushed from a flush height more than the window and 72 blocks behind the
+holds. A batch flushed from a flush height at least the window and 71 blocks behind the
 chain is outside the MPC's promise today, and its UTXOs stay reserved
 ([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)). The cost
 to its withdraws is [issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height).
@@ -181,7 +181,7 @@ produce, but a change of the network's fee rules could.
 `zcashFlushHeight + zcashExpiryWindow`, where the deployer sets the window in blocks and the
 flush height is an attested height ([The height](README.md#the-height)). A payout therefore
 expires within the window of a height the chain has reached, and its reservation ends one
-round of the MPC after that. A batch flushed from a flush height more than the window and 72
+round of the MPC after that. A batch flushed from a flush height at least the window and 71
 blocks behind the chain is the exception while the MPC does not promise it a verdict
 ([issue 17](#17-a-batch-dead-on-arrival-from-a-stale-flush-height)).
 
@@ -276,7 +276,7 @@ is too small for its fee: the floor on an amount is the dust floor alone
 batch can take, as [Off-chain coin selection](README.md#off-chain-coin-selection) works out.
 
 The deployer can raise the fee of a payout after a withdraw starts, by raising
-`zcashMarginalFee` or `zcashStandardInputSize` with `setZcashRelayPolicy`. A new
+`zcashMarginalFee` or lowering `zcashStandardInputSize` with `setZcashRelayPolicy`. A new
 `zcashMinerFeeContribution`, set with `setZcashFees`, binds only the withdraws that start
 after it ([The administrative circuits](README.md#the-administrative-circuits)). A withdraw
 whose recorded contribution no longer pays its share is then served only in a batch whose
@@ -494,25 +494,37 @@ height rises only to the height of an attestation the vault has recorded
 ([The height](README.md#the-height)). On a quiet vault no recent attestation exists to name,
 the flush height falls behind the chain
 ([issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle)), and a batch flushed from it can
-have expired before the MPC reads it. The MPC attests it `unviable` at its expiry height,
-once the block at that height is final, its UTXOs return to `zcashAvailableUtxos`, and each of
-its owners has the amount and the contribution back and must start the withdraw again. The
-flush cannot see this coming, because it knows no height fresher than the attestations
+have expired before the MPC reads it. When the block at its expiry height becomes final after
+the batch is flushed, the MPC attests it `unviable` at that height, its UTXOs return to
+`zcashAvailableUtxos`, and each of its owners has the amount and the contribution back and
+must start the withdraw again. The flush cannot see this coming, because it knows no height fresher than the attestations
 recorded. A flusher may also name no attestation, or an old one, and so flush a batch dead on
 arrival whenever the height the vault holds is stale.
 
 That attestation is at `zcashFlushHeight + zcashExpiryWindow`, so a flush that names it raises
-the flush height by one window, and on a vault whose only fresh attestations are those of dead
-batches the flush height catches up with the chain one window per dead batch. A batch flushed
-from a flush height more than the window and 72 blocks behind the chain fares worse: the block
-at its expiry height was final before the request was made, the MPC does not promise it a
-verdict today, and its UTXOs stay reserved
-([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)).
+the flush height by one window. A batch flushed from a flush height at least the window and 71
+blocks behind the chain fares worse: the block at its expiry height was final before the
+request was made, the MPC does not promise it a verdict today, and its UTXOs stay reserved
+([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)). A flush
+height two windows behind is past that bound, since a window exceeds 72 blocks, so one dead
+batch is as far as a raise from a dead batch's attestation carries the flush height.
+
+Any caller can open such a batch. The flush is open to anyone and `heightFrom` is optional
+([flushZcashWithdraw](README.md#flushzcashwithdraw)), and the flush height is raised only when
+it is stale, so it can sit close to a window behind the chain: 71 more blocks, about 30
+minutes, with no flush that raises it put it at the bound. A caller who then flushes without
+naming an attestation opens a batch with no verdict promised, which keeps up to 8 UTXOs
+reserved and up to 16 withdraws from being completed while
+[issue 8](#8-no-recovery-path-for-a-stuck-reservation) is open. The first flush after
+`initialise` is the plainest case, since `zcashFlushHeight` is zero until a flush raises it
+([initialise](README.md#initialise)). The operator's activity keeps a recent attestation there
+to name, and stops no caller who names none.
 
 **Requirement.** Every batch the vault flushes can be mined.
 
 **Status: not addressed in this version.** The flush height falls behind on a quiet vault
-because of [issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle), which is open. A good
+because of [issue 7](#7-the-vault-has-no-zcash-clock-while-it-is-idle), which is open, and
+nothing in this version stops a caller from flushing the batch with no verdict promised. A good
 operator keeps activity going on a quiet vault, so that a recent attestation is always there
 to name when the flush height is stale. A longer window survives a quieter
 vault and holds the UTXOs of a payout that is never mined for longer, as
