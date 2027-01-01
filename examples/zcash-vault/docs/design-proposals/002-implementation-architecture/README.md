@@ -79,7 +79,7 @@ The vault has thirteen circuits:
 | [completeZcashWithdraw](#completezcashwithdraw) | Settles a withdraw once its verdict is recorded, and on `unviable` mints the amount and the miner fee contribution back. | The withdrawer alone: the caller's secret key must match the ownership commitment the start recorded. |
 | [initialise](#initialise) | Sets, once, the MPC's response key, the vault's own address and every setting. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFees](#the-setters) | Sets the vault fee and the miner fee contribution a withdraw pays. | The deployer alone, through `requireDeployer()`. |
-| [setZcashFeeRecipient](#the-setters) | Sets the fee recipient, the coin public key the vault fee is minted to. | The deployer alone, through `requireDeployer()`. |
+| [setZcashFeeRecipient](#the-setters) | Sets the fee recipient: the coin public key the vault fee is minted to, and the encryption public key a client makes the fee coin's ciphertext for. | The deployer alone, through `requireDeployer()`. |
 | [setZcashRelayPolicy](#the-setters) | Sets the two ZIP-317 constants of the miner fee and the dust floor. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFlushGate](#the-setters) | Sets the batch size, the time gap and its tolerance of the flush gate. | The deployer alone, through `requireDeployer()`. |
 | [setZcashExpiryWindow](#the-setters) | Sets the expiry window of a batch's payout. | The deployer alone, through `requireDeployer()`. |
@@ -403,7 +403,7 @@ As illustrated, the flow comprises 7 steps:
   - The amount must be at least the dust floor `zcashDustThreshold`. The destination receives
     the amount whole, so that floor is all a non-dust output needs.
   - [startZcashWithdraw](#startzcashwithdraw) burns the coin, mints the withdraw fee to the
-    fee recipient `zcashFeeRecipient`, and records the destination, the amount, the
+    fee recipient `zcashFeeRecipientCoinPublicKey`, and records the destination, the amount, the
     contribution it paid and the ownership commitment under `inIndex` in
     `zcashWithdrawRequests`, the **input buffer**.
     The withdraw is pending: no batch serves it yet.
@@ -777,7 +777,10 @@ export ledger mpcResponseKey: Secp256k1Point;
 export ledger zcashVaultPkh: Bytes<20>;
 export ledger zcashWithdrawFee: Uint<64>;           // the vault's fee on a withdraw, in zatoshis
 export ledger zcashMinerFeeContribution: Uint<64>;  // a withdraw's share of its batch's miner fee, in zatoshis
-export ledger zcashFeeRecipient: ZswapCoinPublicKey; // the coin public key the vault fee is minted to
+// The fee recipient: the vault fee is minted to the coin public key, and a client attaches the
+// ciphertext that lets the recipient's wallet find the coin under the encryption public key.
+export ledger zcashFeeRecipientCoinPublicKey: ZswapCoinPublicKey;
+export ledger zcashFeeRecipientEncryptionPublicKey: Bytes<32>;
 export ledger zcashMarginalFee: Uint<64>;           // ZIP-317 marginal_fee, in zatoshis
 export ledger zcashStandardInputSize: Uint<64>;     // ZIP-317 p2pkh_standard_input_size, in bytes
 export ledger zcashDustThreshold: Uint<64>;         // the smallest output value nodes relay, in zatoshis
@@ -1033,7 +1036,7 @@ export circuit startZcashWithdraw(
     coin.value == amount + zcashWithdrawFee + zcashMinerFeeContribution,
     "Coin value must equal the amount, the fee and the miner fee contribution"
   );
-  // Burns the coin and mints the fee to zcashFeeRecipient, as the ERC20 vault's takeFee.
+  // Burns the coin and mints the fee to zcashFeeRecipientCoinPublicKey, as the ERC20 vault's takeFee.
   takeFee(coin, zcashWithdrawFee);
 
   zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest {
@@ -1181,7 +1184,8 @@ from front-running that configuration.
 | `zcashVaultPkh` | `initialise` | `startZcashDeposit`, `flushZcashWithdraw` |
 | `zcashWithdrawFee` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
 | `zcashMinerFeeContribution` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
-| `zcashFeeRecipient` | `initialise`, `setZcashFeeRecipient` | `startZcashWithdraw`, through `takeFee` |
+| `zcashFeeRecipientCoinPublicKey` | `initialise`, `setZcashFeeRecipient` | `startZcashWithdraw`, through `takeFee` |
+| `zcashFeeRecipientEncryptionPublicKey` | `initialise`, `setZcashFeeRecipient` | the withdrawer's client, off the chain, to attach the fee coin's ciphertext |
 | `zcashMarginalFee` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashStandardInputSize` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashDustThreshold` | `initialise`, `setZcashRelayPolicy` | `startZcashDeposit`, `startZcashWithdraw`, `flushZcashWithdraw` |
@@ -1216,7 +1220,8 @@ export circuit initialise(
   vaultPkh: Bytes<20>,
   withdrawFee: Uint<64>,
   minerFeeContribution: Uint<64>,
-  feeRecipient: ZswapCoinPublicKey,
+  feeRecipientCoinPublicKey: ZswapCoinPublicKey,
+  feeRecipientEncryptionPublicKey: Bytes<32>,
   marginalFee: Uint<64>,
   standardInputSize: Uint<64>,
   dustThreshold: Uint<64>,
@@ -1235,7 +1240,8 @@ export circuit initialise(
   zcashVaultPkh = vaultPkh;
   zcashWithdrawFee = withdrawFee;
   zcashMinerFeeContribution = minerFeeContribution;
-  zcashFeeRecipient = feeRecipient;
+  zcashFeeRecipientCoinPublicKey = feeRecipientCoinPublicKey;
+  zcashFeeRecipientEncryptionPublicKey = feeRecipientEncryptionPublicKey;
   zcashMarginalFee = marginalFee;
   zcashStandardInputSize = standardInputSize;
   zcashDustThreshold = dustThreshold;
@@ -1262,9 +1268,13 @@ export circuit setZcashFees(withdrawFee: Uint<64>, minerFeeContribution: Uint<64
   zcashMinerFeeContribution = minerFeeContribution;
 }
 
-export circuit setZcashFeeRecipient(feeRecipient: ZswapCoinPublicKey): [] {
+export circuit setZcashFeeRecipient(
+  coinPublicKey: ZswapCoinPublicKey,
+  encryptionPublicKey: Bytes<32>
+): [] {
   requireDeployer();
-  zcashFeeRecipient = feeRecipient;
+  zcashFeeRecipientCoinPublicKey = coinPublicKey;
+  zcashFeeRecipientEncryptionPublicKey = encryptionPublicKey;
 }
 
 export circuit setZcashRelayPolicy(
