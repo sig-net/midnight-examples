@@ -129,8 +129,8 @@ small withdraw, and no other withdraw can be served until that one settles.
 **Requirement.** A batch reserves no more UTXOs than it needs.
 
 **Solution.** The flush refuses a superfluous input: for every chosen UTXO, the sum without
-it must fall below the batch's amounts plus its miner fee. Batches that share no UTXO may be
-open together, so a UTXO a batch does not need is left for another batch.
+it must fall below the batch's amounts plus the miner fee of a payout without it. Batches that
+share no UTXO may be open together, so a UTXO a batch does not need is left for another batch.
 
 ## 4. A withdraw already dead when it is flushed
 

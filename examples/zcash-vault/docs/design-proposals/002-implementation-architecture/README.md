@@ -486,7 +486,7 @@ The flush asserts what makes the payout valid and what keeps the vault whole:
 - Each named withdraw is pending, and none is named twice.
 - Each chosen UTXO is available at its recorded value, and none is named twice.
 - The UTXOs cover the amounts and the miner fee, and none is superfluous: without any one of
-  them they would not.
+  them they would not cover the amounts and the miner fee of a payout without it.
 - The batch's contributions cover the [ZIP-317](https://zips.z.cash/zip-0317) fee of the
   payout, for the inputs given, one output per withdraw and the change.
 - The change is zero or at least the dust floor. A choice whose change is dust fails the
@@ -1102,8 +1102,12 @@ export circuit flushZcashWithdraw(
   const minerFee = zcashConventionalFee(countOf(utxos), n + 1);
   assert(contributions >= minerFee, "The contributions do not cover the miner fee");
   assert(sum >= total + minerFee, "The UTXOs do not cover the amounts and the miner fee");
+  // An input is superfluous when the others cover the amounts and the fee of a payout without it.
+  const minerFeeWithoutOne = zcashConventionalFee(countOf(utxos) - 1, n + 1);
   for (const u of utxos) {
-    if (u.is_some) { assert(sum - u.value.value < total + minerFee, "Superfluous input"); }
+    if (u.is_some) {
+      assert(sum - u.value.value < total + minerFeeWithoutOne, "Superfluous input");
+    }
   }
 
   const change = sum - total - minerFee;
