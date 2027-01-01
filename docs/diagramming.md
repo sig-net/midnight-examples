@@ -532,6 +532,6 @@ pair so the PNG's embedded model carries the same state.
 
 ### Flow diagrams: the sequence form
 
-The flow diagrams under `examples/*/docs/` use a sequence form: one lifeline per actor,
+The flow diagrams under `examples/*/docs/` use a sequence form (one lifeline per actor,
 tinted bands per phase, one row per arrow, a branch as one circle with two arms, the key
-derivations as a footnote. They carry no curation marker.
+derivations as a footnote) or, where a diagram shows events against time, a timeline. They carry no curation marker.
