@@ -202,7 +202,8 @@ possible. The MPC attests one of two:
 - **`executed`**: mined in a block at or below its expiry height, once that block is
   [final](zcash-background-knowledge.md#terms).
 - **`unviable`**: the block at the expiry height is final, and the transaction was not mined
-  in it or below it. Nothing was spent.
+  in it or below it, or another transaction that spends one of its inputs was mined first, in
+  a final block. The transaction spent nothing.
 
 The MPC's specification holds a transparent transaction final at 72
 [confirmations](zcash-background-knowledge.md#terms) from NU7, about 30 minutes
@@ -234,7 +235,8 @@ height of a batch's payout itself, from [the flush height](#the-flush-height).
 ### The height the vault has seen
 
 An attestation carries a Zcash block height: for `executed` the height of the block that
-holds the transaction, and for `unviable` the transaction's expiry height
+holds the transaction, and for `unviable` the transaction's expiry height or, when another
+transaction spent one of its inputs first, the height of the block that holds that transaction
 ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)). The vault keeps
 the highest height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20
 vault ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)):
@@ -363,8 +365,9 @@ As illustrated, the flow comprises 7 steps:
     was built.
 - **5.** the MPC attests the sweep's verdict
   - Once the sweep is mined and confirmed, or its expiry height has passed and it was not
-    mined, the MPC posts an attestation of the verdict, its block height and a hash of the
-    `txid` to the responder.
+    mined, or another sweep that spends one of its UTXOs is mined and confirmed first, the MPC
+    posts an attestation of the verdict, its block height and a hash of the `txid` to the
+    responder.
   - The relayer picks the attestation, a `RespondBidirectionalEvent`, up from the responder.
 - **6.** recordAttestation(...) records the verdict and the vault's new UTXO
   - Anyone may call [recordAttestation](#recordattestation) with the attestation and the
@@ -379,9 +382,11 @@ As illustrated, the flow comprises 7 steps:
   - [completeZcashDeposit](#completezcashdeposit) proves the caller holds the secret key of the
     ownership commitment, requires a recorded verdict and removes the request's entries.
   - On `executed` it mints `amount` vault ZEC coins to the recipient the user names. On
-    `unviable` it mints nothing, and this request swept nothing. The deposit address keeps
-    every UTXO no sweep has spent, and the user can sweep them with the same counter and a
-    new expiry height. A deposit started again over a sweep the vault had already recorded
+    `unviable` it mints nothing, and this request swept nothing. Of two deposits of one counter
+    open together whose sweeps name one UTXO, one at most is mined, and the other is recorded
+    `unviable` at the height of the block that holds the one mined. The deposit address keeps
+    every UTXO no sweep has spent, and the user can sweep them with the same counter and a new
+    expiry height. A deposit started again over a sweep the vault had already recorded
     as `executed` also ends here, with nothing left to sweep
     ([issue 15](design-issues.md#15-an-identical-deposit-started-again-mints-twice)).
 
@@ -1414,13 +1419,18 @@ Attesting:
   height like any other. A batch flushed from a [stale flush height](#a-stale-flush-height) is
   such a request, and the vault requires its verdict even when the block at its expiry height
   was final before the request was made.
+- **`unviable` when an input is spent first**: the transaction of another request from the same
+  key spends one of its inputs, is mined in a final block and is attested `executed`. Two
+  sweeps of one deposit address that name one UTXO are such a pair. Two payouts never are,
+  since a flush takes the UTXOs it reserves out of `zcashAvailableUtxos`.
 - **What the attestation signs.** The request id, the verdict, the attested height, and the
   hash of the `txid` that `attestedOutputHash` computes, signed with the response key
   `mpcResponseKey`, version and purpose `2:attestation`.
 - **The attested height.** An `executed` verdict is attested at the height of the block that
   holds the transaction, whenever the MPC attests it. An `unviable` verdict at expiry is
   attested at the expiry height, the height of the block the MPC's specification calls
-  `expiry_block`
+  `expiry_block`, and one for an input spent first at the height of the block that holds the
+  transaction that spent it, the one the specification says used up its replay protection
   ([bidirectional-calls.md, Vocabulary](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-calls.md#2-vocabulary)).
   The vault records an attestation at or below the request's stamp in `lastSeen` as
   `unviable`, and a flusher raises the flush height to an attested height, so a height above
