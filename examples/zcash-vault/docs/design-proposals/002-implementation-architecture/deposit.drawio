@@ -146,7 +146,7 @@
 <mxGeometry x="1156" y="778" width="195.2" height="101" as="geometry" />
 </mxCell>
 <mxCell id="side-mpc-1294" value="&lt;b&gt;Attests:&lt;/b&gt; the verdict, its&lt;br&gt;block height and a hash&lt;br&gt;of the &lt;b&gt;txid&lt;/b&gt;&lt;br&gt;&lt;b&gt;With:&lt;/b&gt; the response key,&lt;br&gt;which the vault stores as&lt;br&gt;&lt;b&gt;mpcResponseKey&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
-<mxGeometry x="1156" y="1294" width="177.8" height="120.4" as="geometry" />
+<mxGeometry x="1156" y="1311" width="177.8" height="120.4" as="geometry" />
 </mxCell>
 <mxCell id="side-vault-1592" value="&lt;b&gt;Verifies:&lt;/b&gt; the signature with&lt;br&gt;&lt;b&gt;mpcResponseKey&lt;/b&gt;&lt;br&gt;&lt;b&gt;Stale:&lt;/b&gt; at or below the&lt;br&gt;&lt;b&gt;lastSeen&lt;/b&gt; stamp, recorded&lt;br&gt;unviable&lt;br&gt;&lt;b&gt;Executed:&lt;/b&gt; checks the &lt;b&gt;txid&lt;/b&gt;,&lt;br&gt;puts (&lt;b&gt;txid&lt;/b&gt;, 0) in&lt;br&gt;&lt;b&gt;zcashAvailableUtxos&lt;/b&gt;&lt;br&gt;&lt;b&gt;Records:&lt;/b&gt; the attested height&lt;br&gt;in &lt;b&gt;zcashAttestedHeights&lt;/b&gt;&lt;br&gt;&lt;b&gt;Raises:&lt;/b&gt; the &lt;b&gt;lastSeen&lt;/b&gt; height&lt;br&gt;with &lt;b&gt;raiseTo&lt;/b&gt;" style="text;whiteSpace=wrap;html=1;horizontal=1;verticalAlign=middle;align=left;spacing=0;spacingLeft=10;spacingRight=6;fontSize=14;dashed=1;dashPattern=1 2;strokeColor=default;fillColor=#FFFFFF;" vertex="1" parent="1">
 <mxGeometry x="436" y="1592.4" width="197.6" height="231.6" as="geometry" />
@@ -160,11 +160,11 @@
 <mxCell id="card-zcash-1053" value="The &lt;b&gt;sweep&lt;/b&gt; spends the named UTXOs&lt;br&gt;of the &lt;b&gt;User's deposit address&lt;/b&gt;&lt;br&gt;and pays &lt;b&gt;amount&lt;/b&gt; to the&lt;br&gt;&lt;b&gt;Vault's own address&lt;/b&gt; at output 0,&lt;br&gt;valid up to its expiry height" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#11A579;strokeWidth=1.5;spacing=0;spacingLeft=10;spacingRight=10;fontSize=14;" vertex="1" parent="1">
 <mxGeometry x="1465.1" y="1053" width="260.9" height="105" as="geometry" />
 </mxCell>
-<mxCell id="outcome" value="&lt;b&gt;Executed:&lt;/b&gt; the vault owns (&lt;b&gt;txid&lt;/b&gt;, 0) in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and &lt;b&gt;completeZcashDeposit&lt;/b&gt; mints &lt;b&gt;amount&lt;/b&gt; vault ZEC coins to the recipient the user names.&lt;br&gt;&lt;b&gt;Unviable&lt;/b&gt; (expired unmined, or a stale attestation)&lt;b&gt;:&lt;/b&gt; this request swept nothing and nothing is minted, so the user can sweep what the address still holds with the same &lt;b&gt;cnt&lt;/b&gt; and a new expiry height.&lt;br&gt;&lt;b&gt;Never completed:&lt;/b&gt; the vault owns the UTXO recorded in step 6 all the same." style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#D3D3D3;spacingLeft=16;spacingRight=16;fontSize=14;" vertex="1" parent="1">
-<mxGeometry x="20" y="2099.8" width="1270" height="76.2" as="geometry" />
+<mxCell id="outcome" value="&lt;b&gt;Executed:&lt;/b&gt; the vault owns (&lt;b&gt;txid&lt;/b&gt;, 0) in &lt;b&gt;zcashAvailableUtxos&lt;/b&gt;, and &lt;b&gt;completeZcashDeposit&lt;/b&gt; mints &lt;b&gt;amount&lt;/b&gt; vault ZEC coins to the recipient the user names.&lt;br&gt;&lt;b&gt;Unviable&lt;/b&gt; (expired unmined, another sweep of one of its UTXOs confirmed first, or a stale attestation)&lt;b&gt;:&lt;/b&gt; this request swept nothing and nothing is minted, so the user can sweep what the address still holds with the same &lt;b&gt;cnt&lt;/b&gt; and a new expiry height.&lt;br&gt;&lt;b&gt;Never completed:&lt;/b&gt; the vault owns the UTXO recorded in step 6 all the same." style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#D3D3D3;spacingLeft=16;spacingRight=16;fontSize=14;" vertex="1" parent="1">
+<mxGeometry x="20" y="2099.8" width="1270" height="93.2" as="geometry" />
 </mxCell>
 <mxCell id="footnote" value="The keys (deposit address, vault's own address, response key) derive from the MPC root key and &lt;b&gt;kernel.self&lt;/b&gt;(), as the actor map shows." style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#6E6E6E;" vertex="1" parent="1">
-<mxGeometry x="36" y="2186" width="806.29" height="18" as="geometry" />
+<mxGeometry x="36" y="2203" width="806.29" height="18" as="geometry" />
 </mxCell>
 <mxCell id="outcome-title" value="&lt;b&gt;After step 7&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;spacing=0;fontSize=13;labelBackgroundColor=#FFFFFF;fontColor=#6E6E6E;spacingLeft=4;spacingRight=4;" vertex="1" parent="1">
 <mxGeometry x="32" y="2090.8" width="85.0286" height="18" as="geometry" />
@@ -228,7 +228,7 @@
 <mxCell id="e5" style="exitX=1;exitY=0.50000;exitDx=0;exitDy=0;entryX=0.5;entryY=0.57485399;entryDx=0;entryDy=0;html=1;strokeColor=#FDAE61;rounded=1;arcSize=20;strokeWidth=2;exitPerimeter=0;entryPerimeter=0;endSize=7;" edge="1" parent="1" source="c5" target="ll-zcash">
 <mxGeometry relative="1" as="geometry" />
 </mxCell>
-<mxCell id="e5l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Picks up the verdict once&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;mined and confirmed,&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;or expired unmined&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e5">
+<mxCell id="e5l" value="&amp;nbsp;&amp;nbsp;&lt;b&gt;MPC:&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;Picks up the verdict once&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;mined and confirmed,&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;expired unmined, or once&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;another sweep of one of its&amp;nbsp;&amp;nbsp;&lt;br&gt;&amp;nbsp;&amp;nbsp;UTXOs is confirmed first&amp;nbsp;&amp;nbsp;" style="edgeLabel;html=1;align=left;verticalAlign=middle;labelBackgroundColor=#F6F2F7;spacing=0;fontSize=14;" vertex="1" connectable="0" parent="e5">
 <mxGeometry x="-0.9048" relative="1" as="geometry">
 <mxPoint y="0" as="offset" />
 </mxGeometry>
