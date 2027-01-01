@@ -1571,6 +1571,12 @@ ordering, which would solve the first, is outside it.
   address only from the attestation of a sweep or a payout, so ZEC sent there by any other
   transaction is never recorded and cannot be spent
   ([issue 19](design-issues.md#19-a-payment-sent-straight-to-the-vaults-address)).
+- **A request on the wrong side of a network upgrade's switch.** A batch or a deposit sent
+  under the outgoing branch id after the MPC's switch, or under the new id before it, is
+  outside the accepted set and is promised no verdict
+  ([A network upgrade](#a-network-upgrade)). Until it has one, the batch's UTXOs stay reserved
+  and its withdraws cannot be completed, and the deposit cannot be completed
+  ([issue 20](design-issues.md#20-a-request-sent-on-the-wrong-side-of-a-network-upgrades-switch)).
 
 ## What is still open
 

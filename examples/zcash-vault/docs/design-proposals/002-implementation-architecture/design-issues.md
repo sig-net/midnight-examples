@@ -35,6 +35,7 @@ Each issue has one of four statuses:
 | 17 | [A batch dead on arrival from a stale flush height](#17-a-batch-dead-on-arrival-from-a-stale-flush-height) | On a quiet vault the flush height falls behind, and a batch flushed from it has expired before it is signed. | not addressed in this version |
 | 18 | [The vault fee kept on an unviable batch](#18-the-vault-fee-kept-on-an-unviable-batch) | The owner of a withdraw whose batch is unviable has the amount and the contribution back, and pays the vault fee for nothing. | not addressed in this version |
 | 19 | [A payment sent straight to the vault's address](#19-a-payment-sent-straight-to-the-vaults-address) | [ZEC](zcash-background-knowledge.md#terms) paid to the vault's address by any transaction but a sweep or a payout is never recorded and cannot be spent. | not addressed in this version |
+| 20 | [A request sent on the wrong side of a network upgrade's switch](#20-a-request-sent-on-the-wrong-side-of-a-network-upgrades-switch) | A batch or a deposit whose branch id is outside the MPC's accepted set is promised no verdict, so the batch's UTXOs stay reserved. | not addressed in this version |
 
 There is also one design that was tried and rejected:
 [a single queue for every UTXO operation](#rejected-a-single-queue-for-every-utxo-operation).
@@ -563,6 +564,29 @@ vault ZEC.
 **Status: not addressed in this version.** A user deposits through a deposit address of their
 own and `startZcashDeposit`, as [The deposit](README.md#the-deposit) sets out. The README
 lists this under [Known limitations](README.md#known-limitations).
+
+## 20. A request sent on the wrong side of a network upgrade's switch
+
+**Problem.** At a network upgrade the MPC switches admission from the outgoing consensus branch
+id to the new one at a coordinated height of Midnight, and the deployer calls
+`setZcashConsensusBranchId` with the new id at the height of that switch
+([A network upgrade](README.md#a-network-upgrade)). A request takes its branch id from the
+setting `zcashConsensusBranchId` when it is made. A batch flushed or a deposit started after
+the switch and before a late call carries the outgoing id, and one made after an early call
+and before the switch carries the new id. Either is outside the MPC's accepted set. The MPC promises nothing for a request it does not admit
+([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)), so no
+verdict of it may ever be attested. Until one is, the batch's UTXOs stay reserved and its
+withdraws cannot be completed, and the deposit cannot be completed.
+
+**Requirement.** Every request the vault sends at a network upgrade is admitted by the MPC, or
+is given a verdict.
+
+**Status: not addressed in this version.** The deployer's call at the height of the switch
+keeps the setting on the right side of it, and the operator holds flushes from the switch until
+the activation, but nothing in the vault refuses a request on the wrong side. A batch left
+without a verdict keeps its UTXOs reserved while
+[issue 8](#8-no-recovery-path-for-a-stuck-reservation) is open. The README lists this under
+[Known limitations](README.md#known-limitations).
 
 ## Rejected: a single queue for every UTXO operation
 
