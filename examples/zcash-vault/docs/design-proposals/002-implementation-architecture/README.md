@@ -79,7 +79,7 @@ The vault has thirteen circuits:
 | [completeZcashWithdraw](#completezcashwithdraw) | Settles a withdraw once its verdict is recorded, and on `unviable` mints the amount and the miner fee contribution back. | The withdrawer alone: the caller's secret key must match the ownership commitment the start recorded. |
 | [initialise](#initialise) | Sets, once, the MPC's response key, the vault's own address and every setting. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFees](#the-setters) | Sets the vault fee and the miner fee contribution a withdraw pays. | The deployer alone, through `requireDeployer()`. |
-| [setZcashFeeRecipient](#the-setters) | Sets the fee recipient, the coin public key the vault fee is minted to. | The deployer alone, through `requireDeployer()`. |
+| [setZcashFeeRecipient](#the-setters) | Sets the fee recipient: the coin public key the vault fee is minted to, and the encryption public key a client makes the fee coin's ciphertext for. | The deployer alone, through `requireDeployer()`. |
 | [setZcashRelayPolicy](#the-setters) | Sets the two ZIP-317 constants of the miner fee and the dust floor. | The deployer alone, through `requireDeployer()`. |
 | [setZcashFlushGate](#the-setters) | Sets the batch size, the time gap and its tolerance of the flush gate. | The deployer alone, through `requireDeployer()`. |
 | [setZcashExpiryWindow](#the-setters) | Sets the expiry window of a batch's payout. | The deployer alone, through `requireDeployer()`. |
@@ -202,7 +202,8 @@ possible. The MPC attests one of two:
 - **`executed`**: mined in a block at or below its expiry height, once that block is
   [final](zcash-background-knowledge.md#terms).
 - **`unviable`**: the block at the expiry height is final, and the transaction was not mined
-  in it or below it. Nothing was spent.
+  in it or below it, or another transaction that spends one of its inputs was mined first, in
+  a final block. The transaction spent nothing.
 
 The MPC's specification holds a transparent transaction final at 72
 [confirmations](zcash-background-knowledge.md#terms) from NU7, about 30 minutes
@@ -234,7 +235,8 @@ height of a batch's payout itself, from [the flush height](#the-flush-height).
 ### The height the vault has seen
 
 An attestation carries a Zcash block height: for `executed` the height of the block that
-holds the transaction, and for `unviable` the transaction's expiry height
+holds the transaction, and for `unviable` the transaction's expiry height or, when another
+transaction spent one of its inputs first, the height of the block that holds that transaction
 ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)). The vault keeps
 the highest height it has seen in `lastSeen`, a `NumberedSet<RequestId>` as in the ERC20
 vault ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)):
@@ -363,8 +365,9 @@ As illustrated, the flow comprises 7 steps:
     was built.
 - **5.** the MPC attests the sweep's verdict
   - Once the sweep is mined and confirmed, or its expiry height has passed and it was not
-    mined, the MPC posts an attestation of the verdict, its block height and a hash of the
-    `txid` to the responder.
+    mined, or another sweep that spends one of its UTXOs is mined and confirmed first, the MPC
+    posts an attestation of the verdict, its block height and a hash of the `txid` to the
+    responder.
   - The relayer picks the attestation, a `RespondBidirectionalEvent`, up from the responder.
 - **6.** recordAttestation(...) records the verdict and the vault's new UTXO
   - Anyone may call [recordAttestation](#recordattestation) with the attestation and the
@@ -379,9 +382,11 @@ As illustrated, the flow comprises 7 steps:
   - [completeZcashDeposit](#completezcashdeposit) proves the caller holds the secret key of the
     ownership commitment, requires a recorded verdict and removes the request's entries.
   - On `executed` it mints `amount` vault ZEC coins to the recipient the user names. On
-    `unviable` it mints nothing, and this request swept nothing. The deposit address keeps
-    every UTXO no sweep has spent, and the user can sweep them with the same counter and a
-    new expiry height. A deposit started again over a sweep the vault had already recorded
+    `unviable` it mints nothing, and this request swept nothing. Of two deposits of one counter
+    open together whose sweeps name one UTXO, one at most is mined, and the other is recorded
+    `unviable` at the height of the block that holds the one mined. The deposit address keeps
+    every UTXO no sweep has spent, and the user can sweep them with the same counter and a new
+    expiry height. A deposit started again over a sweep the vault had already recorded
     as `executed` also ends here, with nothing left to sweep
     ([issue 15](design-issues.md#15-an-identical-deposit-started-again-mints-twice)).
 
@@ -403,7 +408,7 @@ As illustrated, the flow comprises 7 steps:
   - The amount must be at least the dust floor `zcashDustThreshold`. The destination receives
     the amount whole, so that floor is all a non-dust output needs.
   - [startZcashWithdraw](#startzcashwithdraw) burns the coin, mints the withdraw fee to the
-    fee recipient `zcashFeeRecipient`, and records the destination, the amount, the
+    fee recipient `zcashFeeRecipientCoinPublicKey`, and records the destination, the amount, the
     contribution it paid and the ownership commitment under `inIndex` in
     `zcashWithdrawRequests`, the **input buffer**.
     The withdraw is pending: no batch serves it yet.
@@ -486,7 +491,7 @@ The flush asserts what makes the payout valid and what keeps the vault whole:
 - Each named withdraw is pending, and none is named twice.
 - Each chosen UTXO is available at its recorded value, and none is named twice.
 - The UTXOs cover the amounts and the miner fee, and none is superfluous: without any one of
-  them they would not.
+  them they would not cover the amounts and the miner fee of a payout without it.
 - The batch's contributions cover the [ZIP-317](https://zips.z.cash/zip-0317) fee of the
   payout, for the inputs given, one output per withdraw and the change.
 - The change is zero or at least the dust floor. A choice whose change is dust fails the
@@ -777,7 +782,10 @@ export ledger mpcResponseKey: Secp256k1Point;
 export ledger zcashVaultPkh: Bytes<20>;
 export ledger zcashWithdrawFee: Uint<64>;           // the vault's fee on a withdraw, in zatoshis
 export ledger zcashMinerFeeContribution: Uint<64>;  // a withdraw's share of its batch's miner fee, in zatoshis
-export ledger zcashFeeRecipient: ZswapCoinPublicKey; // the coin public key the vault fee is minted to
+// The fee recipient: the vault fee is minted to the coin public key, and a client attaches the
+// ciphertext that lets the recipient's wallet find the coin under the encryption public key.
+export ledger zcashFeeRecipientCoinPublicKey: ZswapCoinPublicKey;
+export ledger zcashFeeRecipientEncryptionPublicKey: Bytes<32>;
 export ledger zcashMarginalFee: Uint<64>;           // ZIP-317 marginal_fee, in zatoshis
 export ledger zcashStandardInputSize: Uint<64>;     // ZIP-317 p2pkh_standard_input_size, in bytes
 export ledger zcashDustThreshold: Uint<64>;         // the smallest output value nodes relay, in zatoshis
@@ -1033,7 +1041,7 @@ export circuit startZcashWithdraw(
     coin.value == amount + zcashWithdrawFee + zcashMinerFeeContribution,
     "Coin value must equal the amount, the fee and the miner fee contribution"
   );
-  // Burns the coin and mints the fee to zcashFeeRecipient, as the ERC20 vault's takeFee.
+  // Burns the coin and mints the fee to zcashFeeRecipientCoinPublicKey, as the ERC20 vault's takeFee.
   takeFee(coin, zcashWithdrawFee);
 
   zcashWithdrawRequests.insert(inIndex, ZcashWithdrawRequest {
@@ -1099,8 +1107,12 @@ export circuit flushZcashWithdraw(
   const minerFee = zcashConventionalFee(countOf(utxos), n + 1);
   assert(contributions >= minerFee, "The contributions do not cover the miner fee");
   assert(sum >= total + minerFee, "The UTXOs do not cover the amounts and the miner fee");
+  // An input is superfluous when the others cover the amounts and the fee of a payout without it.
+  const minerFeeWithoutOne = zcashConventionalFee(countOf(utxos) - 1, n + 1);
   for (const u of utxos) {
-    if (u.is_some) { assert(sum - u.value.value < total + minerFee, "Superfluous input"); }
+    if (u.is_some) {
+      assert(sum - u.value.value < total + minerFeeWithoutOne, "Superfluous input");
+    }
   }
 
   const change = sum - total - minerFee;
@@ -1181,7 +1193,8 @@ from front-running that configuration.
 | `zcashVaultPkh` | `initialise` | `startZcashDeposit`, `flushZcashWithdraw` |
 | `zcashWithdrawFee` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
 | `zcashMinerFeeContribution` | `initialise`, `setZcashFees` | `startZcashWithdraw` |
-| `zcashFeeRecipient` | `initialise`, `setZcashFeeRecipient` | `startZcashWithdraw`, through `takeFee` |
+| `zcashFeeRecipientCoinPublicKey` | `initialise`, `setZcashFeeRecipient` | `startZcashWithdraw`, through `takeFee` |
+| `zcashFeeRecipientEncryptionPublicKey` | `initialise`, `setZcashFeeRecipient` | the withdrawer's client, off the chain, to attach the fee coin's ciphertext |
 | `zcashMarginalFee` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashStandardInputSize` | `initialise`, `setZcashRelayPolicy` | `flushZcashWithdraw`, through `zcashConventionalFee` |
 | `zcashDustThreshold` | `initialise`, `setZcashRelayPolicy` | `startZcashDeposit`, `startZcashWithdraw`, `flushZcashWithdraw` |
@@ -1216,7 +1229,8 @@ export circuit initialise(
   vaultPkh: Bytes<20>,
   withdrawFee: Uint<64>,
   minerFeeContribution: Uint<64>,
-  feeRecipient: ZswapCoinPublicKey,
+  feeRecipientCoinPublicKey: ZswapCoinPublicKey,
+  feeRecipientEncryptionPublicKey: Bytes<32>,
   marginalFee: Uint<64>,
   standardInputSize: Uint<64>,
   dustThreshold: Uint<64>,
@@ -1235,7 +1249,8 @@ export circuit initialise(
   zcashVaultPkh = vaultPkh;
   zcashWithdrawFee = withdrawFee;
   zcashMinerFeeContribution = minerFeeContribution;
-  zcashFeeRecipient = feeRecipient;
+  zcashFeeRecipientCoinPublicKey = feeRecipientCoinPublicKey;
+  zcashFeeRecipientEncryptionPublicKey = feeRecipientEncryptionPublicKey;
   zcashMarginalFee = marginalFee;
   zcashStandardInputSize = standardInputSize;
   zcashDustThreshold = dustThreshold;
@@ -1262,9 +1277,13 @@ export circuit setZcashFees(withdrawFee: Uint<64>, minerFeeContribution: Uint<64
   zcashMinerFeeContribution = minerFeeContribution;
 }
 
-export circuit setZcashFeeRecipient(feeRecipient: ZswapCoinPublicKey): [] {
+export circuit setZcashFeeRecipient(
+  coinPublicKey: ZswapCoinPublicKey,
+  encryptionPublicKey: Bytes<32>
+): [] {
   requireDeployer();
-  zcashFeeRecipient = feeRecipient;
+  zcashFeeRecipientCoinPublicKey = coinPublicKey;
+  zcashFeeRecipientEncryptionPublicKey = encryptionPublicKey;
 }
 
 export circuit setZcashRelayPolicy(
@@ -1336,6 +1355,25 @@ is paid under the settings in force when it is flushed:
   with, and a branch id gone stale at an upgrade makes it `unviable` at its expiry height
   ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)).
 
+### A network upgrade
+
+The MPC's specification switches admission from the outgoing branch id to the new one at a
+coordinated height of the source chain, Midnight here, before the upgrade's activation on
+Zcash. Requests under the outgoing id admitted before the switch can still be mined until the
+activation, and requests under the new id are admitted and signed from the switch, but their
+transactions cannot be mined before the activation
+([bidirectional-zcash.md, Transparent Zcash transaction](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-zcash.md#2-transparent-zcash-transaction)).
+The deployer therefore calls `setZcashConsensusBranchId` with the new id at the height of the
+switch, and the operator holds flushes from then until the activation. A batch flushed under
+the new id in between whose expiry height comes before the activation is never mined: it is
+attested `unviable` at its expiry height, its UTXOs return to `zcashAvailableUtxos`, and its
+owners have the amounts and the contributions back while the vault fee is kept
+([issue 18](design-issues.md#18-the-vault-fee-kept-on-an-unviable-batch)). A deposit started
+in between ends the same way unless its user chose an expiry height past the activation, and
+its user sweeps again with the same counter. A request sent under the outgoing id after the
+switch, or under the new id before it, is outside the accepted set, and the vault requires its
+verdict ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)).
+
 ## What the vault requires of the MPC
 
 The vault trusts the Sig Network Distributed MPC for two things: signing the Zcash
@@ -1400,13 +1438,22 @@ Attesting:
   height like any other. A batch flushed from a [stale flush height](#a-stale-flush-height) is
   such a request, and the vault requires its verdict even when the block at its expiry height
   was final before the request was made.
+- **`unviable` for a request the MPC does not admit**: a request whose branch id is outside
+  the MPC's accepted set is never signed and can never be mined, and is attested `unviable`
+  at its expiry height like any other. A request sent on the wrong side of the switch of
+  [A network upgrade](#a-network-upgrade) is such a request.
+- **`unviable` when an input is spent first**: the transaction of another request from the same
+  key spends one of its inputs, is mined in a final block and is attested `executed`. Two
+  sweeps of one deposit address that name one UTXO are such a pair. Two payouts never are,
+  since a flush takes the UTXOs it reserves out of `zcashAvailableUtxos`.
 - **What the attestation signs.** The request id, the verdict, the attested height, and the
   hash of the `txid` that `attestedOutputHash` computes, signed with the response key
   `mpcResponseKey`, version and purpose `2:attestation`.
 - **The attested height.** An `executed` verdict is attested at the height of the block that
   holds the transaction, whenever the MPC attests it. An `unviable` verdict at expiry is
   attested at the expiry height, the height of the block the MPC's specification calls
-  `expiry_block`
+  `expiry_block`, and one for an input spent first at the height of the block that holds the
+  transaction that spent it, the one the specification says used up its replay protection
   ([bidirectional-calls.md, Vocabulary](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-calls.md#2-vocabulary)).
   The vault records an attestation at or below the request's stamp in `lastSeen` as
   `unviable`, and a flusher raises the flush height to an attested height, so a height above
@@ -1418,7 +1465,7 @@ Attesting:
   vault rests on the same rule
   ([Contention handling](../../../../erc20-vault/docs/contention-handling.md)).
 
-What the MPC does today falls short of these requirements in four places, each read in its
+What the MPC does today falls short of these requirements in five places, each read in its
 specification at commit `d9e82268`:
 
 - **One input.** A Zcash request spends exactly one UTXO and is answered with one signature,
@@ -1437,6 +1484,12 @@ specification at commit `d9e82268`:
   A batch flushed from a flush height at least the window and 71 blocks behind the chain is
   outside that promise, and until it has a verdict its UTXOs stay reserved and its withdraws
   cannot be completed.
+- **No verdict for a request it does not admit.** The MPC promises nothing for a request it
+  does not admit
+  ([bidirectional-calls.md, Guarantees](https://github.com/sig-net/mpc/blob/d9e82268caf47a47b0f1b0f6b79e9069898a848f/doc/bidirectional-calls.md#32-guarantees)).
+  Until a batch sent on the wrong side of the switch of [A network upgrade](#a-network-upgrade)
+  has a verdict, its UTXOs stay reserved and its withdraws cannot be completed, and a deposit
+  sent there cannot be completed.
 
 ## What is left to tune
 
