@@ -1162,14 +1162,13 @@ export circuit completeZcashWithdraw(
 
 ## The administrative circuits
 
-The deployer configures the vault through six circuits, in the shape of the ERC20 vault's
-`initialise` and setters. The deploy seals the commitment of the deployer's secret key in
-`deployer`, and each of the six asserts `requireDeployer()`: the caller's secret key, read
-through `callerSecretKey`, must match that commitment. `initialise` runs once, after the
-deploy, and sets every setting: the MPC derives the vault's own address from the vault's
-contract address, which exists only once the vault is deployed. The gate also stops anyone
-else from front-running that configuration. The setters then change the settings in groups,
-one group for each cause that changes them.
+The deployer configures the vault through its six administrative circuits, in the shape of the
+ERC20 vault's `initialise` and setters. The deploy seals the commitment of the deployer's
+secret key in `deployer`, and each of the six asserts `requireDeployer()`: the caller's secret
+key, read through `callerSecretKey`, must match that commitment. `initialise` runs once, after
+the deploy, and sets every setting: the MPC derives the vault's own address from the vault's
+contract address, which exists only once the vault is deployed. The gate also stops anyone else
+from front-running that configuration.
 
 | Setting | Written by | Read by |
 | --- | --- | --- |
