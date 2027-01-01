@@ -497,17 +497,17 @@ the flush height falls behind the chain
 have expired before the MPC reads it. When the block at its expiry height becomes final after
 the batch is flushed, the MPC attests it `unviable` at that height, its UTXOs return to
 `zcashAvailableUtxos`, and each of its owners has the amount and the contribution back and
-must start the withdraw again. The flush cannot see this coming, because it knows no height fresher than the attestations
-recorded. A flusher may also name no attestation, or an old one, and so flush a batch dead on
-arrival whenever the height the vault holds is stale.
+must start the withdraw again. The flush cannot see this coming, because it knows no height
+fresher than the attestations recorded. A flusher may also name no attestation, or an old one,
+and so flush a batch dead on arrival whenever the height the vault holds is stale.
 
 That attestation is at `zcashFlushHeight + zcashExpiryWindow`, so a flush that names it raises
 the flush height by one window. A batch flushed from a flush height at least the window and 71
 blocks behind the chain fares worse: the block at its expiry height was final before the
 request was made, the MPC does not promise it a verdict today, and its UTXOs stay reserved
 ([What the vault requires of the MPC](README.md#what-the-vault-requires-of-the-mpc)). A flush
-height two windows behind is past that bound, since a window exceeds 72 blocks, so one dead
-batch is as far as a raise from a dead batch's attestation carries the flush height.
+height already two windows behind the chain is past that bound, since a window exceeds 72
+blocks, so it cannot be caught up by naming a dead batch's attestation.
 
 Any caller can open such a batch. The flush is open to anyone and `heightFrom` is optional
 ([flushZcashWithdraw](README.md#flushzcashwithdraw)), and the flush height is raised only when
