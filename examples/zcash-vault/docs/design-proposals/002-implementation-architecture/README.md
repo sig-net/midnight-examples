@@ -313,9 +313,9 @@ final after the batch is flushed, the MPC attests the batch `unviable` at its ex
 ([What the vault requires of the MPC](#what-the-vault-requires-of-the-mpc)), its UTXOs return
 to `zcashAvailableUtxos`, and each of its owners claims the amount and the miner fee
 contribution back. That attestation is at `zcashFlushHeight + zcashExpiryWindow`, so a flush
-that names it raises the flush height by one window. One dead batch is as far as this carries
-the flush height: a height two windows behind the chain is more than the window and 71 blocks
-behind, since a window exceeds 72 blocks, and a batch flushed from it is the case below.
+that names it raises the flush height by one window. A flush height already two windows behind
+the chain cannot be caught up this way: it is more than the window and 71 blocks behind, since
+a window exceeds 72 blocks, and a batch flushed from it is the case below.
 
 A batch flushed from a height at least the window and 71 blocks behind the chain is worse
 off. The block at its expiry height was final before the batch was flushed, the MPC does not
@@ -1249,8 +1249,9 @@ export circuit initialise(
 
 The window's floor is [the expiry window](#the-expiry-window)'s rule. `initialise` leaves
 `zcashFlushHeight` at zero, so the first flush is from a [stale flush
-height](#a-stale-flush-height) and names `heightFrom`. A deposit's attestation is there to
-name, since the vault holds no UTXO before a deposit is recorded `executed`.
+height](#a-stale-flush-height), and its batch can be mined only when it names `heightFrom`. A
+deposit's attestation is there to name, since the vault holds no UTXO before a deposit is
+recorded `executed`.
 
 ### The setters
 
