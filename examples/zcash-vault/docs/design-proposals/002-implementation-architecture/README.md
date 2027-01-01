@@ -1314,8 +1314,9 @@ lands, and its flusher proves it again under the new settings. `setZcashFees` an
 `setZcashFeeRecipient` change nothing a flush reads: the flush reads the contribution each
 withdraw recorded at its start, and mints no fee. A start of a withdraw being proved fails
 when `setZcashFees` changes its fee or its contribution, `setZcashFeeRecipient` its fee
-recipient or `setZcashRelayPolicy` its dust floor. A start of a deposit fails when `setZcashRelayPolicy` changes its dust floor or `setZcashConsensusBranchId`
-its branch id, and the vault's address it reads is written by `initialise` alone.
+recipient or `setZcashRelayPolicy` its dust floor. A start of a deposit fails when
+`setZcashRelayPolicy` changes its dust floor or `setZcashConsensusBranchId` its branch id, and
+the vault's address it reads is written by `initialise` alone.
 
 A withdraw already started keeps the vault fee it paid and the contribution it recorded, and
 is paid under the settings in force when it is flushed:
